@@ -5,6 +5,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -64,6 +65,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -71,7 +73,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.example.R
 import com.example.data.BespokeAbayaItem
+import com.example.data.ExpenseEntity
 import com.example.data.OrderEntity
 import com.example.data.OrderStatus
 import com.example.data.ProductEntity
@@ -120,17 +124,24 @@ private data class ChartBucket(
 
 @Composable
 fun DashboardScreen(
+    shop: ShopSettingsEntity,
     orders: List<OrderEntity>,
     retailSales: List<RetailSaleEntity>,
+    expenses: List<ExpenseEntity>,
     products: List<ProductEntity>,
     parseAbayas: (OrderEntity) -> List<BespokeAbayaItem>,
     parseSaleItems: (RetailSaleEntity) -> List<RetailCartItem>,
     onAddModel: () -> Unit,
     onEditModel: (ProductEntity) -> Unit,
-    onBarcodeModel: (String) -> Unit
+    onBarcodeModel: (String) -> Unit,
+    onAddExpense: (title: String, category: String, amountInput: String, includesVat: Boolean, paymentMode: String, notes: String) -> Unit,
+    onDeleteExpense: (String) -> Unit,
+    onToast: (String) -> Unit
 ) {
     var selectedPeriod by remember { mutableStateOf(DashboardPeriod.WEEKLY) }
-    var selectedSection by remember { mutableStateOf(0) } // 0 = Sales & Orders, 1 = Inventory
+    var selectedSection by remember { mutableStateOf(0) } // 0 = Sales, 1 = VAT & Expenses, 2 = Inventory
+    var selectedYearMonth by remember { mutableStateOf(currentYearMonthString()) }
+    var showAddExpenseDialog by remember { mutableStateOf(false) }
 
     val nowCal = remember { Calendar.getInstance() }
     val periodStartMillis = remember(selectedPeriod) {
@@ -160,6 +171,9 @@ fun DashboardScreen(
     val filteredRetail = remember(retailSales, periodStartMillis) {
         retailSales.filter { it.createdAtMillis >= periodStartMillis }
     }
+    val filteredExpenses = remember(expenses, periodStartMillis) {
+        expenses.filter { it.createdAtMillis >= periodStartMillis }
+    }
 
     val bespokeRevenue = filteredOrders.sumOf { it.grossTotal }
     val retailRevenue = filteredRetail.sumOf { it.grossTotal }
@@ -167,6 +181,9 @@ fun DashboardScreen(
     val collectedAdvance = filteredOrders.sumOf { it.advancePaid } + retailRevenue
     val pendingBalance = filteredOrders.sumOf { it.balanceDue }
     val totalVat = filteredOrders.sumOf { it.vat } + filteredRetail.sumOf { it.vat }
+    val periodExpensesTotal = filteredExpenses.sumOf { it.amount }
+    val periodInputVat = filteredExpenses.sumOf { it.vatAmount }
+    val periodNetProfit = (totalRevenue - totalVat) - (periodExpensesTotal - periodInputVat)
     val totalPieces = filteredOrders.sumOf { parseAbayas(it).size.coerceAtLeast(1) } +
         filteredRetail.sumOf { parseSaleItems(it).sumOf { item -> item.qty } }
     val tailorWages = filteredOrders.sumOf { order ->
@@ -324,7 +341,7 @@ fun DashboardScreen(
                         }
                     }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         OutlinedButton(
                             onClick = { selectedSection = 0 },
                             colors = ButtonDefaults.outlinedButtonColors(
@@ -332,9 +349,10 @@ fun DashboardScreen(
                                 contentColor = if (selectedSection == 0) NavyObsidian else PureWhite
                             ),
                             border = BorderStroke(1.dp, BurnishedGold),
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
                             modifier = Modifier.weight(1f).testTag("dash_tab_analytics")
                         ) {
-                            Text("Sales & Orders", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            Text("Sales", fontWeight = FontWeight.Bold, fontSize = 11.5.sp, maxLines = 1, softWrap = false)
                         }
                         OutlinedButton(
                             onClick = { selectedSection = 1 },
@@ -343,9 +361,22 @@ fun DashboardScreen(
                                 contentColor = if (selectedSection == 1) NavyObsidian else PureWhite
                             ),
                             border = BorderStroke(1.dp, BurnishedGold),
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
+                            modifier = Modifier.weight(1.25f).testTag("dash_tab_vat_expenses")
+                        ) {
+                            Text("VAT & Expenses", fontWeight = FontWeight.Bold, fontSize = 11.5.sp, maxLines = 1, softWrap = false)
+                        }
+                        OutlinedButton(
+                            onClick = { selectedSection = 2 },
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = if (selectedSection == 2) BurnishedGold else Color.Transparent,
+                                contentColor = if (selectedSection == 2) NavyObsidian else PureWhite
+                            ),
+                            border = BorderStroke(1.dp, BurnishedGold),
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
                             modifier = Modifier.weight(1f).testTag("dash_tab_inventory")
                         ) {
-                            Text("Inventory (${products.size})", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            Text("Stock (${products.size})", fontWeight = FontWeight.Bold, fontSize = 11.5.sp, maxLines = 1, softWrap = false)
                         }
                     }
                 }
@@ -430,6 +461,44 @@ fun DashboardScreen(
                             valueColor = CrimsonError,
                             modifier = Modifier.weight(1f)
                         )
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        KpiCard(
+                            label = "${selectedPeriod.label} Expenses",
+                            value = AtelierPrintManager.formatMoney(periodExpensesTotal),
+                            sub = "${filteredExpenses.size} items • Input VAT ${AtelierPrintManager.formatMoney(periodInputVat)}",
+                            valueColor = CrimsonError,
+                            modifier = Modifier.weight(1f)
+                        )
+                        KpiCard(
+                            label = "Net Profit (Excl. VAT)",
+                            value = AtelierPrintManager.formatMoney(periodNetProfit),
+                            sub = "Sales Net − Expenses Net",
+                            valueColor = if (periodNetProfit >= 0) EmeraldSuccess else CrimsonError,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = { showAddExpenseDialog = true },
+                            colors = ButtonDefaults.buttonColors(containerColor = GoldDark, contentColor = PureWhite),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Add Expense", fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1, softWrap = false)
+                        }
+                        OutlinedButton(
+                            onClick = { selectedSection = 1 },
+                            border = BorderStroke(1.dp, AtelierBlue),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Monthly VAT Report", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = AtelierBlue, maxLines = 1, softWrap = false)
+                        }
                     }
                 }
             }
@@ -599,6 +668,18 @@ fun DashboardScreen(
                     }
                 }
             }
+        } else if (selectedSection == 1) {
+            vatAndExpensesItems(
+                shop = shop,
+                orders = orders,
+                retailSales = retailSales,
+                expenses = expenses,
+                selectedYearMonth = selectedYearMonth,
+                onChangeYearMonth = { selectedYearMonth = it },
+                onOpenAddExpense = { showAddExpenseDialog = true },
+                onDeleteExpense = onDeleteExpense,
+                onToast = onToast
+            )
         } else {
             // Inventory Section
             item {
@@ -695,6 +776,13 @@ fun DashboardScreen(
                 }
             }
         }
+    }
+
+    if (showAddExpenseDialog) {
+        AddExpenseDialog(
+            onDismiss = { showAddExpenseDialog = false },
+            onSave = onAddExpense
+        )
     }
 }
 
@@ -895,7 +983,30 @@ fun SettingsScreen(
                 OutlinedTextField(value = address, onValueChange = { address = it }, label = { Text("Address") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = webhook, onValueChange = { webhook = it }, label = { Text("Google Sheets Webhook URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
 
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    val customLogoFile = shop.logoPath.takeIf { it.isNotBlank() }?.let { File(it) }?.takeIf { it.exists() }
+                    Box(
+                        modifier = Modifier
+                            .size(46.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .border(1.5.dp, BurnishedGold, RoundedCornerShape(10.dp))
+                    ) {
+                        if (customLogoFile != null) {
+                            AsyncImage(
+                                model = customLogoFile,
+                                contentDescription = shop.name,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
+                            Image(
+                                painter = painterResource(id = R.drawable.kifaf_brand_logo),
+                                contentDescription = shop.name,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                    }
                     OutlinedButton(
                         onClick = { logoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
                     ) {
@@ -903,7 +1014,7 @@ fun SettingsScreen(
                     }
                     if (shop.logoPath.isNotBlank()) {
                         TextButton(onClick = onRemoveLogo) {
-                            Text("Remove Logo", color = CrimsonError, fontSize = 12.sp)
+                            Text("Reset Default", color = CrimsonError, fontSize = 12.sp)
                         }
                     }
                 }
@@ -943,19 +1054,19 @@ fun SettingsScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(modifier = Modifier.weight(1f)) {
                         val label = when (newStaffRole) {
-                            "admin" -> "Admin"
-                            "cutting_master" -> "Cutting Master"
-                            "delivery" -> "Tailor / POS"
-                            else -> "Front Desk / Sales"
+                            "admin" -> "Owner / Admin (Full Access)"
+                            "cutting_master" -> "Cutting Master (Orders Only)"
+                            "delivery" -> "Staff (Tailor / POS)"
+                            else -> "Staff (Front Desk / Sales)"
                         }
                         OutlinedTextField(value = label, onValueChange = {}, readOnly = true, label = { Text("Role") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                         Box(modifier = Modifier.matchParentSize().clickable { roleMenuOpen = true })
                         DropdownMenu(expanded = roleMenuOpen, onDismissRequest = { roleMenuOpen = false }) {
                             listOf(
-                                "front_desk" to "Front Desk / Sales",
-                                "cutting_master" to "Cutting Master",
-                                "delivery" to "Tailor / POS",
-                                "admin" to "Admin"
+                                "front_desk" to "Staff (Front Desk — No Reports)",
+                                "cutting_master" to "Master (Orders / KOT Only)",
+                                "delivery" to "Staff (Tailor / POS — No Reports)",
+                                "admin" to "Owner / Admin (Full Access)"
                             ).forEach { (r, lbl) ->
                                 DropdownMenuItem(text = { Text(lbl) }, onClick = { newStaffRole = r; roleMenuOpen = false })
                             }

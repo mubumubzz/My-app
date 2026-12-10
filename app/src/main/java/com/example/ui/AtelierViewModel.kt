@@ -12,6 +12,9 @@ import com.example.data.BespokeAbayaItem
 import com.example.data.CategoryEntity
 import com.example.data.CloudSyncService
 import com.example.data.CustomerProfile
+import com.example.data.CustomerSummary
+import com.example.data.CustomerVipTier
+import com.example.data.ExpenseEntity
 import com.example.data.OrderEntity
 import com.example.data.OrderStatus
 import com.example.data.ProductEntity
@@ -114,6 +117,9 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
     val retailSales: StateFlow<List<RetailSaleEntity>> = repo.retailSales
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val expenses: StateFlow<List<ExpenseEntity>> = repo.expenses
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     val activeStaff: StateFlow<StaffEntity?> = combine(staffList, shopSettings) { list, shop ->
         list.firstOrNull { it.id == shop.activeStaffId } ?: list.firstOrNull()
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
@@ -129,6 +135,18 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
             }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+
+    val customerSummaries: StateFlow<List<CustomerSummary>> = orders
+        .map { list -> buildCustomerSummaries(list) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val allowedWorkspaces: StateFlow<List<AtelierWorkspace>> = activeStaff
+        .map { allowedWorkspacesForRole(it?.role) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), allowedWorkspacesForRole(null))
+
+    val primaryNavTabs: StateFlow<List<AtelierWorkspace>> = activeStaff
+        .map { primaryNavTabsForRole(it?.role) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), primaryNavTabsForRole(null))
 
     private val _currentWorkspace = MutableStateFlow(AtelierWorkspace.POS)
     val currentWorkspace: StateFlow<AtelierWorkspace> = _currentWorkspace.asStateFlow()
@@ -214,8 +232,49 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
         _toastMessages.tryEmit(msg)
     }
 
+    private fun allowedWorkspacesForRole(role: String?): List<AtelierWorkspace> = when (role) {
+        "admin" -> listOf(
+            AtelierWorkspace.POS,
+            AtelierWorkspace.BESPOKE,
+            AtelierWorkspace.ORDERS,
+            AtelierWorkspace.KOT,
+            AtelierWorkspace.DASHBOARD,
+            AtelierWorkspace.SETTINGS
+        )
+        "cutting_master" -> listOf(AtelierWorkspace.KOT)
+        else -> listOf(
+            AtelierWorkspace.POS,
+            AtelierWorkspace.BESPOKE,
+            AtelierWorkspace.ORDERS,
+            AtelierWorkspace.KOT
+        )
+    }
+
+    private fun primaryNavTabsForRole(role: String?): List<AtelierWorkspace> = when (role) {
+        "admin" -> listOf(
+            AtelierWorkspace.POS,
+            AtelierWorkspace.BESPOKE,
+            AtelierWorkspace.ORDERS,
+            AtelierWorkspace.KOT,
+            AtelierWorkspace.DASHBOARD
+        )
+        "cutting_master" -> listOf(AtelierWorkspace.KOT)
+        else -> listOf(
+            AtelierWorkspace.POS,
+            AtelierWorkspace.BESPOKE,
+            AtelierWorkspace.ORDERS,
+            AtelierWorkspace.KOT
+        )
+    }
+
     fun navigateTo(workspace: AtelierWorkspace) {
-        _currentWorkspace.value = workspace
+        val allowed = allowedWorkspacesForRole(activeStaff.value?.role)
+        if (workspace in allowed) {
+            _currentWorkspace.value = workspace
+        } else {
+            _currentWorkspace.value = allowed.first()
+            emitToast("Access restricted for ${activeStaff.value?.roleLabel ?: "Staff"}")
+        }
     }
 
     // ==================== PIN AUTH ====================
@@ -278,11 +337,7 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
             _pinBuffer.value = ""
             _pinError.value = null
             _isPinOverlayVisible.value = false
-            _currentWorkspace.value = if (matched.role == "cutting_master") {
-                AtelierWorkspace.KOT
-            } else {
-                AtelierWorkspace.POS
-            }
+            _currentWorkspace.value = allowedWorkspacesForRole(matched.role).first()
             emitToast("Welcome, ${matched.name}!")
         }
     }
@@ -415,41 +470,98 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    private fun normalizePhoneKey(raw: String): String {
+        val digits = raw.filter { it.isDigit() }
+        if (digits.isEmpty()) return ""
+        val trimmed = when {
+            digits.startsWith("00971") -> digits.drop(5)
+            digits.startsWith("971") && digits.length >= 11 -> digits.drop(3)
+            digits.startsWith("0") && digits.length >= 10 -> digits.drop(1)
+            else -> digits
+        }
+        return if (trimmed.length >= 9) trimmed.takeLast(9) else trimmed
+    }
+
+    private fun computeVipTier(orderCount: Int, totalSpend: Double): CustomerVipTier {
+        return when {
+            totalSpend >= 3000.0 || orderCount >= 5 -> CustomerVipTier.GOLD_VIP
+            totalSpend >= 1500.0 || orderCount >= 2 -> CustomerVipTier.VIP
+            else -> CustomerVipTier.REGULAR
+        }
+    }
+
+    private fun buildCustomerSummaries(orderList: List<OrderEntity>): List<CustomerSummary> {
+        val grouped = linkedMapOf<String, MutableList<OrderEntity>>()
+        orderList.forEach { o ->
+            val phoneKey = normalizePhoneKey(o.mobile)
+            val key = if (phoneKey.isNotEmpty()) "p:$phoneKey" else "n:${o.customerName.trim().lowercase()}"
+            grouped.getOrPut(key) { mutableListOf() }.add(o)
+        }
+        return grouped.entries.map { (key, list) ->
+            val sorted = list.sortedByDescending { it.createdAtMillis }
+            val latest = sorted.first()
+            val latestAbaya = parseOrderAbayas(latest).firstOrNull()
+            val orderCount = sorted.size
+            val totalSpend = sorted.sumOf { it.grossTotal }
+            val totalPaid = sorted.sumOf { it.advancePaid }
+            val totalBalance = sorted.sumOf { it.balanceDue }
+            CustomerSummary(
+                key = key,
+                name = latest.customerName,
+                mobile = latest.mobile,
+                normalizedDigits = latest.mobile.filter { it.isDigit() },
+                orderCount = orderCount,
+                totalSpend = totalSpend,
+                totalPaid = totalPaid,
+                totalBalanceDue = totalBalance,
+                readyCount = sorted.count { it.status == OrderStatus.READY_FOR_DISPATCH },
+                inProgressCount = sorted.count { it.status == OrderStatus.IN_CUTTING || it.status == OrderStatus.IN_STITCHING },
+                deliveredCount = sorted.count { it.status == OrderStatus.DELIVERED },
+                lastInvoiceNo = latest.invoiceNo,
+                lastOrderDateIso = latest.dateIso,
+                lastMeasurements = latestAbaya?.m ?: UaeMeasurements(),
+                lastSheilaLength = latestAbaya?.sheilaLength ?: "2.5m",
+                lastSheilaWidth = latestAbaya?.sheilaWidth ?: "28\"",
+                vipTier = computeVipTier(orderCount, totalSpend),
+                orders = sorted
+            )
+        }.sortedByDescending { it.totalSpend }
+    }
+
     fun isLoyalCustomer(name: String, phone: String): Boolean {
-        val cp = phone.filter { it.isDigit() }
+        val cp = normalizePhoneKey(phone)
         val cn = name.trim().lowercase()
         if (cp.isEmpty() && cn.isEmpty()) return false
-        val count = orders.value.count { o ->
-            val op = o.mobile.filter { it.isDigit() }
-            val on = o.customerName.trim().lowercase()
-            (cp.isNotEmpty() && op.isNotEmpty() && (op.contains(cp) || cp.contains(op))) ||
-                (cn.isNotEmpty() && on == cn)
-        }
-        return count >= 2
+        val matched = customerSummaries.value.firstOrNull { c ->
+            val cPhone = normalizePhoneKey(c.mobile)
+            (cp.isNotEmpty() && cPhone.isNotEmpty() && (cPhone == cp || cPhone.contains(cp) || cp.contains(cPhone))) ||
+                (cn.isNotEmpty() && c.name.trim().lowercase() == cn)
+        } ?: return false
+        return matched.vipTier != CustomerVipTier.REGULAR
     }
 
     fun searchPastCustomers(query: String): List<CustomerProfile> {
         val q = query.trim().lowercase()
+        val qDigits = q.filter { it.isDigit() }
         if (q.length < 2) return emptyList()
-        return orders.value
-            .filter { o ->
-                o.customerName.lowercase().contains(q) ||
-                    o.mobile.lowercase().contains(q) ||
-                    o.invoiceNo.lowercase().contains(q)
+        return customerSummaries.value
+            .filter { c ->
+                c.name.lowercase().contains(q) ||
+                    c.mobile.lowercase().contains(q) ||
+                    (qDigits.length >= 2 && c.normalizedDigits.contains(qDigits)) ||
+                    c.orders.any { it.invoiceNo.lowercase().contains(q) }
             }
             .take(8)
-            .map { o ->
-                val abs = parseOrderAbayas(o)
-                val first = abs.firstOrNull()
+            .map { c ->
                 CustomerProfile(
-                    name = o.customerName,
-                    mobile = o.mobile,
-                    orderCount = orders.value.count { it.mobile == o.mobile },
-                    totalSpend = o.grossTotal,
-                    lastInvoiceNo = o.invoiceNo,
-                    lastMeasurements = first?.m ?: UaeMeasurements(),
-                    lastSheilaLength = first?.sheilaLength ?: "2.5m",
-                    lastSheilaWidth = first?.sheilaWidth ?: "28\""
+                    name = c.name,
+                    mobile = c.mobile,
+                    orderCount = c.orderCount,
+                    totalSpend = c.totalSpend,
+                    lastInvoiceNo = c.lastInvoiceNo,
+                    lastMeasurements = c.lastMeasurements,
+                    lastSheilaLength = c.lastSheilaLength,
+                    lastSheilaWidth = c.lastSheilaWidth
                 )
             }
     }
@@ -474,6 +586,23 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
             )
         }
         emitToast("Loaded past measurements for ${profile.name}")
+    }
+
+    fun startNewOrderForCustomer(customer: CustomerSummary) {
+        resetBespokeDraft()
+        applyPastCustomer(
+            CustomerProfile(
+                name = customer.name,
+                mobile = customer.mobile,
+                orderCount = customer.orderCount,
+                totalSpend = customer.totalSpend,
+                lastInvoiceNo = customer.lastInvoiceNo,
+                lastMeasurements = customer.lastMeasurements,
+                lastSheilaLength = customer.lastSheilaLength,
+                lastSheilaWidth = customer.lastSheilaWidth
+            )
+        )
+        _currentWorkspace.value = AtelierWorkspace.BESPOKE
     }
 
     fun updateAbayaItem(idx: Int, transform: (BespokeAbayaItem) -> BespokeAbayaItem) {
@@ -503,13 +632,22 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
     fun uploadAbayaRefPhoto(idx: Int, uri: Uri) {
         viewModelScope.launch {
             val bmp = SketchAndImageUtils.decodeUriCompressed(getApplication(), uri, 480) ?: return@launch
+            val ts = System.currentTimeMillis()
             val path = SketchAndImageUtils.saveBitmap(
                 getApplication(),
                 bmp,
-                "draft_ref_${System.currentTimeMillis()}.jpg",
+                "draft_ref_${ts}.jpg",
                 asPng = false
             )
-            updateAbayaItem(idx) { it.copy(photoPath = path) }
+            val sketchBmp = SketchAndImageUtils.convertPhotoToTransparentPngSketch(bmp, 55)
+            val sketchPath = SketchAndImageUtils.saveBitmap(
+                getApplication(),
+                sketchBmp,
+                "draft_sketch_${ts}.png",
+                asPng = true
+            )
+            updateAbayaItem(idx) { it.copy(photoPath = path, modelSketchPath = sketchPath) }
+            emitToast("Photo & PNG sketch loaded!")
         }
     }
 
@@ -518,6 +656,17 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
             if (idx !in d.abayas.indices) return@update d
             val list = d.abayas.toMutableList()
             list[idx] = list[idx].copy(modelSketchStrokes = list[idx].modelSketchStrokes + stroke)
+            d.copy(abayas = list)
+        }
+    }
+
+    fun undoModelSketchStroke(idx: Int) {
+        _bespokeDraft.update { d ->
+            if (idx !in d.abayas.indices) return@update d
+            val list = d.abayas.toMutableList()
+            if (list[idx].modelSketchStrokes.isNotEmpty()) {
+                list[idx] = list[idx].copy(modelSketchStrokes = list[idx].modelSketchStrokes.dropLast(1))
+            }
             d.copy(abayas = list)
         }
     }
@@ -536,6 +685,17 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
             if (idx !in d.abayas.indices) return@update d
             val list = d.abayas.toMutableList()
             list[idx] = list[idx].copy(extraChartStrokes = list[idx].extraChartStrokes + stroke)
+            d.copy(abayas = list)
+        }
+    }
+
+    fun undoExtraChartStroke(idx: Int) {
+        _bespokeDraft.update { d ->
+            if (idx !in d.abayas.indices) return@update d
+            val list = d.abayas.toMutableList()
+            if (list[idx].extraChartStrokes.isNotEmpty()) {
+                list[idx] = list[idx].copy(extraChartStrokes = list[idx].extraChartStrokes.dropLast(1))
+            }
             d.copy(abayas = list)
         }
     }
@@ -713,6 +873,10 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
 
     fun advanceOrderStatus(order: OrderEntity, nextStatus: String) {
         if (nextStatus == OrderStatus.DELIVERED) {
+            if (activeStaff.value?.role == "cutting_master") {
+                emitToast("Ready for Front Desk / Owner settlement")
+                return
+            }
             openSettlementModal(order)
             return
         }
@@ -795,6 +959,10 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun openProductEditor(product: ProductEntity? = null) {
+        if (activeStaff.value?.role != "admin") {
+            emitToast("Only Owner / Admin can edit catalog & cost")
+            return
+        }
         if (product == null) {
             _productEditor.value = ProductEditorState(
                 isOpen = true,
@@ -921,6 +1089,10 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun openBarcodePrinter(productId: String? = null) {
+        if (activeStaff.value?.role == "cutting_master") {
+            emitToast("Restricted for Cutting Master")
+            return
+        }
         val targetId = productId ?: products.value.firstOrNull()?.id.orEmpty()
         _barcodePrinter.value = BarcodePrinterState(isOpen = true, selectedProductId = targetId)
     }
@@ -976,6 +1148,52 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             repo.saveShopSettings(shopSettings.value.copy(logoPath = ""))
             emitToast("Shop logo removed")
+        }
+    }
+
+    // ==================== EXPENSES ====================
+    fun addExpense(
+        title: String,
+        category: String,
+        amountInput: String,
+        includesVat: Boolean,
+        paymentMode: String,
+        notes: String
+    ) {
+        val cleanTitle = title.trim()
+        val total = amountInput.toDoubleOrNull()
+        if (cleanTitle.isEmpty()) {
+            emitToast("Please enter expense title")
+            return
+        }
+        if (total == null || total <= 0.0) {
+            emitToast("Please enter a valid expense amount")
+            return
+        }
+        // If total includes 5% UAE VAT, Input VAT = total * (5 / 105)
+        val inputVat = if (includesVat) total * (5.0 / 105.0) else 0.0
+        val expense = ExpenseEntity(
+            id = "exp_${System.currentTimeMillis()}",
+            title = cleanTitle,
+            category = category.ifBlank { "General" },
+            amount = total,
+            vatAmount = inputVat,
+            paymentMode = paymentMode.ifBlank { "Cash" },
+            notes = notes.trim(),
+            staff = activeStaff.value?.name ?: "Admin",
+            dateIso = AtelierPrintManager.currentIsoTimestamp(),
+            createdAtMillis = System.currentTimeMillis()
+        )
+        viewModelScope.launch {
+            repo.addExpense(expense, shopSettings.value.webhookUrl)
+            emitToast("Expense added: ${AtelierPrintManager.formatMoney(total)}")
+        }
+    }
+
+    fun deleteExpense(id: String) {
+        viewModelScope.launch {
+            repo.deleteExpense(id)
+            emitToast("Expense removed")
         }
     }
 

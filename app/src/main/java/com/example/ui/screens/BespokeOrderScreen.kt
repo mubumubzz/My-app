@@ -13,6 +13,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -23,7 +24,9 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -32,13 +35,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Dialpad
+import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
@@ -66,23 +74,29 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import com.example.data.BespokeAbayaItem
 import com.example.data.CustomerProfile
@@ -129,8 +143,10 @@ fun BespokeOrderScreen(
     onApplyModel: (Int, ProductEntity) -> Unit,
     onUploadRefPhoto: (Int, Uri) -> Unit,
     onAddModelStroke: (Int, CanvasStroke) -> Unit,
+    onUndoModelStroke: (Int) -> Unit,
     onClearModelStrokes: (Int) -> Unit,
     onAddExtraStroke: (Int, CanvasStroke) -> Unit,
+    onUndoExtraStroke: (Int) -> Unit,
     onClearExtraStrokes: (Int) -> Unit,
     onAddAbaya: (copyFromFirst: Boolean) -> Unit,
     onRemoveAbaya: (Int) -> Unit,
@@ -139,6 +155,7 @@ fun BespokeOrderScreen(
     onSubmitOrder: () -> Unit
 ) {
     var lookupTerm by remember { mutableStateOf("") }
+    var phoneLookupMode by remember { mutableStateOf(false) }
     val lookupMatches = remember(lookupTerm) { searchPastCustomers(lookupTerm) }
 
     val netTotal = draft.abayas.sumOf { it.item.price }
@@ -236,7 +253,7 @@ fun BespokeOrderScreen(
         ) {
             Column(modifier = Modifier.padding(12.dp)) {
                 Text(
-                    text = "CLIENT LOOKUP (AUTO-FILLS CUSTOMER & 7 UAE MEASUREMENTS)",
+                    text = "CLIENT LOOKUP BY MOBILE # OR NAME (AUTO-FILLS 7 UAE SIZES)",
                     fontSize = 10.5.sp,
                     fontWeight = FontWeight.Black,
                     color = Color(0xFF92400E)
@@ -246,15 +263,27 @@ fun BespokeOrderScreen(
                     value = lookupTerm,
                     onValueChange = { lookupTerm = it },
                     modifier = Modifier.fillMaxWidth(),
-                    placeholder = { Text("Type client mobile, name, or invoice #...") },
+                    placeholder = { Text("Enter Mobile No., Client Name or Invoice #") },
                     leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                     trailingIcon = {
-                        if (lookupTerm.isNotEmpty()) {
-                            IconButton(onClick = { lookupTerm = "" }) {
-                                Icon(Icons.Default.Clear, contentDescription = "Clear lookup")
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(onClick = { phoneLookupMode = !phoneLookupMode }) {
+                                Icon(
+                                    imageVector = if (phoneLookupMode) Icons.Default.Keyboard else Icons.Default.Dialpad,
+                                    contentDescription = if (phoneLookupMode) "Switch to text keyboard" else "Switch to phone keypad",
+                                    tint = if (phoneLookupMode) GoldDark else MutedSlate
+                                )
+                            }
+                            if (lookupTerm.isNotEmpty()) {
+                                IconButton(onClick = { lookupTerm = "" }) {
+                                    Icon(Icons.Default.Clear, contentDescription = "Clear lookup")
+                                }
                             }
                         }
                     },
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = if (phoneLookupMode) KeyboardType.Phone else KeyboardType.Text
+                    ),
                     singleLine = true,
                     shape = RoundedCornerShape(10.dp)
                 )
@@ -388,8 +417,10 @@ fun BespokeOrderScreen(
                 onApplyModel = { onApplyModel(idx, it) },
                 onUploadRefPhoto = { onUploadRefPhoto(idx, it) },
                 onAddModelStroke = { onAddModelStroke(idx, it) },
+                onUndoModelStroke = { onUndoModelStroke(idx) },
                 onClearModelStrokes = { onClearModelStrokes(idx) },
                 onAddExtraStroke = { onAddExtraStroke(idx, it) },
+                onUndoExtraStroke = { onUndoExtraStroke(idx) },
                 onClearExtraStrokes = { onClearExtraStrokes(idx) },
                 onCopySizes = { onOpenCopySizes(idx) },
                 onRemove = { onRemoveAbaya(idx) }
@@ -397,28 +428,29 @@ fun BespokeOrderScreen(
         }
 
         // Add Abaya Actions
-        FlowRow(
+        Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             OutlinedButton(
                 onClick = { onAddAbaya(false) },
                 border = BorderStroke(1.dp, GoldDark),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                 modifier = Modifier.weight(1f)
             ) {
                 Icon(Icons.Default.Add, contentDescription = null, tint = GoldDark, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(4.dp))
-                Text("Add Blank Abaya", color = GoldDark, fontSize = 12.sp)
+                Text("Add Blank Abaya", color = GoldDark, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Button(
                 onClick = { onAddAbaya(true) },
                 colors = ButtonDefaults.buttonColors(containerColor = GoldDark, contentColor = PureWhite),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                 modifier = Modifier.weight(1f)
             ) {
                 Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
                 Spacer(modifier = Modifier.width(4.dp))
-                Text("Add & Copy #1 Sizes", fontSize = 12.sp)
+                Text("Copy #1 Sizes", fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
 
@@ -510,8 +542,10 @@ private fun BespokeAbayaCard(
     onApplyModel: (ProductEntity) -> Unit,
     onUploadRefPhoto: (Uri) -> Unit,
     onAddModelStroke: (CanvasStroke) -> Unit,
+    onUndoModelStroke: () -> Unit,
     onClearModelStrokes: () -> Unit,
     onAddExtraStroke: (CanvasStroke) -> Unit,
+    onUndoExtraStroke: () -> Unit,
     onClearExtraStrokes: () -> Unit,
     onCopySizes: () -> Unit,
     onRemove: () -> Unit
@@ -817,30 +851,64 @@ private fun BespokeAbayaCard(
                 }
 
                 // 2. Interactive Model PNG Sketch + 3. Extra Drawing Chart
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    InteractiveSketchPad(
-                        title = "2. Model PNG Sketch",
-                        baseSketchPath = ab.modelSketchPath,
-                        strokes = cardDraft.modelSketchStrokes,
-                        drawAbayaGuide = false,
-                        defaultColorArgb = 0xFFDC2626,
-                        onAddStroke = onAddModelStroke,
-                        onClearStrokes = onClearModelStrokes,
-                        modifier = Modifier.weight(1f)
-                    )
-                    InteractiveSketchPad(
-                        title = "3. Extra Drawing Chart",
-                        baseSketchPath = null,
-                        strokes = cardDraft.extraChartStrokes,
-                        drawAbayaGuide = true,
-                        defaultColorArgb = 0xFF0F172A,
-                        onAddStroke = onAddExtraStroke,
-                        onClearStrokes = onClearExtraStrokes,
-                        modifier = Modifier.weight(1f)
-                    )
+                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                    if (maxWidth >= 600.dp) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            InteractiveSketchPad(
+                                title = "2. Model PNG Sketch",
+                                baseSketchPath = ab.modelSketchPath,
+                                strokes = cardDraft.modelSketchStrokes,
+                                drawAbayaGuide = false,
+                                defaultColorArgb = 0xFFDC2626,
+                                onAddStroke = onAddModelStroke,
+                                onUndoStroke = onUndoModelStroke,
+                                onClearStrokes = onClearModelStrokes,
+                                modifier = Modifier.weight(1f)
+                            )
+                            InteractiveSketchPad(
+                                title = "3. Extra Drawing Chart",
+                                baseSketchPath = null,
+                                strokes = cardDraft.extraChartStrokes,
+                                drawAbayaGuide = true,
+                                defaultColorArgb = 0xFF0F172A,
+                                onAddStroke = onAddExtraStroke,
+                                onUndoStroke = onUndoExtraStroke,
+                                onClearStrokes = onClearExtraStrokes,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    } else {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            InteractiveSketchPad(
+                                title = "2. Model PNG Sketch",
+                                baseSketchPath = ab.modelSketchPath,
+                                strokes = cardDraft.modelSketchStrokes,
+                                drawAbayaGuide = false,
+                                defaultColorArgb = 0xFFDC2626,
+                                onAddStroke = onAddModelStroke,
+                                onUndoStroke = onUndoModelStroke,
+                                onClearStrokes = onClearModelStrokes,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            InteractiveSketchPad(
+                                title = "3. Extra Drawing Chart",
+                                baseSketchPath = null,
+                                strokes = cardDraft.extraChartStrokes,
+                                drawAbayaGuide = true,
+                                defaultColorArgb = 0xFF0F172A,
+                                onAddStroke = onAddExtraStroke,
+                                onUndoStroke = onUndoExtraStroke,
+                                onClearStrokes = onClearExtraStrokes,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -872,10 +940,13 @@ private fun InteractiveSketchPad(
     drawAbayaGuide: Boolean,
     defaultColorArgb: Long,
     onAddStroke: (CanvasStroke) -> Unit,
+    onUndoStroke: () -> Unit,
     onClearStrokes: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var selectedTool by remember { mutableStateOf(if (defaultColorArgb == 0xFFDC2626L) "red" else "black") }
+    var penWidth by remember { mutableStateOf(3.5f) }
+    var isFullScreen by remember { mutableStateOf(false) }
     val activePoints = remember { mutableStateListOf<Pair<Float, Float>>() }
 
     val baseBitmap = remember(baseSketchPath) {
@@ -887,7 +958,7 @@ private fun InteractiveSketchPad(
     val activeColor = when (selectedTool) {
         "red" -> 0xFFDC2626L
         "gold" -> 0xFFB45309L
-        "eraser" -> 0xFFFFFFFFL
+        "eraser" -> 0x00000000L
         else -> 0xFF0F172AL
     }
 
@@ -897,17 +968,51 @@ private fun InteractiveSketchPad(
         color = if (drawAbayaGuide) AmberSoft else IvoryPaper,
         border = BorderStroke(1.dp, if (drawAbayaGuide) BurnishedGold else SandBorder)
     ) {
-        Column(modifier = Modifier.padding(8.dp)) {
-            Text(title, fontWeight = FontWeight.Bold, fontSize = 11.sp, color = NavyObsidian)
-            Spacer(modifier = Modifier.height(6.dp))
+        Column(modifier = Modifier.padding(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = title,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.sp,
+                    color = NavyObsidian,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                OutlinedButton(
+                    onClick = { isFullScreen = true },
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    border = BorderStroke(1.dp, AtelierBlue),
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier.height(32.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Fullscreen,
+                        contentDescription = "Full Screen Drawing",
+                        tint = AtelierBlue,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Full Screen", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = AtelierBlue, maxLines = 1, softWrap = false)
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .heightIn(max = 260.dp)
                     .aspectRatio(1f)
+                    .align(Alignment.CenterHorizontally)
                     .clip(RoundedCornerShape(8.dp))
                     .background(PureWhite)
                     .border(1.dp, SlateBorder, RoundedCornerShape(8.dp))
-                    .pointerInput(selectedTool) {
+                    .pointerInput(selectedTool, penWidth) {
                         detectDragGestures(
                             onDragStart = { offset ->
                                 activePoints.clear()
@@ -929,7 +1034,7 @@ private fun InteractiveSketchPad(
                                         CanvasStroke(
                                             points = activePoints.toList(),
                                             colorArgb = activeColor,
-                                            strokeWidth = if (selectedTool == "eraser") 14f else 4f,
+                                            strokeWidth = if (selectedTool == "eraser") 16f else penWidth,
                                             isEraser = selectedTool == "eraser"
                                         )
                                     )
@@ -940,89 +1045,364 @@ private fun InteractiveSketchPad(
                         )
                     }
             ) {
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    if (drawAbayaGuide) {
-                        val w = size.width
-                        val h = size.height
-                        val outline = Path().apply {
-                            moveTo(w * 0.41f, h * 0.08f)
-                            quadraticTo(w * 0.50f, h * 0.14f, w * 0.59f, h * 0.08f)
-                            lineTo(w * 0.72f, h * 0.14f)
-                            lineTo(w * 0.87f, h * 0.54f)
-                            lineTo(w * 0.76f, h * 0.57f)
-                            lineTo(w * 0.69f, h * 0.37f)
-                            lineTo(w * 0.73f, h * 0.92f)
-                            lineTo(w * 0.27f, h * 0.92f)
-                            lineTo(w * 0.31f, h * 0.37f)
-                            lineTo(w * 0.24f, h * 0.57f)
-                            lineTo(w * 0.13f, h * 0.54f)
-                            lineTo(w * 0.28f, h * 0.14f)
-                            close()
-                        }
-                        drawPath(outline, color = Color(0xFF94A3B8), style = Stroke(width = 3f))
-                        drawLine(
-                            color = Color(0xFFCBD5E1),
-                            start = Offset(w * 0.50f, h * 0.12f),
-                            end = Offset(w * 0.50f, h * 0.92f),
-                            strokeWidth = 2f,
-                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 10f))
-                        )
-                    }
-
-                    if (baseBitmap != null) {
-                        val s = min(
-                            (size.width - 12f) / baseBitmap.width,
-                            (size.height - 12f) / baseBitmap.height
-                        )
-                        val dw = (baseBitmap.width * s).roundToInt()
-                        val dh = (baseBitmap.height * s).roundToInt()
-                        val ox = ((size.width - dw) / 2f).roundToInt()
-                        val oy = ((size.height - dh) / 2f).roundToInt()
-                        drawImage(
-                            image = baseBitmap,
-                            dstOffset = IntOffset(ox, oy),
-                            dstSize = IntSize(dw, dh)
-                        )
-                    }
-
-                    fun drawStroke(pts: List<Pair<Float, Float>>, colorArgb: Long, width: Float) {
-                        if (pts.isEmpty()) return
-                        val path = Path().apply {
-                            moveTo(pts.first().first * size.width, pts.first().second * size.height)
-                            for (i in 1 until pts.size) {
-                                lineTo(pts[i].first * size.width, pts[i].second * size.height)
-                            }
-                        }
-                        drawPath(
-                            path = path,
-                            color = Color(colorArgb),
-                            style = Stroke(width = width, cap = StrokeCap.Round, join = StrokeJoin.Round)
-                        )
-                    }
-
-                    strokes.forEach { s ->
-                        drawStroke(s.points, if (s.isEraser) 0xFFFFFFFFL else s.colorArgb, s.strokeWidth)
-                    }
-                    if (activePoints.isNotEmpty()) {
-                        drawStroke(activePoints, activeColor, if (selectedTool == "eraser") 14f else 4f)
-                    }
-                }
+                SketchCanvasLayers(
+                    drawAbayaGuide = drawAbayaGuide,
+                    baseBitmap = baseBitmap,
+                    strokes = strokes,
+                    activePoints = activePoints,
+                    activeColorArgb = activeColor,
+                    activeStrokeWidth = if (selectedTool == "eraser") 16f else penWidth,
+                    activeIsEraser = selectedTool == "eraser"
+                )
             }
 
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(8.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     ToolChip("R", Color(0xFFDC2626), selectedTool == "red") { selectedTool = "red" }
                     ToolChip("B", Color(0xFF0F172A), selectedTool == "black") { selectedTool = "black" }
                     ToolChip("G", Color(0xFFB45309), selectedTool == "gold") { selectedTool = "gold" }
                     ToolChip("E", MutedSlate, selectedTool == "eraser") { selectedTool = "eraser" }
                 }
-                TextButton(onClick = onClearStrokes, contentPadding = PaddingValues(horizontal = 6.dp)) {
-                    Text("Clear", fontSize = 11.sp)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    TextButton(
+                        onClick = onUndoStroke,
+                        enabled = strokes.isNotEmpty(),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        Text("Undo", fontSize = 11.5.sp, maxLines = 1, softWrap = false)
+                    }
+                    TextButton(
+                        onClick = onClearStrokes,
+                        enabled = strokes.isNotEmpty(),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        Text("Clear", fontSize = 11.5.sp, color = CrimsonError, maxLines = 1, softWrap = false)
+                    }
+                }
+            }
+        }
+    }
+
+    if (isFullScreen) {
+        FullScreenSketchDialog(
+            title = title,
+            drawAbayaGuide = drawAbayaGuide,
+            baseBitmap = baseBitmap,
+            strokes = strokes,
+            selectedTool = selectedTool,
+            penWidth = penWidth,
+            onSelectTool = { selectedTool = it },
+            onSelectPenWidth = { penWidth = it },
+            onAddStroke = onAddStroke,
+            onUndoStroke = onUndoStroke,
+            onClearStrokes = onClearStrokes,
+            onClose = { isFullScreen = false }
+        )
+    }
+}
+
+@Composable
+private fun SketchCanvasLayers(
+    drawAbayaGuide: Boolean,
+    baseBitmap: ImageBitmap?,
+    strokes: List<CanvasStroke>,
+    activePoints: List<Pair<Float, Float>>,
+    activeColorArgb: Long,
+    activeStrokeWidth: Float,
+    activeIsEraser: Boolean
+) {
+    Box(modifier = Modifier.fillMaxSize()) {
+        // Layer 1 (Background): Abaya chart guide & PNG model sketch — NEVER touched by eraser
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            if (drawAbayaGuide) {
+                val w = size.width
+                val h = size.height
+                val scale = (w / 320f).coerceAtLeast(0.8f)
+                val outline = Path().apply {
+                    moveTo(w * 0.41f, h * 0.08f)
+                    quadraticTo(w * 0.50f, h * 0.14f, w * 0.59f, h * 0.08f)
+                    lineTo(w * 0.72f, h * 0.14f)
+                    lineTo(w * 0.87f, h * 0.54f)
+                    lineTo(w * 0.76f, h * 0.57f)
+                    lineTo(w * 0.69f, h * 0.37f)
+                    lineTo(w * 0.73f, h * 0.92f)
+                    lineTo(w * 0.27f, h * 0.92f)
+                    lineTo(w * 0.31f, h * 0.37f)
+                    lineTo(w * 0.24f, h * 0.57f)
+                    lineTo(w * 0.13f, h * 0.54f)
+                    lineTo(w * 0.28f, h * 0.14f)
+                    close()
+                }
+                drawPath(outline, color = Color(0xFF94A3B8), style = Stroke(width = 2.4f * scale))
+                drawLine(
+                    color = Color(0xFFCBD5E1),
+                    start = Offset(w * 0.50f, h * 0.12f),
+                    end = Offset(w * 0.50f, h * 0.92f),
+                    strokeWidth = 1.8f * scale,
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f * scale, 8f * scale))
+                )
+            }
+
+            if (baseBitmap != null) {
+                val pad = size.width * 0.03f
+                val s = min(
+                    (size.width - pad * 2f) / baseBitmap.width,
+                    (size.height - pad * 2f) / baseBitmap.height
+                )
+                val dw = (baseBitmap.width * s).roundToInt().coerceAtLeast(1)
+                val dh = (baseBitmap.height * s).roundToInt().coerceAtLeast(1)
+                val ox = ((size.width - dw) / 2f).roundToInt()
+                val oy = ((size.height - dh) / 2f).roundToInt()
+                drawImage(
+                    image = baseBitmap,
+                    dstOffset = IntOffset(ox, oy),
+                    dstSize = IntSize(dw, dh)
+                )
+            }
+        }
+
+        // Layer 2 (Foreground): User strokes ONLY — isolated Offscreen layer so BlendMode.Clear only erases drawings
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+        ) {
+            val widthScale = (size.width / 320f).coerceAtLeast(0.8f)
+
+            fun drawStroke(pts: List<Pair<Float, Float>>, colorArgb: Long, widthRef: Float, isEraser: Boolean) {
+                if (pts.isEmpty()) return
+                val scaledWidth = widthRef * widthScale
+                val strokeColor = if (isEraser) Color.Transparent else Color(colorArgb)
+                val mode = if (isEraser) BlendMode.Clear else BlendMode.SrcOver
+                if (pts.size == 1) {
+                    drawCircle(
+                        color = strokeColor,
+                        radius = scaledWidth / 2f,
+                        center = Offset(pts.first().first * size.width, pts.first().second * size.height),
+                        blendMode = mode
+                    )
+                } else {
+                    val path = Path().apply {
+                        moveTo(pts.first().first * size.width, pts.first().second * size.height)
+                        for (i in 1 until pts.size) {
+                            lineTo(pts[i].first * size.width, pts[i].second * size.height)
+                        }
+                    }
+                    drawPath(
+                        path = path,
+                        color = strokeColor,
+                        style = Stroke(width = scaledWidth, cap = StrokeCap.Round, join = StrokeJoin.Round),
+                        blendMode = mode
+                    )
+                }
+            }
+
+            strokes.forEach { s ->
+                drawStroke(s.points, s.colorArgb, s.strokeWidth, s.isEraser)
+            }
+            if (activePoints.isNotEmpty()) {
+                drawStroke(activePoints, activeColorArgb, activeStrokeWidth, activeIsEraser)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun FullScreenSketchDialog(
+    title: String,
+    drawAbayaGuide: Boolean,
+    baseBitmap: ImageBitmap?,
+    strokes: List<CanvasStroke>,
+    selectedTool: String,
+    penWidth: Float,
+    onSelectTool: (String) -> Unit,
+    onSelectPenWidth: (Float) -> Unit,
+    onAddStroke: (CanvasStroke) -> Unit,
+    onUndoStroke: () -> Unit,
+    onClearStrokes: () -> Unit,
+    onClose: () -> Unit
+) {
+    val activePoints = remember { mutableStateListOf<Pair<Float, Float>>() }
+    val activeColor = when (selectedTool) {
+        "red" -> 0xFFDC2626L
+        "gold" -> 0xFFB45309L
+        "eraser" -> 0x00000000L
+        else -> 0xFF0F172AL
+    }
+
+    Dialog(
+        onDismissRequest = onClose,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(IvoryPaper)
+                .safeDrawingPadding(),
+            color = IvoryPaper
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                // Top Bar
+                Surface(color = NavyObsidian, shadowElevation = 4.dp) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = title,
+                                color = BurnishedGold,
+                                fontWeight = FontWeight.Black,
+                                fontSize = 15.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "Write measurements & notes • Eraser keeps photo safe",
+                                color = GoldLight,
+                                fontSize = 10.5.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            IconButton(
+                                onClick = onUndoStroke,
+                                enabled = strokes.isNotEmpty()
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.Undo,
+                                    contentDescription = "Undo",
+                                    tint = if (strokes.isNotEmpty()) PureWhite else MutedSlate
+                                )
+                            }
+                            TextButton(
+                                onClick = onClearStrokes,
+                                enabled = strokes.isNotEmpty(),
+                                contentPadding = PaddingValues(horizontal = 8.dp)
+                            ) {
+                                Text(
+                                    "Clear",
+                                    color = if (strokes.isNotEmpty()) Color(0xFFFCA5A5) else MutedSlate,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1
+                                )
+                            }
+                            Button(
+                                onClick = onClose,
+                                colors = ButtonDefaults.buttonColors(containerColor = GoldDark, contentColor = PureWhite),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                shape = RoundedCornerShape(8.dp)
+                            ) {
+                                Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Done", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                            }
+                        }
+                    }
+                }
+
+                // Maximum square drawing sheet
+                BoxWithConstraints(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(12.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    val sheetSize = if (maxWidth < maxHeight) maxWidth else maxHeight
+                    Surface(
+                        modifier = Modifier
+                            .size(sheetSize)
+                            .pointerInput(selectedTool, penWidth) {
+                                detectDragGestures(
+                                    onDragStart = { offset ->
+                                        activePoints.clear()
+                                        val w = size.width.toFloat().coerceAtLeast(1f)
+                                        val h = size.height.toFloat().coerceAtLeast(1f)
+                                        activePoints.add((offset.x / w).coerceIn(0f, 1f) to (offset.y / h).coerceIn(0f, 1f))
+                                    },
+                                    onDrag = { change, _ ->
+                                        change.consume()
+                                        val w = size.width.toFloat().coerceAtLeast(1f)
+                                        val h = size.height.toFloat().coerceAtLeast(1f)
+                                        activePoints.add(
+                                            (change.position.x / w).coerceIn(0f, 1f) to (change.position.y / h).coerceIn(0f, 1f)
+                                        )
+                                    },
+                                    onDragEnd = {
+                                        if (activePoints.isNotEmpty()) {
+                                            onAddStroke(
+                                                CanvasStroke(
+                                                    points = activePoints.toList(),
+                                                    colorArgb = activeColor,
+                                                    strokeWidth = if (selectedTool == "eraser") 18f else penWidth,
+                                                    isEraser = selectedTool == "eraser"
+                                                )
+                                            )
+                                            activePoints.clear()
+                                        }
+                                    },
+                                    onDragCancel = { activePoints.clear() }
+                                )
+                            },
+                        shape = RoundedCornerShape(14.dp),
+                        color = PureWhite,
+                        border = BorderStroke(2.dp, BurnishedGold),
+                        shadowElevation = 6.dp
+                    ) {
+                        SketchCanvasLayers(
+                            drawAbayaGuide = drawAbayaGuide,
+                            baseBitmap = baseBitmap,
+                            strokes = strokes,
+                            activePoints = activePoints,
+                            activeColorArgb = activeColor,
+                            activeStrokeWidth = if (selectedTool == "eraser") 18f else penWidth,
+                            activeIsEraser = selectedTool == "eraser"
+                        )
+                    }
+                }
+
+                // Bottom Tool & Pen Size Bar
+                Surface(
+                    color = PureWhite,
+                    shadowElevation = 8.dp,
+                    border = BorderStroke(1.dp, SandBorder)
+                ) {
+                    FlowRow(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ToolChip("Red", Color(0xFFDC2626), selectedTool == "red", widthDp = 46) { onSelectTool("red") }
+                            ToolChip("Black", Color(0xFF0F172A), selectedTool == "black", widthDp = 50) { onSelectTool("black") }
+                            ToolChip("Gold", Color(0xFFB45309), selectedTool == "gold", widthDp = 48) { onSelectTool("gold") }
+                            ToolChip("Eraser", MutedSlate, selectedTool == "eraser", widthDp = 56) { onSelectTool("eraser") }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            PenSizeChip("Fine", penWidth <= 2.6f) { onSelectPenWidth(2.4f) }
+                            PenSizeChip("Med", penWidth in 2.7f..4.6f) { onSelectPenWidth(3.5f) }
+                            PenSizeChip("Bold", penWidth > 4.6f) { onSelectPenWidth(6.0f) }
+                        }
+                    }
                 }
             }
         }
@@ -1030,18 +1410,50 @@ private fun InteractiveSketchPad(
 }
 
 @Composable
-private fun ToolChip(label: String, color: Color, selected: Boolean, onClick: () -> Unit) {
+private fun PenSizeChip(label: String, selected: Boolean, onClick: () -> Unit) {
     Surface(
         modifier = Modifier
-            .size(28.dp)
-            .clip(RoundedCornerShape(6.dp))
+            .height(40.dp)
+            .clip(RoundedCornerShape(8.dp))
             .clickable(onClick = onClick),
-        shape = RoundedCornerShape(6.dp),
+        shape = RoundedCornerShape(8.dp),
+        color = if (selected) AtelierBlue else IvoryPaper,
+        border = BorderStroke(1.dp, if (selected) AtelierBlue else SandBorder)
+    ) {
+        Box(modifier = Modifier.padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
+            Text(
+                text = label,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (selected) PureWhite else NavyObsidian,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+    }
+}
+
+@Composable
+private fun ToolChip(label: String, color: Color, selected: Boolean, widthDp: Int = 38, onClick: () -> Unit) {
+    Surface(
+        modifier = Modifier
+            .height(40.dp)
+            .widthIn(min = widthDp.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(8.dp),
         color = if (selected) color else PureWhite,
         border = BorderStroke(1.5.dp, color)
     ) {
-        Box(contentAlignment = Alignment.Center) {
-            Text(label, fontSize = 10.sp, fontWeight = FontWeight.Black, color = if (selected) PureWhite else color)
+        Box(modifier = Modifier.padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
+            Text(
+                text = label,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Black,
+                color = if (selected) PureWhite else color,
+                maxLines = 1,
+                softWrap = false
+            )
         }
     }
 }

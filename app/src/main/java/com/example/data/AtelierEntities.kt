@@ -92,5 +92,19 @@ data class RetailSaleEntity(
     val grossTotal: Double
 )
 
+@Entity(tableName = "expenses")
+data class ExpenseEntity(
+    @PrimaryKey val id: String,
+    val title: String,
+    val category: String,
+    val amount: Double,
+    val vatAmount: Double = 0.0,
+    val paymentMode: String = "Cash",
+    val notes: String = "",
+    val staff: String = "",
+    val dateIso: String,
+    val createdAtMillis: Long
+)
+
 const val DEFAULT_WEBHOOK_URL =
     "https://script.google.com/macros/s/AKfycbySO0xDMdOHCj7ZCg4J7PTX2WEqzAwg1EQOp4_hO2-lix4YWy1OErchekuoNtpmc1QB/exec"

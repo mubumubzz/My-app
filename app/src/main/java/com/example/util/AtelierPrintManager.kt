@@ -8,6 +8,7 @@ import android.print.PrintManager
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import com.example.data.BespokeAbayaItem
+import com.example.data.ExpenseEntity
 import com.example.data.OrderEntity
 import com.example.data.OrderStatus
 import com.example.data.ProductEntity
@@ -94,9 +95,9 @@ object AtelierPrintManager {
         sale: RetailSaleEntity,
         items: List<RetailCartItem>
     ) {
-        val logoTag = SketchAndImageUtils.fileToDataUri(shop.logoPath)
+        val logoTag = SketchAndImageUtils.shopLogoToDataUri(context, shop.logoPath)
             .takeIf { it.isNotEmpty() }
-            ?.let { "<img src=\"$it\" style=\"max-height:40px; margin-bottom:4px;\"><br>" }
+            ?.let { "<img src=\"$it\" style=\"max-height:44px; border-radius:6px; margin-bottom:4px;\"><br>" }
             ?: ""
         val rows = items.joinToString("") { item ->
             val modelPrefix = if (item.modelNumber.isNotBlank()) "[${item.modelNumber}] " else ""
@@ -146,10 +147,10 @@ object AtelierPrintManager {
         tab: DocPrintTab
     ) {
         val body = when (tab) {
-            DocPrintTab.ALL -> "<div class=\"page-break\">${buildCustomerCopy(shop, order, abayas)}</div>" +
+            DocPrintTab.ALL -> "<div class=\"page-break\">${buildCustomerCopy(context, shop, order, abayas)}</div>" +
                 "<div class=\"page-break\">${buildCuttingGatePass(shop, order, abayas)}</div>" +
                 "<div class=\"page-break\">${buildDeliverySlip(shop, order)}</div>"
-            DocPrintTab.CUSTOMER -> buildCustomerCopy(shop, order, abayas)
+            DocPrintTab.CUSTOMER -> buildCustomerCopy(context, shop, order, abayas)
             DocPrintTab.KOT -> buildCuttingGatePass(shop, order, abayas)
             DocPrintTab.DELIVERY -> buildDeliverySlip(shop, order)
         }
@@ -216,14 +217,15 @@ object AtelierPrintManager {
     }
 
     private fun buildCustomerCopy(
+        context: Context,
         shop: ShopSettingsEntity,
         order: OrderEntity,
         abayas: List<BespokeAbayaItem>
     ): String {
         val isPaid = order.balanceDue <= 0.0 || order.status == OrderStatus.DELIVERED
-        val logoTag = SketchAndImageUtils.fileToDataUri(shop.logoPath)
+        val logoTag = SketchAndImageUtils.shopLogoToDataUri(context, shop.logoPath)
             .takeIf { it.isNotEmpty() }
-            ?.let { "<img src=\"$it\" style=\"max-height:46px; margin-bottom:4px;\"><br>" }
+            ?.let { "<img src=\"$it\" style=\"max-height:48px; border-radius:6px; margin-bottom:4px;\"><br>" }
             ?: ""
         val rows = abayas.mapIndexed { idx, ab ->
             "<tr style=\"border-top:1px solid #cbd5e1;\">" +
@@ -388,5 +390,195 @@ object AtelierPrintManager {
     fun defaultDueDateIso(daysAhead: Int = 7): String {
         val millis = System.currentTimeMillis() + daysAhead * 86_400_000L
         return SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(millis))
+    }
+
+    fun matchesYearMonth(dateIso: String?, createdAtMillis: Long, yearMonth: String): Boolean {
+        if (!dateIso.isNullOrBlank() && dateIso.length >= 7 && dateIso[4] == '-') {
+            return dateIso.startsWith(yearMonth)
+        }
+        val ym = SimpleDateFormat("yyyy-MM", Locale.US).format(Date(createdAtMillis))
+        return ym == yearMonth
+    }
+
+    fun formatMonthLabel(yearMonth: String): String {
+        return runCatching {
+            val d = SimpleDateFormat("yyyy-MM", Locale.US).parse(yearMonth) ?: return yearMonth
+            SimpleDateFormat("MMMM yyyy", Locale.US).format(d)
+        }.getOrDefault(yearMonth)
+    }
+
+    fun writeTextToUri(context: Context, uri: Uri, content: String): Boolean {
+        return runCatching {
+            context.contentResolver.openOutputStream(uri)?.use { out ->
+                out.write(content.toByteArray(Charsets.UTF_8))
+                out.flush()
+            } ?: return false
+            true
+        }.getOrDefault(false)
+    }
+
+    fun buildMonthlyVatCsv(
+        shop: ShopSettingsEntity,
+        yearMonth: String,
+        monthOrders: List<OrderEntity>,
+        monthSales: List<RetailSaleEntity>,
+        monthExpenses: List<ExpenseEntity>
+    ): String {
+        val bespokeNet = monthOrders.sumOf { it.netTotal }
+        val bespokeVat = monthOrders.sumOf { it.vat }
+        val bespokeGross = monthOrders.sumOf { it.grossTotal }
+        val posNet = monthSales.sumOf { it.subtotal }
+        val posVat = monthSales.sumOf { it.vat }
+        val posGross = monthSales.sumOf { it.grossTotal }
+
+        val totalOutputNet = bespokeNet + posNet
+        val totalOutputVat = bespokeVat + posVat
+        val totalOutputGross = bespokeGross + posGross
+
+        val totalExpenses = monthExpenses.sumOf { it.amount }
+        val inputVat = monthExpenses.sumOf { it.vatAmount }
+        val netVatPayable = totalOutputVat - inputVat
+
+        fun csv(v: Any?): String {
+            val s = (v?.toString() ?: "").replace("\"", "\"\"")
+            return "\"$s\""
+        }
+        fun num(v: Double): String = String.format(Locale.US, "%.2f", v)
+
+        return buildString {
+            append('\uFEFF')
+            appendLine("${csv("KIFAF COUTURE - MONTHLY UAE 5% VAT REPORT")}")
+            appendLine("${csv("Shop Name")},${csv(shop.name)},${csv("TRN")},${csv(shop.trn)}")
+            appendLine("${csv("Period")},${csv(formatMonthLabel(yearMonth) + " ($yearMonth)")},${csv("Generated On")},${csv(formatDateTime(currentIsoTimestamp()))}")
+            appendLine()
+            appendLine("${csv("VAT RETURN SUMMARY (AED)")},${csv("Count")},${csv("Net Excl. VAT")},${csv("5% VAT")},${csv("Gross Total")}")
+            appendLine("${csv("Bespoke Tailoring Orders")},${monthOrders.size},${num(bespokeNet)},${num(bespokeVat)},${num(bespokeGross)}")
+            appendLine("${csv("POS Retail Sales")},${monthSales.size},${num(posNet)},${num(posVat)},${num(posGross)}")
+            appendLine("${csv("TOTAL OUTPUT SALES & VAT")},${monthOrders.size + monthSales.size},${num(totalOutputNet)},${num(totalOutputVat)},${num(totalOutputGross)}")
+            appendLine("${csv("Business Expenses & Input VAT")},${monthExpenses.size},${num(totalExpenses - inputVat)},${num(inputVat)},${num(totalExpenses)}")
+            appendLine("${csv("NET VAT PAYABLE (Output - Input)")},,,,${num(netVatPayable)}")
+            appendLine()
+            appendLine("${csv("BESPOKE ORDERS")}")
+            appendLine("Invoice #,Date,Customer,Mobile,Net (AED),VAT 5% (AED),Gross (AED),Status")
+            monthOrders.forEach { o ->
+                appendLine("${csv(o.invoiceNo)},${csv(formatDateTime(o.dateIso))},${csv(o.customerName)},${csv(o.mobile)},${num(o.netTotal)},${num(o.vat)},${num(o.grossTotal)},${csv(o.status)}")
+            }
+            appendLine()
+            appendLine("${csv("POS RETAIL SALES")}")
+            appendLine("Receipt #,Date,Cashier,Payment Mode,Net (AED),VAT 5% (AED),Gross (AED)")
+            monthSales.forEach { r ->
+                appendLine("${csv(r.receiptNo)},${csv(formatDateTime(r.dateIso))},${csv(r.staff)},${csv(r.paymentMode)},${num(r.subtotal)},${num(r.vat)},${num(r.grossTotal)}")
+            }
+            appendLine()
+            appendLine("${csv("EXPENSES")}")
+            appendLine("Date,Title,Category,Payment Mode,Net (AED),Input VAT 5% (AED),Total (AED),Notes")
+            monthExpenses.forEach { e ->
+                appendLine("${csv(formatDateTime(e.dateIso))},${csv(e.title)},${csv(e.category)},${csv(e.paymentMode)},${num(e.amount - e.vatAmount)},${num(e.vatAmount)},${num(e.amount)},${csv(e.notes)}")
+            }
+        }
+    }
+
+    fun printMonthlyVatReport(
+        context: Context,
+        shop: ShopSettingsEntity,
+        yearMonth: String,
+        monthOrders: List<OrderEntity>,
+        monthSales: List<RetailSaleEntity>,
+        monthExpenses: List<ExpenseEntity>
+    ) {
+        val bespokeNet = monthOrders.sumOf { it.netTotal }
+        val bespokeVat = monthOrders.sumOf { it.vat }
+        val bespokeGross = monthOrders.sumOf { it.grossTotal }
+        val posNet = monthSales.sumOf { it.subtotal }
+        val posVat = monthSales.sumOf { it.vat }
+        val posGross = monthSales.sumOf { it.grossTotal }
+        val totalOutputVat = bespokeVat + posVat
+        val totalExpenses = monthExpenses.sumOf { it.amount }
+        val inputVat = monthExpenses.sumOf { it.vatAmount }
+        val netVatPayable = totalOutputVat - inputVat
+
+        val logoTag = SketchAndImageUtils.shopLogoToDataUri(context, shop.logoPath)
+            .takeIf { it.isNotEmpty() }
+            ?.let { "<img src=\"$it\" style=\"max-height:46px; border-radius:6px; margin-bottom:4px;\"><br>" }
+            ?: ""
+
+        val orderRows = if (monthOrders.isEmpty()) {
+            "<tr><td colspan=\"6\" style=\"padding:6px; text-align:center; color:#64748b;\">No bespoke orders in this month</td></tr>"
+        } else {
+            monthOrders.joinToString("") { o ->
+                "<tr style=\"border-top:1px solid #cbd5e1;\"><td style=\"padding:5px;\">#${escapeHtml(o.invoiceNo)}</td><td style=\"padding:5px;\">${escapeHtml(o.customerName)}</td><td style=\"padding:5px;\">${formatDateTime(o.dateIso)}</td><td style=\"padding:5px; text-align:right;\">${String.format(Locale.US, "%.2f", o.netTotal)}</td><td style=\"padding:5px; text-align:right;\">${String.format(Locale.US, "%.2f", o.vat)}</td><td style=\"padding:5px; text-align:right;\"><b>${String.format(Locale.US, "%.2f", o.grossTotal)}</b></td></tr>"
+            }
+        }
+
+        val posRows = if (monthSales.isEmpty()) {
+            "<tr><td colspan=\"6\" style=\"padding:6px; text-align:center; color:#64748b;\">No POS sales in this month</td></tr>"
+        } else {
+            monthSales.joinToString("") { r ->
+                "<tr style=\"border-top:1px solid #cbd5e1;\"><td style=\"padding:5px;\">${escapeHtml(r.receiptNo)}</td><td style=\"padding:5px;\">${escapeHtml(r.paymentMode)}</td><td style=\"padding:5px;\">${formatDateTime(r.dateIso)}</td><td style=\"padding:5px; text-align:right;\">${String.format(Locale.US, "%.2f", r.subtotal)}</td><td style=\"padding:5px; text-align:right;\">${String.format(Locale.US, "%.2f", r.vat)}</td><td style=\"padding:5px; text-align:right;\"><b>${String.format(Locale.US, "%.2f", r.grossTotal)}</b></td></tr>"
+            }
+        }
+
+        val expenseRows = if (monthExpenses.isEmpty()) {
+            "<tr><td colspan=\"5\" style=\"padding:6px; text-align:center; color:#64748b;\">No expenses recorded in this month</td></tr>"
+        } else {
+            monthExpenses.joinToString("") { e ->
+                "<tr style=\"border-top:1px solid #cbd5e1;\"><td style=\"padding:5px;\">${escapeHtml(e.title)}</td><td style=\"padding:5px;\">${escapeHtml(e.category)}</td><td style=\"padding:5px;\">${formatDateTime(e.dateIso)}</td><td style=\"padding:5px; text-align:right;\">${String.format(Locale.US, "%.2f", e.vatAmount)}</td><td style=\"padding:5px; text-align:right;\"><b>${String.format(Locale.US, "%.2f", e.amount)}</b></td></tr>"
+            }
+        }
+
+        val html = wrapPrintHtml(
+            title = "${shop.name} - VAT Report $yearMonth",
+            pageCss = "@page { size: A4 portrait; margin: 10mm; }",
+            body = """
+                <div style="font-size:11.5px;">
+                  <div style="text-align:center; border-bottom:2px solid #0f172a; padding-bottom:8px; margin-bottom:12px;">
+                    $logoTag
+                    <h2 style="margin:0; font-size:18px; font-weight:900;">${escapeHtml(shop.name)} — ${escapeHtml(shop.nameAr)}</h2>
+                    <div style="font-size:10px; color:#475569;">TRN: ${escapeHtml(shop.trn)} | ${escapeHtml(shop.address)} | Tel: ${escapeHtml(shop.phone)}</div>
+                    <div style="margin-top:6px; display:inline-block; background:#0f172a; color:#f3e5ab; font-weight:900; padding:3px 12px; border-radius:4px; font-size:12px;">
+                      MONTHLY UAE 5% VAT REPORT — ${escapeHtml(formatMonthLabel(yearMonth).uppercase(Locale.US))}
+                    </div>
+                  </div>
+
+                  <table style="width:100%; border-collapse:collapse; border:1px solid #cbd5e1; margin-bottom:12px;">
+                    <thead>
+                      <tr style="background:#f1f5f9;">
+                        <th style="padding:6px; text-align:left;">Summary Category</th>
+                        <th style="padding:6px; text-align:center;">Count</th>
+                        <th style="padding:6px; text-align:right;">Net (AED)</th>
+                        <th style="padding:6px; text-align:right;">VAT 5% (AED)</th>
+                        <th style="padding:6px; text-align:right;">Total (AED)</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr style="border-top:1px solid #cbd5e1;"><td style="padding:6px;">Bespoke Orders (Output)</td><td style="text-align:center;">${monthOrders.size}</td><td style="text-align:right; padding:6px;">${String.format(Locale.US, "%.2f", bespokeNet)}</td><td style="text-align:right; padding:6px;">${String.format(Locale.US, "%.2f", bespokeVat)}</td><td style="text-align:right; padding:6px;"><b>${String.format(Locale.US, "%.2f", bespokeGross)}</b></td></tr>
+                      <tr style="border-top:1px solid #cbd5e1;"><td style="padding:6px;">POS Retail Sales (Output)</td><td style="text-align:center;">${monthSales.size}</td><td style="text-align:right; padding:6px;">${String.format(Locale.US, "%.2f", posNet)}</td><td style="text-align:right; padding:6px;">${String.format(Locale.US, "%.2f", posVat)}</td><td style="text-align:right; padding:6px;"><b>${String.format(Locale.US, "%.2f", posGross)}</b></td></tr>
+                      <tr style="border-top:1px solid #cbd5e1; background:#ecfdf5;"><td style="padding:6px;"><b>Total Output VAT Collected</b></td><td style="text-align:center;"><b>${monthOrders.size + monthSales.size}</b></td><td style="text-align:right; padding:6px;"><b>${String.format(Locale.US, "%.2f", bespokeNet + posNet)}</b></td><td style="text-align:right; padding:6px;"><b>${String.format(Locale.US, "%.2f", totalOutputVat)}</b></td><td style="text-align:right; padding:6px;"><b>${String.format(Locale.US, "%.2f", bespokeGross + posGross)}</b></td></tr>
+                      <tr style="border-top:1px solid #cbd5e1; background:#fef2f2;"><td style="padding:6px;">Business Expenses (Input VAT)</td><td style="text-align:center;">${monthExpenses.size}</td><td style="text-align:right; padding:6px;">${String.format(Locale.US, "%.2f", totalExpenses - inputVat)}</td><td style="text-align:right; padding:6px;">-${String.format(Locale.US, "%.2f", inputVat)}</td><td style="text-align:right; padding:6px;">${String.format(Locale.US, "%.2f", totalExpenses)}</td></tr>
+                      <tr style="border-top:2px solid #0f172a; background:#fffbeb;"><td colspan="3" style="padding:8px; font-weight:900; font-size:13px;">NET VAT PAYABLE TO FTA (Output − Input)</td><td colspan="2" style="padding:8px; text-align:right; font-weight:900; font-size:14px; color:#b45309;">${formatMoney(netVatPayable)}</td></tr>
+                    </tbody>
+                  </table>
+
+                  <h4 style="margin:10px 0 4px 0;">Bespoke Orders (${monthOrders.size})</h4>
+                  <table style="width:100%; border-collapse:collapse; border:1px solid #cbd5e1; font-size:10.5px; margin-bottom:10px;">
+                    <thead><tr style="background:#f8fafc;"><th style="padding:5px; text-align:left;">Invoice #</th><th style="padding:5px; text-align:left;">Customer</th><th style="padding:5px; text-align:left;">Date</th><th style="padding:5px; text-align:right;">Net</th><th style="padding:5px; text-align:right;">VAT</th><th style="padding:5px; text-align:right;">Gross</th></tr></thead>
+                    <tbody>$orderRows</tbody>
+                  </table>
+
+                  <h4 style="margin:10px 0 4px 0;">POS Retail Sales (${monthSales.size})</h4>
+                  <table style="width:100%; border-collapse:collapse; border:1px solid #cbd5e1; font-size:10.5px; margin-bottom:10px;">
+                    <thead><tr style="background:#f8fafc;"><th style="padding:5px; text-align:left;">Receipt #</th><th style="padding:5px; text-align:left;">Pay Mode</th><th style="padding:5px; text-align:left;">Date</th><th style="padding:5px; text-align:right;">Net</th><th style="padding:5px; text-align:right;">VAT</th><th style="padding:5px; text-align:right;">Gross</th></tr></thead>
+                    <tbody>$posRows</tbody>
+                  </table>
+
+                  <h4 style="margin:10px 0 4px 0;">Recorded Expenses (${monthExpenses.size})</h4>
+                  <table style="width:100%; border-collapse:collapse; border:1px solid #cbd5e1; font-size:10.5px;">
+                    <thead><tr style="background:#f8fafc;"><th style="padding:5px; text-align:left;">Title</th><th style="padding:5px; text-align:left;">Category</th><th style="padding:5px; text-align:left;">Date</th><th style="padding:5px; text-align:right;">Input VAT</th><th style="padding:5px; text-align:right;">Amount</th></tr></thead>
+                    <tbody>$expenseRows</tbody>
+                  </table>
+                </div>
+            """.trimIndent()
+        )
+        printHtml(context, "${shop.name} - VAT Report $yearMonth", html)
     }
 }

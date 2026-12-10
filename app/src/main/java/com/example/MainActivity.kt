@@ -5,6 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -25,7 +26,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddBox
 import androidx.compose.material.icons.filled.Analytics
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
@@ -63,6 +63,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -118,10 +119,12 @@ fun KifafAtelierApp(vm: AtelierViewModel = viewModel()) {
     val products by vm.products.collectAsStateWithLifecycle()
     val orders by vm.orders.collectAsStateWithLifecycle()
     val retailSales by vm.retailSales.collectAsStateWithLifecycle()
+    val expenses by vm.expenses.collectAsStateWithLifecycle()
 
     val workspace by vm.currentWorkspace.collectAsStateWithLifecycle()
     val pendingOrdersCount by vm.pendingOrdersCount.collectAsStateWithLifecycle()
     val kotPendingCount by vm.kotPendingCount.collectAsStateWithLifecycle()
+    val customerSummaries by vm.customerSummaries.collectAsStateWithLifecycle()
 
     val isPinVisible by vm.isPinOverlayVisible.collectAsStateWithLifecycle()
     val pinStaffId by vm.pinSelectedStaffId.collectAsStateWithLifecycle()
@@ -148,6 +151,13 @@ fun KifafAtelierApp(vm: AtelierViewModel = viewModel()) {
     val ordersSearch by vm.ordersSearchQuery.collectAsStateWithLifecycle()
     val ordersFilter by vm.ordersStatusFilter.collectAsStateWithLifecycle()
 
+    val allowedWorkspaces by vm.allowedWorkspaces.collectAsStateWithLifecycle()
+    val primaryTabs by vm.primaryNavTabs.collectAsStateWithLifecycle()
+    val role = activeStaff?.role
+    val isAdmin = role == "admin"
+    val isCuttingMaster = role == "cutting_master"
+    val homeWorkspace = allowedWorkspaces.firstOrNull() ?: AtelierWorkspace.POS
+
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(Unit) {
         vm.toastMessages.collect { msg ->
@@ -155,8 +165,14 @@ fun KifafAtelierApp(vm: AtelierViewModel = viewModel()) {
         }
     }
 
-    BackHandler(enabled = !isPinVisible && workspace != AtelierWorkspace.POS) {
-        vm.navigateTo(AtelierWorkspace.POS)
+    LaunchedEffect(role, isPinVisible, workspace) {
+        if (!isPinVisible && workspace !in allowedWorkspaces) {
+            vm.navigateTo(homeWorkspace)
+        }
+    }
+
+    BackHandler(enabled = !isPinVisible && workspace != homeWorkspace) {
+        vm.navigateTo(homeWorkspace)
     }
 
     if (isPinVisible) {
@@ -179,13 +195,6 @@ fun KifafAtelierApp(vm: AtelierViewModel = viewModel()) {
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val isExpanded = maxWidth >= 840.dp
-        val primaryTabs = listOf(
-            AtelierWorkspace.POS,
-            AtelierWorkspace.BESPOKE,
-            AtelierWorkspace.ORDERS,
-            AtelierWorkspace.KOT,
-            AtelierWorkspace.DASHBOARD
-        )
 
         Scaffold(
             modifier = Modifier.fillMaxSize(),
@@ -200,6 +209,9 @@ fun KifafAtelierApp(vm: AtelierViewModel = viewModel()) {
                     staffName = activeStaff?.name ?: "Staff",
                     staffRole = activeStaff?.roleLabel ?: "Atelier",
                     staffAvatar = activeStaff?.avatar ?: "M",
+                    canManageCatalog = isAdmin,
+                    canViewDashboard = isAdmin,
+                    canOpenSettings = isAdmin,
                     onOpenAddModel = { vm.openProductEditor(null) },
                     onOpenBarcodes = { vm.openBarcodePrinter(null) },
                     onOpenDashboard = { vm.navigateTo(AtelierWorkspace.DASHBOARD) },
@@ -208,7 +220,7 @@ fun KifafAtelierApp(vm: AtelierViewModel = viewModel()) {
                 )
             },
             bottomBar = {
-                if (!isExpanded) {
+                if (!isExpanded && primaryTabs.size > 1) {
                     NavigationBar(
                         containerColor = NavyObsidian,
                         contentColor = GoldLight
@@ -250,13 +262,13 @@ fun KifafAtelierApp(vm: AtelierViewModel = viewModel()) {
                     .fillMaxSize()
                     .padding(innerPadding)
             ) {
-                if (isExpanded) {
+                if (isExpanded && allowedWorkspaces.size > 1) {
                     NavigationRail(
                         containerColor = NavyObsidian,
                         contentColor = GoldLight,
                         modifier = Modifier.fillMaxHeight()
                     ) {
-                        AtelierWorkspace.entries.forEach { tab ->
+                        allowedWorkspaces.forEach { tab ->
                             val selected = workspace == tab
                             val badgeCount = when (tab) {
                                 AtelierWorkspace.ORDERS -> pendingOrdersCount
@@ -297,7 +309,7 @@ fun KifafAtelierApp(vm: AtelierViewModel = viewModel()) {
                             onClearCart = vm::clearCart,
                             onPayModeChange = vm::setCartPayMode,
                             onCheckout = vm::checkoutRetailCart,
-                            onOpenAddModel = { vm.openProductEditor(null) },
+                            onOpenAddModel = if (isAdmin) { { vm.openProductEditor(null) } } else null,
                             onOpenBarcodeForProduct = { id -> vm.openBarcodePrinter(id) }
                         )
                         AtelierWorkspace.BESPOKE -> BespokeOrderScreen(
@@ -313,8 +325,10 @@ fun KifafAtelierApp(vm: AtelierViewModel = viewModel()) {
                             onApplyModel = vm::applyModelToAbaya,
                             onUploadRefPhoto = vm::uploadAbayaRefPhoto,
                             onAddModelStroke = vm::addModelSketchStroke,
+                            onUndoModelStroke = vm::undoModelSketchStroke,
                             onClearModelStrokes = vm::clearModelSketchStrokes,
                             onAddExtraStroke = vm::addExtraChartStroke,
+                            onUndoExtraStroke = vm::undoExtraChartStroke,
                             onClearExtraStrokes = vm::clearExtraChartStrokes,
                             onAddAbaya = vm::addAbayaCard,
                             onRemoveAbaya = vm::removeAbayaCard,
@@ -325,6 +339,7 @@ fun KifafAtelierApp(vm: AtelierViewModel = viewModel()) {
                         AtelierWorkspace.ORDERS -> OrdersAndDeliveryScreen(
                             shop = shop,
                             orders = orders,
+                            customers = customerSummaries,
                             searchQuery = ordersSearch,
                             statusFilter = ordersFilter,
                             parseAbayas = vm::parseOrderAbayas,
@@ -332,38 +347,49 @@ fun KifafAtelierApp(vm: AtelierViewModel = viewModel()) {
                             onStatusFilterChange = vm::updateOrdersStatusFilter,
                             onSyncCloud = vm::syncCloudOrders,
                             onNewOrderClick = { vm.navigateTo(AtelierWorkspace.BESPOKE) },
+                            onStartOrderForCustomer = vm::startNewOrderForCustomer,
                             onOpenPrint = vm::openDocPrintModal,
                             onOpenSettlement = vm::openSettlementModal
                         )
                         AtelierWorkspace.KOT -> CuttingKotScreen(
                             orders = orders,
                             kotBanner = kotBanner,
+                            canSettleOrders = !isCuttingMaster,
                             parseAbayas = vm::parseOrderAbayas,
                             onDismissBanner = vm::dismissKotBanner,
                             onTestBell = vm::testKotBell,
                             onAdvanceStatus = vm::advanceOrderStatus,
                             onPrintGatePass = { o -> vm.openDocPrintModal(o, DocPrintTab.KOT) }
                         )
-                        AtelierWorkspace.DASHBOARD -> DashboardScreen(
-                            orders = orders,
-                            retailSales = retailSales,
-                            products = products,
-                            parseAbayas = vm::parseOrderAbayas,
-                            parseSaleItems = vm::parseSaleItems,
-                            onAddModel = { vm.openProductEditor(null) },
-                            onEditModel = { p -> vm.openProductEditor(p) },
-                            onBarcodeModel = { id -> vm.openBarcodePrinter(id) }
-                        )
-                        AtelierWorkspace.SETTINGS -> SettingsScreen(
-                            shop = shop,
-                            staffList = staffList,
-                            onSaveShop = vm::saveShopSettings,
-                            onUploadLogo = vm::uploadShopLogo,
-                            onRemoveLogo = vm::removeShopLogo,
-                            onAddStaff = vm::addStaffMember,
-                            onUpdateStaffPin = vm::updateStaffPin,
-                            onDeleteStaff = vm::deleteStaff
-                        )
+                        AtelierWorkspace.DASHBOARD -> if (isAdmin) {
+                            DashboardScreen(
+                                shop = shop,
+                                orders = orders,
+                                retailSales = retailSales,
+                                expenses = expenses,
+                                products = products,
+                                parseAbayas = vm::parseOrderAbayas,
+                                parseSaleItems = vm::parseSaleItems,
+                                onAddModel = { vm.openProductEditor(null) },
+                                onEditModel = { p -> vm.openProductEditor(p) },
+                                onBarcodeModel = { id -> vm.openBarcodePrinter(id) },
+                                onAddExpense = vm::addExpense,
+                                onDeleteExpense = vm::deleteExpense,
+                                onToast = vm::emitToast
+                            )
+                        }
+                        AtelierWorkspace.SETTINGS -> if (isAdmin) {
+                            SettingsScreen(
+                                shop = shop,
+                                staffList = staffList,
+                                onSaveShop = vm::saveShopSettings,
+                                onUploadLogo = vm::uploadShopLogo,
+                                onRemoveLogo = vm::removeShopLogo,
+                                onAddStaff = vm::addStaffMember,
+                                onUpdateStaffPin = vm::updateStaffPin,
+                                onDeleteStaff = vm::deleteStaff
+                            )
+                        }
                     }
                 }
             }
@@ -411,7 +437,7 @@ fun KifafAtelierApp(vm: AtelierViewModel = viewModel()) {
         )
     }
 
-    if (productEditor.isOpen) {
+    if (productEditor.isOpen && isAdmin) {
         ProductEditorDialog(
             state = productEditor,
             categories = categories,
@@ -426,7 +452,7 @@ fun KifafAtelierApp(vm: AtelierViewModel = viewModel()) {
         )
     }
 
-    if (barcodePrinter.isOpen) {
+    if (barcodePrinter.isOpen && !isCuttingMaster) {
         BarcodePrinterDialog(
             shop = shop,
             state = barcodePrinter,
@@ -464,6 +490,9 @@ private fun AtelierTopHeader(
     staffName: String,
     staffRole: String,
     staffAvatar: String,
+    canManageCatalog: Boolean,
+    canViewDashboard: Boolean,
+    canOpenSettings: Boolean,
     onOpenAddModel: () -> Unit,
     onOpenBarcodes: () -> Unit,
     onOpenDashboard: () -> Unit,
@@ -492,7 +521,7 @@ private fun AtelierTopHeader(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(38.dp)
+                            .size(42.dp)
                             .clip(RoundedCornerShape(10.dp))
                             .background(NavySlate)
                             .border(1.5.dp, BurnishedGold, RoundedCornerShape(10.dp)),
@@ -507,7 +536,12 @@ private fun AtelierTopHeader(
                                 modifier = Modifier.fillMaxSize()
                             )
                         } else {
-                            Icon(Icons.Default.AutoAwesome, contentDescription = shopName, tint = BurnishedGold, modifier = Modifier.size(20.dp))
+                            Image(
+                                painter = painterResource(id = R.drawable.kifaf_brand_logo),
+                                contentDescription = shopName,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
                         }
                     }
 
@@ -531,17 +565,19 @@ private fun AtelierTopHeader(
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    IconButton(
-                        onClick = onOpenAddModel,
-                        modifier = Modifier.minimumInteractiveComponentSize().testTag("hdr_add_model_btn")
-                    ) {
-                        Icon(Icons.Default.AddBox, contentDescription = "Add Model", tint = GoldLight)
-                    }
-                    IconButton(
-                        onClick = onOpenBarcodes,
-                        modifier = Modifier.minimumInteractiveComponentSize().testTag("hdr_barcodes_btn")
-                    ) {
-                        Icon(Icons.Default.QrCode2, contentDescription = "Barcodes", tint = GoldLight)
+                    if (canManageCatalog) {
+                        IconButton(
+                            onClick = onOpenAddModel,
+                            modifier = Modifier.minimumInteractiveComponentSize().testTag("hdr_add_model_btn")
+                        ) {
+                            Icon(Icons.Default.AddBox, contentDescription = "Add Model", tint = GoldLight)
+                        }
+                        IconButton(
+                            onClick = onOpenBarcodes,
+                            modifier = Modifier.minimumInteractiveComponentSize().testTag("hdr_barcodes_btn")
+                        ) {
+                            Icon(Icons.Default.QrCode2, contentDescription = "Barcodes", tint = GoldLight)
+                        }
                     }
 
                     Box(
@@ -565,16 +601,20 @@ private fun AtelierTopHeader(
                             Icon(Icons.Default.MoreVert, contentDescription = "More tools", tint = PureWhite)
                         }
                         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                            DropdownMenuItem(
-                                text = { Text("Dashboard & Inventory") },
-                                leadingIcon = { Icon(Icons.Default.Analytics, contentDescription = null) },
-                                onClick = { menuOpen = false; onOpenDashboard() }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Settings & Staff PINs") },
-                                leadingIcon = { Icon(Icons.Default.Settings, contentDescription = null) },
-                                onClick = { menuOpen = false; onOpenSettings() }
-                            )
+                            if (canViewDashboard) {
+                                DropdownMenuItem(
+                                    text = { Text("Dashboard & VAT Reports") },
+                                    leadingIcon = { Icon(Icons.Default.Analytics, contentDescription = null) },
+                                    onClick = { menuOpen = false; onOpenDashboard() }
+                                )
+                            }
+                            if (canOpenSettings) {
+                                DropdownMenuItem(
+                                    text = { Text("Settings & Staff PINs") },
+                                    leadingIcon = { Icon(Icons.Default.Settings, contentDescription = null) },
+                                    onClick = { menuOpen = false; onOpenSettings() }
+                                )
+                            }
                             DropdownMenuItem(
                                 text = { Text("Switch Staff / Lock") },
                                 leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null) },

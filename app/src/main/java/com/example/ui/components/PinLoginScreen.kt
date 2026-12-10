@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -28,7 +29,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Backspace
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -48,12 +48,14 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.example.R
 import com.example.data.ShopSettingsEntity
 import com.example.data.StaffEntity
 import com.example.ui.theme.AmberSoft
@@ -137,7 +139,7 @@ fun PinLoginScreen(
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(40.dp)
+                                .size(48.dp)
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(NavyObsidian)
                                 .border(1.5.dp, BurnishedGold, RoundedCornerShape(10.dp)),
@@ -152,11 +154,11 @@ fun PinLoginScreen(
                                     modifier = Modifier.fillMaxSize()
                                 )
                             } else {
-                                Icon(
-                                    imageVector = Icons.Default.AutoAwesome,
+                                Image(
+                                    painter = painterResource(id = R.drawable.kifaf_brand_logo),
                                     contentDescription = shop.name,
-                                    tint = BurnishedGold,
-                                    modifier = Modifier.size(22.dp)
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
                                 )
                             }
                         }
@@ -258,6 +260,17 @@ fun PinLoginScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = NavySlate,
                     fontWeight = FontWeight.Bold
+                )
+                val scopeHint = when (selectedStaff?.role) {
+                    "admin" -> "Owner: Full Access (POS • Orders • VAT & Monthly Reports • Settings)"
+                    "cutting_master" -> "Master: Orders & Cutting Tickets Only"
+                    else -> "Staff: POS • Bespoke • Orders (No Monthly Reports / Settings)"
+                }
+                Text(
+                    text = scopeHint,
+                    fontSize = 10.5.sp,
+                    color = GoldDark,
+                    fontWeight = FontWeight.SemiBold
                 )
 
                 // 4 PIN Boxes

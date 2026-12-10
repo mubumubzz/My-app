@@ -79,4 +79,13 @@ interface AtelierDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertRetailSale(sale: RetailSaleEntity)
+
+    @Query("SELECT * FROM expenses ORDER BY createdAtMillis DESC")
+    fun observeExpenses(): Flow<List<ExpenseEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertExpense(expense: ExpenseEntity)
+
+    @Query("DELETE FROM expenses WHERE id = :id")
+    suspend fun deleteExpenseById(id: String)
 }

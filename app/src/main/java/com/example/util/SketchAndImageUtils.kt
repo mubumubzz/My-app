@@ -8,8 +8,11 @@ import android.graphics.Color
 import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.net.Uri
 import android.util.Base64
+import com.example.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
@@ -46,6 +49,15 @@ object SketchAndImageUtils {
             val bytes = file.readBytes()
             val mime = if (path.endsWith(".png", ignoreCase = true)) "image/png" else "image/jpeg"
             "data:$mime;base64,${Base64.encodeToString(bytes, Base64.NO_WRAP)}"
+        }.getOrDefault("")
+    }
+
+    fun shopLogoToDataUri(context: Context, logoPath: String): String {
+        val custom = fileToDataUri(logoPath)
+        if (custom.isNotEmpty()) return custom
+        return runCatching {
+            val bytes = context.resources.openRawResource(R.drawable.kifaf_brand_logo).use { it.readBytes() }
+            "data:image/jpeg;base64,${Base64.encodeToString(bytes, Base64.NO_WRAP)}"
         }.getOrDefault("")
     }
 
@@ -198,20 +210,30 @@ object SketchAndImageUtils {
             }
         }
 
+        val fgBmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val fgCanvas = Canvas(fgBmp)
+        val clearXfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
         val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeCap = Paint.Cap.ROUND
             strokeJoin = Paint.Join.ROUND
         }
+        val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+        }
 
         for (stroke in strokes) {
             if (stroke.points.isEmpty()) continue
-            strokePaint.color = if (stroke.isEraser) Color.WHITE else stroke.colorArgb.toInt()
-            strokePaint.strokeWidth = if (stroke.isEraser) 14f else stroke.strokeWidth
+            val widthPx = if (stroke.isEraser) stroke.strokeWidth.coerceAtLeast(16f) else stroke.strokeWidth
             if (stroke.points.size == 1) {
                 val pt = stroke.points.first()
-                canvas.drawPoint(pt.first * size, pt.second * size, strokePaint)
+                dotPaint.xfermode = if (stroke.isEraser) clearXfermode else null
+                dotPaint.color = if (stroke.isEraser) Color.TRANSPARENT else stroke.colorArgb.toInt()
+                fgCanvas.drawCircle(pt.first * size, pt.second * size, widthPx / 2f, dotPaint)
             } else {
+                strokePaint.xfermode = if (stroke.isEraser) clearXfermode else null
+                strokePaint.color = if (stroke.isEraser) Color.TRANSPARENT else stroke.colorArgb.toInt()
+                strokePaint.strokeWidth = widthPx
                 val path = Path()
                 val first = stroke.points.first()
                 path.moveTo(first.first * size, first.second * size)
@@ -219,9 +241,11 @@ object SketchAndImageUtils {
                     val p = stroke.points[i]
                     path.lineTo(p.first * size, p.second * size)
                 }
-                canvas.drawPath(path, strokePaint)
+                fgCanvas.drawPath(path, strokePaint)
             }
         }
+        canvas.drawBitmap(fgBmp, 0f, 0f, null)
+        fgBmp.recycle()
         saveBitmap(context, bmp, filename, asPng = true)
     }
 

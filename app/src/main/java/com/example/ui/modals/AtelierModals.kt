@@ -69,6 +69,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -78,6 +79,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import coil.compose.AsyncImage
+import com.example.R
 import com.example.data.BespokeAbayaItem
 import com.example.data.CategoryEntity
 import com.example.data.OrderEntity
@@ -190,6 +193,29 @@ fun DocPrintCenterDialog(
                             showPaidSeal = isPaid,
                             stampDate = order.deliveredDateIso ?: order.dateIso
                         ) {
+                            val previewLogoFile = shop.logoPath.takeIf { it.isNotBlank() }?.let { File(it) }?.takeIf { it.exists() }
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 4.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (previewLogoFile != null) {
+                                    AsyncImage(
+                                        model = previewLogoFile,
+                                        contentDescription = shop.name,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.size(44.dp).clip(RoundedCornerShape(8.dp))
+                                    )
+                                } else {
+                                    Image(
+                                        painter = painterResource(id = R.drawable.kifaf_brand_logo),
+                                        contentDescription = shop.name,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.size(44.dp).clip(RoundedCornerShape(8.dp))
+                                    )
+                                }
+                            }
                             Text(
                                 "${shop.name} — ${shop.nameAr}",
                                 fontWeight = FontWeight.Black,

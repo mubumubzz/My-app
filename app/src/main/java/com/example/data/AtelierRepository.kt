@@ -31,6 +31,7 @@ class AtelierRepository(
     val products: Flow<List<ProductEntity>> = dao.observeProducts()
     val orders: Flow<List<OrderEntity>> = dao.observeOrders()
     val retailSales: Flow<List<RetailSaleEntity>> = dao.observeRetailSales()
+    val expenses: Flow<List<ExpenseEntity>> = dao.observeExpenses()
 
     fun parseAbayas(json: String): List<BespokeAbayaItem> {
         return runCatching { abayaListAdapter.fromJson(json).orEmpty() }.getOrDefault(emptyList())
@@ -111,6 +112,26 @@ class AtelierRepository(
     suspend fun deleteStaff(id: String) = dao.deleteStaffById(id)
 
     suspend fun saveProduct(product: ProductEntity) = dao.upsertProduct(product)
+
+    suspend fun addExpense(expense: ExpenseEntity, webhookUrl: String) {
+        dao.upsertExpense(expense)
+        cloudSync.pushPayload(
+            webhookUrl,
+            mapOf(
+                "type" to "EXPENSE",
+                "id" to expense.id,
+                "date" to expense.dateIso,
+                "title" to expense.title,
+                "category" to expense.category,
+                "amount" to String.format(Locale.US, "%.2f", expense.amount),
+                "vatAmount" to String.format(Locale.US, "%.2f", expense.vatAmount),
+                "paymentMode" to expense.paymentMode,
+                "staff" to expense.staff
+            )
+        )
+    }
+
+    suspend fun deleteExpense(id: String) = dao.deleteExpenseById(id)
 
     suspend fun recordRetailSale(
         sale: RetailSaleEntity,

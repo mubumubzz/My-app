@@ -51,6 +51,33 @@ data class CustomerProfile(
     val lastSheilaWidth: String
 )
 
+enum class CustomerVipTier(val label: String) {
+    GOLD_VIP("Gold VIP"),
+    VIP("VIP"),
+    REGULAR("Regular")
+}
+
+data class CustomerSummary(
+    val key: String,
+    val name: String,
+    val mobile: String,
+    val normalizedDigits: String,
+    val orderCount: Int,
+    val totalSpend: Double,
+    val totalPaid: Double,
+    val totalBalanceDue: Double,
+    val readyCount: Int,
+    val inProgressCount: Int,
+    val deliveredCount: Int,
+    val lastInvoiceNo: String,
+    val lastOrderDateIso: String,
+    val lastMeasurements: UaeMeasurements,
+    val lastSheilaLength: String,
+    val lastSheilaWidth: String,
+    val vipTier: CustomerVipTier,
+    val orders: List<OrderEntity>
+)
+
 enum class AtelierWorkspace(val label: String) {
     POS("POS"),
     BESPOKE("Bespoke"),

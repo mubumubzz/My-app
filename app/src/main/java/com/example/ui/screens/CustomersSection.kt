@@ -1,0 +1,553 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Print
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.WorkspacePremium
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import com.example.data.CustomerSummary
+import com.example.data.CustomerVipTier
+import com.example.data.OrderEntity
+import com.example.data.OrderStatus
+import com.example.data.ShopSettingsEntity
+import com.example.ui.theme.AmberHighlight
+import com.example.ui.theme.AmberSoft
+import com.example.ui.theme.AtelierBlue
+import com.example.ui.theme.AtelierBlueSoft
+import com.example.ui.theme.BurnishedGold
+import com.example.ui.theme.CrimsonError
+import com.example.ui.theme.EmeraldSoft
+import com.example.ui.theme.EmeraldSuccess
+import com.example.ui.theme.GoldDark
+import com.example.ui.theme.GoldLight
+import com.example.ui.theme.IvoryPaper
+import com.example.ui.theme.MutedSlate
+import com.example.ui.theme.NavyObsidian
+import com.example.ui.theme.PureWhite
+import com.example.ui.theme.SandBorder
+import com.example.ui.theme.SlateBorder
+import com.example.util.AtelierPrintManager
+import com.example.util.DocPrintTab
+
+enum class CustomerFilterMode(val label: String) {
+    ALL("All Clients"),
+    READY("Ready Pickup"),
+    VIP_ONLY("VIP & Gold"),
+    TOP_PAID("Top Paying")
+}
+
+fun LazyListScope.customersDirectoryItems(
+    allCustomers: List<CustomerSummary>,
+    filteredCustomers: List<CustomerSummary>,
+    filterMode: CustomerFilterMode,
+    onChangeFilter: (CustomerFilterMode) -> Unit,
+    onSelectCustomer: (CustomerSummary) -> Unit
+) {
+    item(key = "vip_summary_banner") {
+        val goldCount = allCustomers.count { it.vipTier == CustomerVipTier.GOLD_VIP }
+        val vipCount = allCustomers.count { it.vipTier == CustomerVipTier.VIP }
+        val readyClients = allCustomers.count { it.readyCount > 0 }
+
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = NavyObsidian,
+            border = BorderStroke(1.5.dp, BurnishedGold)
+        ) {
+            Column(
+                modifier = Modifier.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Icon(Icons.Default.WorkspacePremium, contentDescription = null, tint = BurnishedGold, modifier = Modifier.size(18.dp))
+                        Text("VIP & Client Lookup", color = BurnishedGold, fontWeight = FontWeight.Black, fontSize = 13.5.sp)
+                    }
+                    Surface(shape = RoundedCornerShape(999.dp), color = BurnishedGold.copy(alpha = 0.2f)) {
+                        Text(
+                            text = "Gold: $goldCount • VIP: $vipCount • Ready: $readyClients",
+                            color = GoldLight,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                }
+                Text(
+                    text = "Auto-VIP: 2+ orders or 1,500+ AED = VIP • 5+ orders or 3,000+ AED = Gold VIP",
+                    color = GoldLight.copy(alpha = 0.9f),
+                    fontSize = 10.5.sp
+                )
+            }
+        }
+    }
+
+    item(key = "customer_filter_row") {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            CustomerFilterMode.entries.forEach { mode ->
+                val selected = filterMode == mode
+                OutlinedButton(
+                    onClick = { onChangeFilter(mode) },
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = if (selected) NavyObsidian else PureWhite,
+                        contentColor = if (selected) PureWhite else NavyObsidian
+                    ),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                    modifier = Modifier.height(34.dp).testTag("cust_filter_${mode.name.lowercase()}")
+                ) {
+                    Text(mode.label, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                }
+            }
+        }
+    }
+
+    if (filteredCustomers.isEmpty()) {
+        item(key = "no_customers") {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+                color = PureWhite,
+                border = BorderStroke(1.dp, SandBorder)
+            ) {
+                Text(
+                    text = "No matching clients found. Try searching by mobile digits, name, or invoice #.",
+                    color = MutedSlate,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(28.dp)
+                )
+            }
+        }
+    } else {
+        items(filteredCustomers, key = { it.key }) { customer ->
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable { onSelectCustomer(customer) }
+                    .testTag("customer_card_${customer.key}"),
+                shape = RoundedCornerShape(12.dp),
+                color = PureWhite,
+                border = BorderStroke(
+                    width = if (customer.readyCount > 0 || customer.vipTier == CustomerVipTier.GOLD_VIP) 1.5.dp else 1.dp,
+                    color = when {
+                        customer.readyCount > 0 -> EmeraldSuccess
+                        customer.vipTier == CustomerVipTier.GOLD_VIP -> BurnishedGold
+                        else -> SandBorder
+                    }
+                )
+            ) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = customer.name,
+                                fontWeight = FontWeight.Black,
+                                fontSize = 14.5.sp,
+                                color = NavyObsidian,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = customer.mobile.ifBlank { "No mobile recorded" },
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = AtelierBlue
+                            )
+                        }
+                        VipTierBadge(tier = customer.vipTier)
+                    }
+
+                    // Status strip: Instantly answers "Is my abaya ready?"
+                    val (statusText, statusBg, statusFg) = when {
+                        customer.readyCount > 0 -> Triple(
+                            "${customer.readyCount} Abaya Ready for Pickup!",
+                            EmeraldSoft,
+                            EmeraldSuccess
+                        )
+                        customer.inProgressCount > 0 -> Triple(
+                            "${customer.inProgressCount} In Stitching / Cutting (Inv #${customer.lastInvoiceNo})",
+                            AtelierBlueSoft,
+                            AtelierBlue
+                        )
+                        else -> Triple(
+                            "All ${customer.deliveredCount} Order(s) Delivered",
+                            IvoryPaper,
+                            MutedSlate
+                        )
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = statusBg
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(statusText, fontWeight = FontWeight.Bold, fontSize = 11.5.sp, color = statusFg)
+                            Text("View Details →", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = statusFg)
+                        }
+                    }
+
+                    // Financial breakdown: Paid / Balance / Orders
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        CustomerStatPill(
+                            label = "Paid",
+                            value = AtelierPrintManager.formatMoney(customer.totalPaid),
+                            color = EmeraldSuccess,
+                            modifier = Modifier.weight(1f)
+                        )
+                        CustomerStatPill(
+                            label = "Balance Due",
+                            value = AtelierPrintManager.formatMoney(customer.totalBalanceDue),
+                            color = if (customer.totalBalanceDue > 0.0) CrimsonError else EmeraldSuccess,
+                            modifier = Modifier.weight(1f)
+                        )
+                        CustomerStatPill(
+                            label = "${customer.orderCount} Orders",
+                            value = AtelierPrintManager.formatMoney(customer.totalSpend),
+                            color = GoldDark,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    if (customer.vipTier == CustomerVipTier.REGULAR) {
+                        val toVip = (1500.0 - customer.totalSpend).coerceAtLeast(0.0)
+                        Text(
+                            text = if (toVip > 0) "Spend ${AtelierPrintManager.formatMoney(toVip)} or 1 more order to reach VIP"
+                            else "1 more order to reach VIP",
+                            fontSize = 10.sp,
+                            color = MutedSlate,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun VipTierBadge(tier: CustomerVipTier) {
+    val (bg, fg, border) = when (tier) {
+        CustomerVipTier.GOLD_VIP -> Triple(NavyObsidian, BurnishedGold, BurnishedGold)
+        CustomerVipTier.VIP -> Triple(AmberSoft, Color(0xFF92400E), BurnishedGold)
+        CustomerVipTier.REGULAR -> Triple(IvoryPaper, MutedSlate, SlateBorder)
+    }
+    Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = bg,
+        border = BorderStroke(1.dp, border)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            if (tier != CustomerVipTier.REGULAR) {
+                Icon(
+                    imageVector = if (tier == CustomerVipTier.GOLD_VIP) Icons.Default.WorkspacePremium else Icons.Default.Star,
+                    contentDescription = null,
+                    tint = if (tier == CustomerVipTier.GOLD_VIP) BurnishedGold else AmberHighlight,
+                    modifier = Modifier.size(13.dp)
+                )
+            }
+            Text(
+                text = tier.label,
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.Black,
+                color = fg
+            )
+        }
+    }
+}
+
+@Composable
+private fun CustomerStatPill(
+    label: String,
+    value: String,
+    color: Color,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(8.dp),
+        color = IvoryPaper,
+        border = BorderStroke(1.dp, SandBorder)
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
+            Text(label, fontSize = 9.5.sp, color = MutedSlate, fontWeight = FontWeight.Bold, maxLines = 1)
+            Text(value, fontSize = 11.5.sp, color = color, fontWeight = FontWeight.Black, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun CustomerDetailsDialog(
+    shop: ShopSettingsEntity,
+    customer: CustomerSummary,
+    onDismiss: () -> Unit,
+    onNewOrderForCustomer: (CustomerSummary) -> Unit,
+    onOpenPrint: (OrderEntity, DocPrintTab) -> Unit,
+    onOpenSettlement: (OrderEntity) -> Unit
+) {
+    val context = LocalContext.current
+
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 500.dp)
+                .heightIn(max = 660.dp),
+            shape = RoundedCornerShape(16.dp),
+            color = PureWhite
+        ) {
+            Column {
+                // Header
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(NavyObsidian)
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = customer.name,
+                                color = PureWhite,
+                                fontWeight = FontWeight.Black,
+                                fontSize = 15.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            VipTierBadge(tier = customer.vipTier)
+                        }
+                        Text(
+                            text = "${customer.mobile} • ${customer.orderCount} Bespoke Order(s)",
+                            color = GoldLight,
+                            fontSize = 11.5.sp
+                        )
+                    }
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Default.Clear, contentDescription = "Close", tint = PureWhite)
+                    }
+                }
+
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .verticalScroll(rememberScrollState())
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    // Totals Row
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        CustomerStatPill("Total Paid", AtelierPrintManager.formatMoney(customer.totalPaid), EmeraldSuccess, Modifier.weight(1f))
+                        CustomerStatPill("Balance Due", AtelierPrintManager.formatMoney(customer.totalBalanceDue), if (customer.totalBalanceDue > 0) CrimsonError else EmeraldSuccess, Modifier.weight(1f))
+                        CustomerStatPill("Total Billed", AtelierPrintManager.formatMoney(customer.totalSpend), GoldDark, Modifier.weight(1f))
+                    }
+
+                    // Saved UAE Measurements
+                    val m = customer.lastMeasurements
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = IvoryPaper,
+                        border = BorderStroke(1.dp, SandBorder)
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("SAVED 7 UAE MEASUREMENTS", fontSize = 10.sp, fontWeight = FontWeight.Black, color = AtelierBlue)
+                            Text(
+                                text = "Len ${m.length} • Chest ${m.chest} • Waist ${m.waist} • Hip ${m.hip} • Sleeve ${m.sleeve} • Arm ${m.armhole} • Neck ${m.neckShoulder}",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = NavyObsidian
+                            )
+                            Text(
+                                text = "Sheila: ${customer.lastSheilaLength} × ${customer.lastSheilaWidth}",
+                                fontSize = 10.5.sp,
+                                color = MutedSlate
+                            )
+                        }
+                    }
+
+                    // Quick Customer Actions
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                AtelierPrintManager.shareToWhatsApp(
+                                    context,
+                                    customer.mobile,
+                                    "عزيزتي ${customer.name}، تحية طيبة من ${shop.name} ✨"
+                                )
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text("WhatsApp", fontSize = 11.5.sp, maxLines = 1, softWrap = false)
+                        }
+                        Button(
+                            onClick = {
+                                onDismiss()
+                                onNewOrderForCustomer(customer)
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = GoldDark, contentColor = PureWhite),
+                            modifier = Modifier.weight(1.3f).testTag("customer_new_order_btn")
+                        ) {
+                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("New Order (Auto-Fill)", fontSize = 11.5.sp, maxLines = 1, softWrap = false)
+                        }
+                    }
+
+                    Text("Order History (${customer.orders.size})", fontWeight = FontWeight.Black, fontSize = 13.5.sp, color = NavyObsidian)
+
+                    customer.orders.forEach { o ->
+                        val isDelivered = o.status == OrderStatus.DELIVERED
+                        val isReady = o.status == OrderStatus.READY_FOR_DISPATCH
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = PureWhite,
+                            border = BorderStroke(
+                                width = if (isReady) 1.5.dp else 1.dp,
+                                color = when {
+                                    isReady -> EmeraldSuccess
+                                    isDelivered -> SandBorder
+                                    else -> SlateBorder
+                                }
+                            )
+                        ) {
+                            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("#${o.invoiceNo} • Due ${o.deliveryDate}", fontWeight = FontWeight.Black, fontSize = 12.5.sp, color = NavyObsidian)
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = when {
+                                            isReady || isDelivered -> EmeraldSoft
+                                            else -> AmberSoft
+                                        }
+                                    ) {
+                                        Text(
+                                            text = if (isReady) "READY FOR PICKUP" else o.status,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Black,
+                                            color = when {
+                                                isReady || isDelivered -> EmeraldSuccess
+                                                else -> GoldDark
+                                            },
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = "Total: ${AtelierPrintManager.formatMoney(o.grossTotal)} • Paid: ${AtelierPrintManager.formatMoney(o.advancePaid)} • Balance: ${AtelierPrintManager.formatMoney(o.balanceDue)}",
+                                    fontSize = 11.sp,
+                                    color = if (o.balanceDue > 0) CrimsonError else EmeraldSuccess,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    OutlinedButton(
+                                        onClick = { onOpenPrint(o, DocPrintTab.ALL) },
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                        modifier = Modifier.height(34.dp)
+                                    ) {
+                                        Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(14.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("Print", fontSize = 11.sp)
+                                    }
+                                    if (!isDelivered) {
+                                        Button(
+                                            onClick = {
+                                                onDismiss()
+                                                onOpenSettlement(o)
+                                            },
+                                            colors = ButtonDefaults.buttonColors(containerColor = EmeraldSuccess),
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                            modifier = Modifier.height(34.dp)
+                                        ) {
+                                            Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(14.dp))
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text("Settle & Deliver", fontSize = 11.sp)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

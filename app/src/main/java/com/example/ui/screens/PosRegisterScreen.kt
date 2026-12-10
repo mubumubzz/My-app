@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -67,6 +68,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -75,6 +77,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import coil.compose.AsyncImage
+import com.example.R
 import com.example.data.CategoryEntity
 import com.example.data.ProductEntity
 import com.example.data.RetailCartItem
@@ -114,7 +117,7 @@ fun PosRegisterScreen(
     onClearCart: () -> Unit,
     onPayModeChange: (String) -> Unit,
     onCheckout: () -> Unit,
-    onOpenAddModel: () -> Unit,
+    onOpenAddModel: (() -> Unit)?,
     onOpenBarcodeForProduct: (String) -> Unit
 ) {
     val filteredProducts = remember(products, searchQuery, selectedCategoryId) {
@@ -214,9 +217,11 @@ fun PosRegisterScreen(
                             Icon(Icons.Default.Checkroom, contentDescription = null, tint = BurnishedGold, modifier = Modifier.size(36.dp))
                             Spacer(modifier = Modifier.height(8.dp))
                             Text("No matching models", fontWeight = FontWeight.Bold)
-                            Spacer(modifier = Modifier.height(10.dp))
-                            Button(onClick = onOpenAddModel) {
-                                Text("Add Model")
+                            if (onOpenAddModel != null) {
+                                Spacer(modifier = Modifier.height(10.dp))
+                                Button(onClick = onOpenAddModel) {
+                                    Text("Add Model")
+                                }
                             }
                         }
                     }
@@ -683,6 +688,23 @@ fun PosReceiptDialog(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
+                        val receiptLogoFile = shop.logoPath.takeIf { it.isNotBlank() }?.let { File(it) }?.takeIf { it.exists() }
+                        if (receiptLogoFile != null) {
+                            AsyncImage(
+                                model = receiptLogoFile,
+                                contentDescription = shop.name,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.size(44.dp).clip(RoundedCornerShape(8.dp))
+                            )
+                        } else {
+                            Image(
+                                painter = painterResource(id = R.drawable.kifaf_brand_logo),
+                                contentDescription = shop.name,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.size(44.dp).clip(RoundedCornerShape(8.dp))
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
                         Text(shop.name, fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Black, fontSize = 15.sp)
                         Text(shop.nameAr, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                         Text("${shop.address} | TRN: ${shop.trn}", fontSize = 10.sp, textAlign = TextAlign.Center, color = MutedSlate)

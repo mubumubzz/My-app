@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,12 +24,15 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.CloudSync
+import androidx.compose.material.icons.filled.Dialpad
+import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.Search
@@ -58,12 +62,16 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import coil.compose.AsyncImage
 import com.example.data.BespokeAbayaItem
+import com.example.data.CustomerSummary
+import com.example.data.CustomerVipTier
 import com.example.data.OrderEntity
 import com.example.data.OrderStatus
 import com.example.data.ShopSettingsEntity
@@ -92,6 +100,7 @@ import java.io.File
 fun OrdersAndDeliveryScreen(
     shop: ShopSettingsEntity,
     orders: List<OrderEntity>,
+    customers: List<CustomerSummary>,
     searchQuery: String,
     statusFilter: String,
     parseAbayas: (OrderEntity) -> List<BespokeAbayaItem>,
@@ -99,25 +108,54 @@ fun OrdersAndDeliveryScreen(
     onStatusFilterChange: (String) -> Unit,
     onSyncCloud: () -> Unit,
     onNewOrderClick: () -> Unit,
+    onStartOrderForCustomer: (CustomerSummary) -> Unit,
     onOpenPrint: (OrderEntity, DocPrintTab) -> Unit,
     onOpenSettlement: (OrderEntity) -> Unit
 ) {
     val context = LocalContext.current
+    var activeTab by remember { mutableStateOf(0) } // 0 = Orders, 1 = VIP & Clients
+    var customerFilter by remember { mutableStateOf(CustomerFilterMode.ALL) }
+    var selectedCustomer by remember { mutableStateOf<CustomerSummary?>(null) }
+    var phoneKeypadMode by remember { mutableStateOf(false) }
+
     val uncollected = orders.sumOf { it.balanceDue }
     val readyCount = orders.count { it.status == OrderStatus.READY_FOR_DISPATCH }
 
     val filtered = remember(orders, searchQuery, statusFilter) {
         val q = searchQuery.trim().lowercase()
+        val qDigits = q.filter { it.isDigit() }
         orders.filter { o ->
             val matchStatus = statusFilter == "all" || o.status == statusFilter
             val models = parseAbayas(o).joinToString(" ") { it.modelNumber }
+            val mobileDigits = o.mobile.filter { it.isDigit() }
             val matchQ = q.isEmpty() ||
                 o.invoiceNo.lowercase().contains(q) ||
                 o.customerName.lowercase().contains(q) ||
                 o.mobile.lowercase().contains(q) ||
+                (qDigits.length >= 2 && mobileDigits.contains(qDigits)) ||
                 models.lowercase().contains(q)
             matchStatus && matchQ
         }
+    }
+
+    val filteredCustomers = remember(customers, searchQuery, customerFilter) {
+        val q = searchQuery.trim().lowercase()
+        val qDigits = q.filter { it.isDigit() }
+        val base = customers.filter { c ->
+            val matchQ = q.isEmpty() ||
+                c.name.lowercase().contains(q) ||
+                c.mobile.lowercase().contains(q) ||
+                (qDigits.length >= 2 && c.normalizedDigits.contains(qDigits)) ||
+                c.orders.any { it.invoiceNo.lowercase().contains(q) }
+            val matchMode = when (customerFilter) {
+                CustomerFilterMode.ALL -> true
+                CustomerFilterMode.READY -> c.readyCount > 0
+                CustomerFilterMode.VIP_ONLY -> c.vipTier != CustomerVipTier.REGULAR
+                CustomerFilterMode.TOP_PAID -> c.totalPaid > 0.0
+            }
+            matchQ && matchMode
+        }
+        if (customerFilter == CustomerFilterMode.TOP_PAID) base.sortedByDescending { it.totalPaid } else base
     }
 
     LazyColumn(
@@ -174,25 +212,75 @@ fun OrdersAndDeliveryScreen(
                     OutlinedTextField(
                         value = searchQuery,
                         onValueChange = onSearchChange,
-                        placeholder = { Text("Search Customer, Mobile, Invoice #...") },
+                        placeholder = { Text("Enter Mobile No., Name or Invoice #") },
                         leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                        trailingIcon = {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(
+                                    onClick = { phoneKeypadMode = !phoneKeypadMode },
+                                    modifier = Modifier.testTag("orders_phone_keypad_toggle")
+                                ) {
+                                    Icon(
+                                        imageVector = if (phoneKeypadMode) Icons.Default.Keyboard else Icons.Default.Dialpad,
+                                        contentDescription = if (phoneKeypadMode) "Switch to text keyboard" else "Switch to phone keypad",
+                                        tint = if (phoneKeypadMode) GoldDark else MutedSlate
+                                    )
+                                }
+                                if (searchQuery.isNotEmpty()) {
+                                    IconButton(onClick = { onSearchChange("") }) {
+                                        Icon(Icons.Default.Clear, contentDescription = "Clear search")
+                                    }
+                                }
+                            }
+                        },
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = if (phoneKeypadMode) KeyboardType.Phone else KeyboardType.Text
+                        ),
                         singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth().testTag("orders_search_input")
                     )
 
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("all", OrderStatus.IN_CUTTING, OrderStatus.IN_STITCHING, OrderStatus.READY_FOR_DISPATCH, OrderStatus.DELIVERED).forEach { st ->
-                            val selected = statusFilter == st
-                            OutlinedButton(
-                                onClick = { onStatusFilterChange(st) },
-                                colors = ButtonDefaults.outlinedButtonColors(
-                                    containerColor = if (selected) NavyObsidian else PureWhite,
-                                    contentColor = if (selected) PureWhite else NavyObsidian
-                                ),
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                modifier = Modifier.height(34.dp)
-                            ) {
-                                Text(if (st == "all") "All" else st, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = { activeTab = 0 },
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = if (activeTab == 0) NavyObsidian else PureWhite,
+                                contentColor = if (activeTab == 0) PureWhite else NavyObsidian
+                            ),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                            modifier = Modifier.weight(1f).height(36.dp).testTag("tab_orders_list")
+                        ) {
+                            Text("Orders (${filtered.size})", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        }
+                        OutlinedButton(
+                            onClick = { activeTab = 1 },
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = if (activeTab == 1) BurnishedGold else PureWhite,
+                                contentColor = NavyObsidian
+                            ),
+                            border = BorderStroke(1.dp, if (activeTab == 1) GoldDark else SlateBorder),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                            modifier = Modifier.weight(1f).height(36.dp).testTag("tab_clients_vip")
+                        ) {
+                            Text("VIP & Clients (${filteredCustomers.size})", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        }
+                    }
+
+                    if (activeTab == 0) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf("all", OrderStatus.IN_CUTTING, OrderStatus.IN_STITCHING, OrderStatus.READY_FOR_DISPATCH, OrderStatus.DELIVERED).forEach { st ->
+                                val selected = statusFilter == st
+                                OutlinedButton(
+                                    onClick = { onStatusFilterChange(st) },
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        containerColor = if (selected) NavyObsidian else PureWhite,
+                                        contentColor = if (selected) PureWhite else NavyObsidian
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                    modifier = Modifier.height(34.dp)
+                                ) {
+                                    Text(if (st == "all") "All" else st, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                }
                             }
                         }
                     }
@@ -200,7 +288,61 @@ fun OrdersAndDeliveryScreen(
             }
         }
 
-        if (filtered.isEmpty()) {
+        if (activeTab == 0 && searchQuery.trim().length >= 2 && filteredCustomers.isNotEmpty()) {
+            items(filteredCustomers.take(2), key = { "quick_${it.key}" }) { matchedClient ->
+                val isReady = matchedClient.readyCount > 0
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { selectedCustomer = matchedClient },
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (isReady) EmeraldSoft else AmberSoft,
+                    border = BorderStroke(1.5.dp, if (isReady) EmeraldSuccess else BurnishedGold)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    text = "${matchedClient.name} • ${matchedClient.mobile}",
+                                    fontWeight = FontWeight.Black,
+                                    fontSize = 13.sp,
+                                    color = NavyObsidian,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                VipTierBadge(tier = matchedClient.vipTier)
+                            }
+                            Text(
+                                text = when {
+                                    matchedClient.readyCount > 0 -> "${matchedClient.readyCount} Abaya Ready for Pickup • Bal: ${AtelierPrintManager.formatMoney(matchedClient.totalBalanceDue)}"
+                                    matchedClient.inProgressCount > 0 -> "${matchedClient.inProgressCount} In Workshop • Paid: ${AtelierPrintManager.formatMoney(matchedClient.totalPaid)}"
+                                    else -> "${matchedClient.orderCount} Order(s) Delivered • Paid: ${AtelierPrintManager.formatMoney(matchedClient.totalPaid)}"
+                                },
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isReady) EmeraldSuccess else GoldDark
+                            )
+                        }
+                        Text("Details →", fontSize = 11.sp, fontWeight = FontWeight.Black, color = AtelierBlue)
+                    }
+                }
+            }
+        }
+
+        if (activeTab == 1) {
+            customersDirectoryItems(
+                allCustomers = customers,
+                filteredCustomers = filteredCustomers,
+                filterMode = customerFilter,
+                onChangeFilter = { customerFilter = it },
+                onSelectCustomer = { selectedCustomer = it }
+            )
+        } else if (filtered.isEmpty()) {
             item {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
@@ -219,10 +361,19 @@ fun OrdersAndDeliveryScreen(
         } else {
             items(filtered, key = { it.invoiceNo }) { o ->
                 val isDel = o.status == OrderStatus.DELIVERED
+                val isReady = o.status == OrderStatus.READY_FOR_DISPATCH
+                val matchedCustomer = customers.firstOrNull { c -> c.orders.any { it.invoiceNo == o.invoiceNo } }
                 Surface(
                     shape = RoundedCornerShape(12.dp),
                     color = PureWhite,
-                    border = BorderStroke(1.5.dp, if (isDel) EmeraldSuccess else SandBorder)
+                    border = BorderStroke(
+                        width = if (isReady || isDel) 1.5.dp else 1.dp,
+                        color = when {
+                            isReady -> EmeraldSuccess
+                            isDel -> EmeraldSuccess.copy(alpha = 0.6f)
+                            else -> SandBorder
+                        }
+                    )
                 ) {
                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(
@@ -230,19 +381,40 @@ fun OrdersAndDeliveryScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text(
-                                "#${o.invoiceNo} • ${o.customerName} (${o.mobile})",
-                                fontWeight = FontWeight.Black,
-                                fontSize = 13.5.sp,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Surface(
-                                shape = RoundedCornerShape(999.dp),
-                                color = if (isDel) EmeraldSoft else AtelierBlueSoft
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clickable(enabled = matchedCustomer != null) {
+                                        selectedCustomer = matchedCustomer
+                                    }
                             ) {
                                 Text(
-                                    o.status,
-                                    color = if (isDel) EmeraldSuccess else AtelierBlue,
+                                    "#${o.invoiceNo} • ${o.customerName}",
+                                    fontWeight = FontWeight.Black,
+                                    fontSize = 13.5.sp
+                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        o.mobile,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = AtelierBlue
+                                    )
+                                    if (matchedCustomer != null && matchedCustomer.vipTier != CustomerVipTier.REGULAR) {
+                                        VipTierBadge(tier = matchedCustomer.vipTier)
+                                    }
+                                }
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = if (isDel || isReady) EmeraldSoft else AtelierBlueSoft
+                            ) {
+                                Text(
+                                    text = if (isReady) "READY PICKUP" else o.status,
+                                    color = if (isDel || isReady) EmeraldSuccess else AtelierBlue,
                                     fontSize = 10.5.sp,
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
@@ -303,6 +475,17 @@ fun OrdersAndDeliveryScreen(
             }
         }
     }
+
+    selectedCustomer?.let { customer ->
+        CustomerDetailsDialog(
+            shop = shop,
+            customer = customer,
+            onDismiss = { selectedCustomer = null },
+            onNewOrderForCustomer = onStartOrderForCustomer,
+            onOpenPrint = onOpenPrint,
+            onOpenSettlement = onOpenSettlement
+        )
+    }
 }
 
 @Composable
@@ -325,12 +508,36 @@ private fun StatTile(label: String, value: String, color: Color, modifier: Modif
 fun CuttingKotScreen(
     orders: List<OrderEntity>,
     kotBanner: KotBannerState?,
+    canSettleOrders: Boolean,
     parseAbayas: (OrderEntity) -> List<BespokeAbayaItem>,
     onDismissBanner: () -> Unit,
     onTestBell: () -> Unit,
     onAdvanceStatus: (OrderEntity, String) -> Unit,
     onPrintGatePass: (OrderEntity) -> Unit
 ) {
+    var kotSearch by remember { mutableStateOf("") }
+    var kotStatusFilter by remember { mutableStateOf("active") }
+
+    val filteredKotOrders = remember(orders, kotSearch, kotStatusFilter) {
+        val q = kotSearch.trim().lowercase()
+        val qDigits = q.filter { it.isDigit() }
+        orders.filter { o ->
+            val matchStatus = when (kotStatusFilter) {
+                "active" -> o.status != OrderStatus.DELIVERED
+                "all" -> true
+                else -> o.status == kotStatusFilter
+            }
+            val abayas = parseAbayas(o)
+            val modelsText = abayas.joinToString(" ") { "${it.modelNumber} ${it.assignedTailor}" }.lowercase()
+            val matchQuery = q.isEmpty() ||
+                o.invoiceNo.lowercase().contains(q) ||
+                o.customerName.lowercase().contains(q) ||
+                modelsText.contains(q) ||
+                (qDigits.length >= 2 && o.mobile.filter { it.isDigit() }.contains(qDigits))
+            matchStatus && matchQuery
+        }
+    }
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -372,29 +579,74 @@ fun CuttingKotScreen(
                 color = PureWhite,
                 border = BorderStroke(1.dp, SandBorder)
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text(
-                        "Cutting Master KOT Desk\n(Zero Customer Prices)",
-                        fontWeight = FontWeight.Black,
-                        fontSize = 14.sp,
-                        color = NavyObsidian
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            "Workshop Orders & Cutting KOT\n(Zero Customer Prices)",
+                            fontWeight = FontWeight.Black,
+                            fontSize = 14.sp,
+                            color = NavyObsidian
+                        )
+                        OutlinedButton(onClick = onTestBell) {
+                            Icon(Icons.Default.NotificationsActive, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Test Bell", fontSize = 12.sp)
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = kotSearch,
+                        onValueChange = { kotSearch = it },
+                        placeholder = { Text("Search Ticket #, Client, Model #, Tailor...") },
+                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                        trailingIcon = {
+                            if (kotSearch.isNotEmpty()) {
+                                IconButton(onClick = { kotSearch = "" }) {
+                                    Icon(Icons.Default.Clear, contentDescription = "Clear search")
+                                }
+                            }
+                        },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("kot_search_input")
                     )
-                    OutlinedButton(onClick = onTestBell) {
-                        Icon(Icons.Default.NotificationsActive, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Test Bell", fontSize = 12.sp)
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf(
+                            "active" to "Pending",
+                            OrderStatus.IN_CUTTING to OrderStatus.IN_CUTTING,
+                            OrderStatus.IN_STITCHING to OrderStatus.IN_STITCHING,
+                            OrderStatus.READY_FOR_DISPATCH to "Ready",
+                            "all" to "All (${orders.size})"
+                        ).forEach { (key, lbl) ->
+                            val selected = kotStatusFilter == key
+                            OutlinedButton(
+                                onClick = { kotStatusFilter = key },
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    containerColor = if (selected) NavyObsidian else PureWhite,
+                                    contentColor = if (selected) PureWhite else NavyObsidian
+                                ),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                modifier = Modifier.height(34.dp)
+                            ) {
+                                Text(lbl, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                            }
+                        }
                     }
                 }
             }
         }
 
-        if (orders.isEmpty()) {
+        if (filteredKotOrders.isEmpty()) {
             item {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
@@ -403,7 +655,7 @@ fun CuttingKotScreen(
                     border = BorderStroke(1.dp, SandBorder)
                 ) {
                     Text(
-                        "No cutting tickets yet.",
+                        "No matching workshop tickets.",
                         color = MutedSlate,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.padding(32.dp)
@@ -411,11 +663,11 @@ fun CuttingKotScreen(
                 }
             }
         } else {
-            items(orders, key = { it.invoiceNo }) { o ->
+            items(filteredKotOrders, key = { it.invoiceNo }) { o ->
                 val (nextStatus, nextLabel) = when (o.status) {
                     OrderStatus.IN_CUTTING -> OrderStatus.IN_STITCHING to "Start Stitching"
                     OrderStatus.IN_STITCHING -> OrderStatus.READY_FOR_DISPATCH to "Mark Ready"
-                    OrderStatus.READY_FOR_DISPATCH -> OrderStatus.DELIVERED to "Deliver"
+                    OrderStatus.READY_FOR_DISPATCH -> if (canSettleOrders) OrderStatus.DELIVERED to "Deliver" else "" to ""
                     else -> "" to ""
                 }
                 val abayas = parseAbayas(o)
@@ -440,11 +692,11 @@ fun CuttingKotScreen(
                             }
                             Surface(
                                 shape = RoundedCornerShape(999.dp),
-                                color = if (o.status == OrderStatus.DELIVERED) EmeraldSoft else AmberSoft
+                                color = if (o.status == OrderStatus.DELIVERED || o.status == OrderStatus.READY_FOR_DISPATCH) EmeraldSoft else AmberSoft
                             ) {
                                 Text(
-                                    o.status,
-                                    color = if (o.status == OrderStatus.DELIVERED) EmeraldSuccess else AmberHighlight,
+                                    if (o.status == OrderStatus.READY_FOR_DISPATCH) "READY PICKUP" else o.status,
+                                    color = if (o.status == OrderStatus.DELIVERED || o.status == OrderStatus.READY_FOR_DISPATCH) EmeraldSuccess else AmberHighlight,
                                     fontSize = 10.5.sp,
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
@@ -459,6 +711,20 @@ fun CuttingKotScreen(
                                     colors = ButtonDefaults.buttonColors(containerColor = AtelierBlue)
                                 ) {
                                     Text("$nextLabel →", fontSize = 12.sp)
+                                }
+                            } else if (!canSettleOrders && o.status == OrderStatus.READY_FOR_DISPATCH) {
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = EmeraldSoft,
+                                    border = BorderStroke(1.dp, EmeraldSuccess)
+                                ) {
+                                    Text(
+                                        "Ready at Front Desk",
+                                        color = EmeraldSuccess,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 11.5.sp,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                                    )
                                 }
                             }
                             OutlinedButton(onClick = { onPrintGatePass(o) }) {

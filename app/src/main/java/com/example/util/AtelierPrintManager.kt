@@ -89,6 +89,25 @@ object AtelierPrintManager {
             "Total (Inc. 5% VAT): ${String.format(Locale.US, "%.2f", sale.grossTotal)} AED"
     }
 
+    fun shareBespokePdfToWhatsApp(
+        context: Context,
+        shop: ShopSettingsEntity,
+        order: OrderEntity,
+        abayas: List<BespokeAbayaItem>,
+        tab: DocPrintTab
+    ) {
+        PdfShareGenerator.shareBespokePdfToWhatsApp(context, shop, order, abayas, tab)
+    }
+
+    fun sharePosReceiptPdfToWhatsApp(
+        context: Context,
+        shop: ShopSettingsEntity,
+        sale: RetailSaleEntity,
+        items: List<RetailCartItem>
+    ) {
+        PdfShareGenerator.sharePosReceiptPdfToWhatsApp(context, shop, sale, items)
+    }
+
     fun printPosReceipt(
         context: Context,
         shop: ShopSettingsEntity,

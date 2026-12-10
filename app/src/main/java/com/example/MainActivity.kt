@@ -338,7 +338,9 @@ fun KifafAtelierApp(vm: AtelierViewModel = viewModel()) {
                             onPayModeChange = vm::setCartPayMode,
                             onCheckout = vm::checkoutRetailCart,
                             onOpenAddModel = if (isAdmin) { { vm.openProductEditor(null) } } else null,
-                            onOpenBarcodeForProduct = { id -> vm.openBarcodePrinter(id) }
+                            onOpenBarcodeForProduct = { id -> vm.openBarcodePrinter(id) },
+                            onScanBarcodeToCart = vm::scanBarcodeToCart,
+                            onAddModelWithBarcode = if (isAdmin) { { code -> vm.openProductEditor(null, code) } } else null
                         )
                         AtelierWorkspace.BESPOKE -> BespokeOrderScreen(
                             draft = bespokeDraft,
@@ -380,6 +382,7 @@ fun KifafAtelierApp(vm: AtelierViewModel = viewModel()) {
                             onOpenSettlement = vm::openSettlementModal
                         )
                         AtelierWorkspace.KOT -> CuttingKotScreen(
+                            shop = shop,
                             orders = orders,
                             kotBanner = kotBanner,
                             canSettleOrders = !isCuttingMaster,

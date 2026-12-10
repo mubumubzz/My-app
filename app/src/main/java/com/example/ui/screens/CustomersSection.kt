@@ -355,6 +355,7 @@ fun CustomerDetailsDialog(
     onDismiss: () -> Unit,
     onNewOrderForCustomer: (CustomerSummary) -> Unit,
     onOpenPrint: (OrderEntity, DocPrintTab) -> Unit,
+    onShareOrderPdf: (OrderEntity, DocPrintTab) -> Unit = { _, _ -> },
     onOpenSettlement: (OrderEntity) -> Unit
 ) {
     val context = LocalContext.current
@@ -527,13 +528,32 @@ fun CustomerDetailsDialog(
                                         Spacer(modifier = Modifier.width(4.dp))
                                         Text("Print", fontSize = 11.sp)
                                     }
+                                    Button(
+                                        onClick = { onShareOrderPdf(o, DocPrintTab.CUSTOMER) },
+                                        colors = ButtonDefaults.buttonColors(containerColor = EmeraldSuccess),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                        modifier = Modifier.height(34.dp)
+                                    ) {
+                                        Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(14.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("Customer PDF", fontSize = 11.sp)
+                                    }
+                                    OutlinedButton(
+                                        onClick = { onShareOrderPdf(o, DocPrintTab.KOT) },
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                        modifier = Modifier.height(34.dp)
+                                    ) {
+                                        Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(14.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("Master PDF", fontSize = 11.sp)
+                                    }
                                     if (!isDelivered) {
                                         Button(
                                             onClick = {
                                                 onDismiss()
                                                 onOpenSettlement(o)
                                             },
-                                            colors = ButtonDefaults.buttonColors(containerColor = EmeraldSuccess),
+                                            colors = ButtonDefaults.buttonColors(containerColor = AtelierBlue),
                                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                                             modifier = Modifier.height(34.dp)
                                         ) {

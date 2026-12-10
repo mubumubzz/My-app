@@ -445,23 +445,43 @@ fun OrdersAndDeliveryScreen(
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text("3-in-1 Print", fontSize = 11.5.sp)
                             }
-                            OutlinedButton(
+                            Button(
                                 onClick = {
-                                    AtelierPrintManager.shareToWhatsApp(
-                                        context,
-                                        o.mobile,
-                                        AtelierPrintManager.buildReadyWhatsAppMessage(shop, o)
+                                    AtelierPrintManager.shareBespokePdfToWhatsApp(
+                                        context = context,
+                                        shop = shop,
+                                        order = o,
+                                        abayas = parseAbayas(o),
+                                        tab = DocPrintTab.CUSTOMER
                                     )
-                                }
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = EmeraldSuccess),
+                                modifier = Modifier.testTag("customer_pdf_${o.invoiceNo}")
                             ) {
                                 Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(15.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("WhatsApp", fontSize = 11.5.sp)
+                                Text("Customer PDF", fontSize = 11.5.sp)
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    AtelierPrintManager.shareBespokePdfToWhatsApp(
+                                        context = context,
+                                        shop = shop,
+                                        order = o,
+                                        abayas = parseAbayas(o),
+                                        tab = DocPrintTab.KOT
+                                    )
+                                },
+                                modifier = Modifier.testTag("master_pdf_${o.invoiceNo}")
+                            ) {
+                                Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(15.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Master PDF", fontSize = 11.5.sp)
                             }
                             if (!isDel) {
                                 Button(
                                     onClick = { onOpenSettlement(o) },
-                                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldSuccess),
+                                    colors = ButtonDefaults.buttonColors(containerColor = AtelierBlue),
                                     modifier = Modifier.testTag("settle_deliver_${o.invoiceNo}")
                                 ) {
                                     Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(15.dp))
@@ -483,6 +503,15 @@ fun OrdersAndDeliveryScreen(
             onDismiss = { selectedCustomer = null },
             onNewOrderForCustomer = onStartOrderForCustomer,
             onOpenPrint = onOpenPrint,
+            onShareOrderPdf = { orderItem, tab ->
+                AtelierPrintManager.shareBespokePdfToWhatsApp(
+                    context = context,
+                    shop = shop,
+                    order = orderItem,
+                    abayas = parseAbayas(orderItem),
+                    tab = tab
+                )
+            },
             onOpenSettlement = onOpenSettlement
         )
     }
@@ -506,6 +535,7 @@ private fun StatTile(label: String, value: String, color: Color, modifier: Modif
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CuttingKotScreen(
+    shop: ShopSettingsEntity,
     orders: List<OrderEntity>,
     kotBanner: KotBannerState?,
     canSettleOrders: Boolean,
@@ -516,6 +546,7 @@ fun CuttingKotScreen(
     onAdvanceStatus: (OrderEntity, String) -> Unit,
     onPrintGatePass: (OrderEntity) -> Unit
 ) {
+    val context = LocalContext.current
     var kotSearch by remember { mutableStateOf("") }
     var kotStatusFilter by remember { mutableStateOf("active") }
     var zoomedImagePath by remember { mutableStateOf<String?>(null) }
@@ -747,6 +778,23 @@ fun CuttingKotScreen(
                                 Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(15.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text("Gate Pass", fontSize = 12.sp)
+                            }
+                            Button(
+                                onClick = {
+                                    AtelierPrintManager.shareBespokePdfToWhatsApp(
+                                        context = context,
+                                        shop = shop,
+                                        order = o,
+                                        abayas = abayas,
+                                        tab = DocPrintTab.KOT
+                                    )
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = EmeraldSuccess),
+                                modifier = Modifier.testTag("kot_whatsapp_pdf_${o.invoiceNo}")
+                            ) {
+                                Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(15.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("WhatsApp PDF", fontSize = 12.sp)
                             }
                         }
 

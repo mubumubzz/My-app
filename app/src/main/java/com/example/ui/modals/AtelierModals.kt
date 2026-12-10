@@ -402,21 +402,28 @@ fun DocPrintCenterDialog(
                     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
                 ) {
                     TextButton(onClick = onDismiss) { Text("Close") }
-                    if (canViewPrices) {
-                        Button(
-                            onClick = {
-                                AtelierPrintManager.shareToWhatsApp(
-                                    context,
-                                    order.mobile,
-                                    AtelierPrintManager.buildBespokeWhatsAppMessage(shop, order)
-                                )
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = EmeraldSuccess)
-                        ) {
-                            Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("WhatsApp", fontSize = 12.sp)
-                        }
+                    val waPdfLabel = when (effectiveTab) {
+                        DocPrintTab.KOT -> "KOT PDF"
+                        DocPrintTab.CUSTOMER -> "Customer PDF"
+                        DocPrintTab.DELIVERY -> "Delivery PDF"
+                        DocPrintTab.ALL -> "WhatsApp PDF"
+                    }
+                    Button(
+                        onClick = {
+                            AtelierPrintManager.shareBespokePdfToWhatsApp(
+                                context = context,
+                                shop = shop,
+                                order = order,
+                                abayas = abayas,
+                                tab = effectiveTab
+                            )
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = EmeraldSuccess),
+                        modifier = Modifier.testTag("doc_whatsapp_pdf_button")
+                    ) {
+                        Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(waPdfLabel, fontSize = 12.sp)
                     }
                     Button(
                         onClick = {

@@ -387,6 +387,29 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun scanBarcodeToCart(rawCode: String): ProductEntity? {
+        val clean = rawCode.trim()
+        if (clean.isEmpty()) return null
+        val sanitizedQuery = clean.uppercase().filter { it.isLetterOrDigit() || it == '-' || it == '.' }
+        val activeProducts = products.value.filter { it.active }
+        val matched = activeProducts.firstOrNull { p ->
+            val bc = p.barcode.trim()
+            val mod = p.modelNumber.trim()
+            bc.equals(clean, ignoreCase = true) ||
+                mod.equals(clean, ignoreCase = true) ||
+                (bc.isNotEmpty() && sanitizedQuery.isNotEmpty() &&
+                    bc.uppercase().filter { it.isLetterOrDigit() || it == '-' || it == '.' } == sanitizedQuery)
+        }
+        return if (matched != null) {
+            addToCart(matched)
+            SoundAlertHelper.playScanBeep()
+            emitToast("Scanned: ${matched.modelNumber} • ${matched.name}")
+            matched
+        } else {
+            null
+        }
+    }
+
     fun changeCartQty(productId: String, delta: Int) {
         _cartItems.update { list ->
             list.mapNotNull { item ->
@@ -1001,7 +1024,7 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
         return (maxB + 1).toString()
     }
 
-    fun openProductEditor(product: ProductEntity? = null) {
+    fun openProductEditor(product: ProductEntity? = null, prefillBarcode: String? = null) {
         if (activeStaff.value?.role != "admin") {
             emitToast("Only Owner / Admin can edit catalog & cost")
             return
@@ -1010,7 +1033,7 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
             _productEditor.value = ProductEditorState(
                 isOpen = true,
                 modelNumber = nextModelNumber(),
-                barcode = nextBarcodeNumber(),
+                barcode = prefillBarcode?.trim()?.takeIf { it.isNotEmpty() } ?: nextBarcodeNumber(),
                 categoryId = categories.value.firstOrNull()?.id ?: "cat_abayas"
             )
         } else {

@@ -30,12 +30,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Checkroom
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.QrCode2
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Search
@@ -65,12 +68,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -83,6 +92,7 @@ import com.example.data.ProductEntity
 import com.example.data.RetailCartItem
 import com.example.data.RetailSaleEntity
 import com.example.data.ShopSettingsEntity
+import com.example.ui.modals.BarcodeScannerDialog
 import com.example.ui.theme.AmberSoft
 import com.example.ui.theme.AtelierBlue
 import com.example.ui.theme.BurnishedGold
@@ -118,7 +128,9 @@ fun PosRegisterScreen(
     onPayModeChange: (String) -> Unit,
     onCheckout: () -> Unit,
     onOpenAddModel: (() -> Unit)?,
-    onOpenBarcodeForProduct: (String) -> Unit
+    onOpenBarcodeForProduct: (String) -> Unit,
+    onScanBarcodeToCart: (String) -> ProductEntity?,
+    onAddModelWithBarcode: ((String) -> Unit)? = null
 ) {
     val filteredProducts = remember(products, searchQuery, selectedCategoryId) {
         val q = searchQuery.trim().lowercase()
@@ -134,6 +146,7 @@ fun PosRegisterScreen(
     }
 
     var showCartSheet by remember { mutableStateOf(false) }
+    var showScannerDialog by remember { mutableStateOf(false) }
     val cartCount = cartItems.sumOf { it.qty }
     val cartGross = cartItems.sumOf { it.price * it.qty } * 1.05
 
@@ -145,36 +158,85 @@ fun PosRegisterScreen(
             horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                // Search Bar
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = onSearchChange,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("pos_search_input"),
-                    placeholder = {
-                        Text(
-                            "Search Model (KFF-101), Barcode, or Name...",
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                    },
-                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = MutedSlate) },
-                    trailingIcon = {
-                        if (searchQuery.isNotEmpty()) {
-                            IconButton(onClick = { onSearchChange("") }) {
-                                Icon(Icons.Default.Clear, contentDescription = "Clear search")
+                // Search Bar + Scan Barcode Button
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = onSearchChange,
+                        modifier = Modifier
+                            .weight(1f)
+                            .onPreviewKeyEvent { event ->
+                                if (event.type == KeyEventType.KeyUp &&
+                                    (event.key == Key.Enter || event.key == Key.NumPadEnter) &&
+                                    searchQuery.isNotBlank()
+                                ) {
+                                    if (onScanBarcodeToCart(searchQuery) != null) {
+                                        onSearchChange("")
+                                    }
+                                    true
+                                } else {
+                                    false
+                                }
                             }
-                        }
-                    },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = PureWhite,
-                        unfocusedContainerColor = PureWhite,
-                        focusedBorderColor = GoldDark,
-                        unfocusedBorderColor = SlateBorder
+                            .testTag("pos_search_input"),
+                        placeholder = {
+                            Text(
+                                "Search Model, Barcode, or Scan...",
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = MutedSlate) },
+                        trailingIcon = {
+                            if (searchQuery.isNotEmpty()) {
+                                IconButton(onClick = { onSearchChange("") }) {
+                                    Icon(Icons.Default.Clear, contentDescription = "Clear search")
+                                }
+                            }
+                        },
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(
+                            onSearch = {
+                                if (onScanBarcodeToCart(searchQuery) != null) {
+                                    onSearchChange("")
+                                }
+                            }
+                        ),
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = PureWhite,
+                            unfocusedContainerColor = PureWhite,
+                            focusedBorderColor = GoldDark,
+                            unfocusedBorderColor = SlateBorder
+                        )
                     )
-                )
+                    Button(
+                        onClick = { showScannerDialog = true },
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = NavyObsidian,
+                            contentColor = BurnishedGold
+                        ),
+                        contentPadding = PaddingValues(horizontal = 12.dp),
+                        modifier = Modifier
+                            .height(54.dp)
+                            .testTag("pos_scan_barcode_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.QrCodeScanner,
+                            contentDescription = "Scan Barcode",
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Scan", fontWeight = FontWeight.Black, fontSize = 13.sp)
+                    }
+                }
 
                 Spacer(modifier = Modifier.height(10.dp))
 
@@ -336,6 +398,21 @@ fun PosRegisterScreen(
                 )
             }
         }
+    }
+
+    if (showScannerDialog) {
+        BarcodeScannerDialog(
+            cartItems = cartItems,
+            onScanBarcode = onScanBarcodeToCart,
+            onAddModelWithBarcode = onAddModelWithBarcode,
+            onProceedToBill = { shouldOpenCart ->
+                showScannerDialog = false
+                if (!isExpandedWidth && shouldOpenCart) {
+                    showCartSheet = true
+                }
+            },
+            onDismiss = { showScannerDialog = false }
+        )
     }
 }
 
@@ -751,17 +828,19 @@ fun PosReceiptDialog(
                     TextButton(onClick = onDismiss) { Text("Close") }
                     Button(
                         onClick = {
-                            AtelierPrintManager.shareToWhatsApp(
+                            AtelierPrintManager.sharePosReceiptPdfToWhatsApp(
                                 context,
-                                "",
-                                AtelierPrintManager.buildPosWhatsAppMessage(shop, sale)
+                                shop,
+                                sale,
+                                items
                             )
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = EmeraldSuccess)
+                        colors = ButtonDefaults.buttonColors(containerColor = EmeraldSuccess),
+                        modifier = Modifier.testTag("pos_whatsapp_pdf_button")
                     ) {
                         Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("WhatsApp", fontSize = 12.sp)
+                        Text("WhatsApp PDF", fontSize = 12.sp)
                     }
                     Button(
                         onClick = { AtelierPrintManager.printPosReceipt(context, shop, sale, items) },

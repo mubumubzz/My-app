@@ -512,11 +512,13 @@ fun CuttingKotScreen(
     parseAbayas: (OrderEntity) -> List<BespokeAbayaItem>,
     onDismissBanner: () -> Unit,
     onTestBell: () -> Unit,
+    onSyncCloud: () -> Unit,
     onAdvanceStatus: (OrderEntity, String) -> Unit,
     onPrintGatePass: (OrderEntity) -> Unit
 ) {
     var kotSearch by remember { mutableStateOf("") }
     var kotStatusFilter by remember { mutableStateOf("active") }
+    var zoomedImagePath by remember { mutableStateOf<String?>(null) }
 
     val filteredKotOrders = remember(orders, kotSearch, kotStatusFilter) {
         val q = kotSearch.trim().lowercase()
@@ -592,12 +594,26 @@ fun CuttingKotScreen(
                             "Workshop Orders & Cutting KOT\n(Zero Customer Prices)",
                             fontWeight = FontWeight.Black,
                             fontSize = 14.sp,
-                            color = NavyObsidian
+                            color = NavyObsidian,
+                            modifier = Modifier.weight(1f)
                         )
-                        OutlinedButton(onClick = onTestBell) {
-                            Icon(Icons.Default.NotificationsActive, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Test Bell", fontSize = 12.sp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            OutlinedButton(
+                                onClick = onSyncCloud,
+                                contentPadding = PaddingValues(horizontal = 10.dp)
+                            ) {
+                                Icon(Icons.Default.CloudSync, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Sync", fontSize = 11.5.sp)
+                            }
+                            OutlinedButton(
+                                onClick = onTestBell,
+                                contentPadding = PaddingValues(horizontal = 10.dp)
+                            ) {
+                                Icon(Icons.Default.NotificationsActive, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Bell", fontSize = 11.5.sp)
+                            }
                         }
                     }
 
@@ -765,13 +781,14 @@ fun CuttingKotScreen(
                                             imgs.forEach { path ->
                                                 AsyncImage(
                                                     model = File(path),
-                                                    contentDescription = "Sketch or Photo",
+                                                    contentDescription = "Sketch or Photo (tap to zoom)",
                                                     contentScale = ContentScale.Fit,
                                                     modifier = Modifier
-                                                        .size(72.dp)
+                                                        .size(82.dp)
                                                         .clip(RoundedCornerShape(6.dp))
                                                         .background(PureWhite)
                                                         .border(1.dp, SlateBorder, RoundedCornerShape(6.dp))
+                                                        .clickable { zoomedImagePath = path }
                                                 )
                                             }
                                         }
@@ -780,6 +797,40 @@ fun CuttingKotScreen(
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+
+    zoomedImagePath?.let { path ->
+        Dialog(onDismissRequest = { zoomedImagePath = null }) {
+            Surface(
+                modifier = Modifier.fillMaxWidth().widthIn(max = 460.dp),
+                shape = RoundedCornerShape(16.dp),
+                color = PureWhite
+            ) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Workshop Drawing / Photo", fontWeight = FontWeight.Black, fontSize = 14.sp, color = NavyObsidian)
+                        IconButton(onClick = { zoomedImagePath = null }) {
+                            Icon(Icons.Default.Clear, contentDescription = "Close preview")
+                        }
+                    }
+                    AsyncImage(
+                        model = File(path),
+                        contentDescription = "Zoomed workshop drawing",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(340.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(PureWhite)
+                            .border(1.dp, SlateBorder, RoundedCornerShape(10.dp))
+                    )
                 }
             }
         }

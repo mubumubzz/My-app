@@ -116,10 +116,13 @@ fun DocPrintCenterDialog(
     abayas: List<BespokeAbayaItem>,
     activeTab: DocPrintTab,
     onSwitchTab: (DocPrintTab) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    canViewPrices: Boolean = true
 ) {
     val context = LocalContext.current
     val isPaid = order.balanceDue <= 0.0 || order.status == OrderStatus.DELIVERED
+    val visibleTabs = if (canViewPrices) DocPrintTab.entries else listOf(DocPrintTab.KOT)
+    val effectiveTab = if (canViewPrices) activeTab else DocPrintTab.KOT
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -143,7 +146,7 @@ fun DocPrintCenterDialog(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        "3-in-1 Print Center (Customer • KOT • Delivery)",
+                        if (canViewPrices) "3-in-1 Print Center (Customer • KOT • Delivery)" else "Cutting Master Gate Pass",
                         fontWeight = FontWeight.Black,
                         fontSize = 14.sp,
                         color = NavyObsidian,
@@ -163,8 +166,8 @@ fun DocPrintCenterDialog(
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    DocPrintTab.entries.forEach { tab ->
-                        val selected = tab == activeTab
+                    visibleTabs.forEach { tab ->
+                        val selected = tab == effectiveTab
                         OutlinedButton(
                             onClick = { onSwitchTab(tab) },
                             colors = ButtonDefaults.outlinedButtonColors(
@@ -187,7 +190,7 @@ fun DocPrintCenterDialog(
                         .padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    if (activeTab == DocPrintTab.ALL || activeTab == DocPrintTab.CUSTOMER) {
+                    if (effectiveTab == DocPrintTab.ALL || effectiveTab == DocPrintTab.CUSTOMER) {
                         PrintPreviewCard(
                             tag = "Page 1 • Customer Copy (5% UAE VAT)",
                             showPaidSeal = isPaid,
@@ -273,7 +276,7 @@ fun DocPrintCenterDialog(
                         }
                     }
 
-                    if (activeTab == DocPrintTab.ALL || activeTab == DocPrintTab.KOT) {
+                    if (effectiveTab == DocPrintTab.ALL || effectiveTab == DocPrintTab.KOT) {
                         PrintPreviewCard(
                             tag = "Page 2 • Cutting Master Gate Pass (Zero Prices)",
                             showPaidSeal = false,
@@ -286,6 +289,13 @@ fun DocPrintCenterDialog(
                                 fontWeight = FontWeight.Bold
                             )
                             Spacer(modifier = Modifier.height(6.dp))
+                            if (abayas.isEmpty()) {
+                                Text(
+                                    "No piece details available on this legacy cloud entry.",
+                                    fontSize = 11.5.sp,
+                                    color = MutedSlate
+                                )
+                            }
                             abayas.forEachIndexed { idx, ab ->
                                 Surface(
                                     shape = RoundedCornerShape(8.dp),
@@ -293,9 +303,12 @@ fun DocPrintCenterDialog(
                                     border = BorderStroke(1.dp, SlateBorder),
                                     modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)
                                 ) {
-                                    Column(modifier = Modifier.padding(8.dp)) {
+                                    Column(
+                                        modifier = Modifier.padding(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
                                         Text(
-                                            "Piece #${idx + 1} • ${ab.modelNumber} • ${ab.assignedTailor} (${ab.tailorPieceRate.toInt()} AED)",
+                                            "Piece #${idx + 1} • ${ab.modelNumber} (${ab.fabric}) • ${ab.assignedTailor} (${ab.tailorPieceRate.toInt()} AED)",
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 11.5.sp
                                         )
@@ -303,14 +316,43 @@ fun DocPrintCenterDialog(
                                             "Len ${ab.m.length} | Chest ${ab.m.chest} | Waist ${ab.m.waist} | Hip ${ab.m.hip} | Sleeve ${ab.m.sleeve} | Arm ${ab.m.armhole} | Neck ${ab.m.neckShoulder}",
                                             fontSize = 11.sp
                                         )
-                                        Text("Sheila: ${ab.sheilaLength} × ${ab.sheilaWidth}", fontSize = 11.sp, color = MutedSlate)
+                                        Text(
+                                            "Sheila: ${ab.sheilaLength} × ${ab.sheilaWidth}" +
+                                                if (ab.notes.isNotBlank()) " | Notes: ${ab.notes}" else "",
+                                            fontSize = 11.sp,
+                                            color = MutedSlate
+                                        )
+                                        val imgs = listOf(
+                                            "Photo" to ab.photoPath,
+                                            "Sketch" to ab.modelSketchPath,
+                                            "Chart" to ab.extraChartPath
+                                        ).filter { (_, p) -> p.isNotBlank() && File(p).exists() }
+                                        if (imgs.isNotEmpty()) {
+                                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                imgs.forEach { (lbl, path) ->
+                                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                                        AsyncImage(
+                                                            model = File(path),
+                                                            contentDescription = lbl,
+                                                            contentScale = ContentScale.Fit,
+                                                            modifier = Modifier
+                                                                .size(76.dp)
+                                                                .clip(RoundedCornerShape(6.dp))
+                                                                .background(PureWhite)
+                                                                .border(1.dp, SlateBorder, RoundedCornerShape(6.dp))
+                                                        )
+                                                        Text(lbl, fontSize = 9.5.sp, color = MutedSlate, fontWeight = FontWeight.Bold)
+                                                    }
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
                         }
                     }
 
-                    if (activeTab == DocPrintTab.ALL || activeTab == DocPrintTab.DELIVERY) {
+                    if (effectiveTab == DocPrintTab.ALL || effectiveTab == DocPrintTab.DELIVERY) {
                         PrintPreviewCard(
                             tag = "Page 3 • Delivery Time Slip",
                             showPaidSeal = isPaid,
@@ -360,23 +402,25 @@ fun DocPrintCenterDialog(
                     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
                 ) {
                     TextButton(onClick = onDismiss) { Text("Close") }
-                    Button(
-                        onClick = {
-                            AtelierPrintManager.shareToWhatsApp(
-                                context,
-                                order.mobile,
-                                AtelierPrintManager.buildBespokeWhatsAppMessage(shop, order)
-                            )
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = EmeraldSuccess)
-                    ) {
-                        Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("WhatsApp", fontSize = 12.sp)
+                    if (canViewPrices) {
+                        Button(
+                            onClick = {
+                                AtelierPrintManager.shareToWhatsApp(
+                                    context,
+                                    order.mobile,
+                                    AtelierPrintManager.buildBespokeWhatsAppMessage(shop, order)
+                                )
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = EmeraldSuccess)
+                        ) {
+                            Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("WhatsApp", fontSize = 12.sp)
+                        }
                     }
                     Button(
                         onClick = {
-                            AtelierPrintManager.printBespokeDocuments(context, shop, order, abayas, activeTab)
+                            AtelierPrintManager.printBespokeDocuments(context, shop, order, abayas, effectiveTab)
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = AtelierBlue)
                     ) {

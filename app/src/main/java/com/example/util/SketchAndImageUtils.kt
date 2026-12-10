@@ -61,6 +61,63 @@ object SketchAndImageUtils {
         }.getOrDefault("")
     }
 
+    fun encodeForCloudSync(
+        path: String,
+        maxDim: Int = 240,
+        jpegQuality: Int = 70,
+        maxBase64Chars: Int = 9500
+    ): String {
+        if (path.isBlank()) return ""
+        val file = File(path)
+        if (!file.exists()) return ""
+        return runCatching {
+            val raw = BitmapFactory.decodeFile(file.absolutePath) ?: return ""
+            var targetDim = maxDim
+            var quality = jpegQuality
+            var encoded = ""
+            repeat(3) {
+                val scale = min(1f, targetDim.toFloat() / maxOf(raw.width, raw.height).coerceAtLeast(1))
+                val w = (raw.width * scale).roundToInt().coerceAtLeast(1)
+                val h = (raw.height * scale).roundToInt().coerceAtLeast(1)
+                val scaled = if (w == raw.width && h == raw.height) raw else Bitmap.createScaledBitmap(raw, w, h, true)
+                val whiteBg = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                val c = Canvas(whiteBg)
+                c.drawColor(Color.WHITE)
+                c.drawBitmap(scaled, 0f, 0f, null)
+                val baos = ByteArrayOutputStream()
+                whiteBg.compress(Bitmap.CompressFormat.JPEG, quality, baos)
+                whiteBg.recycle()
+                if (scaled !== raw) scaled.recycle()
+                encoded = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+                if (encoded.length <= maxBase64Chars) return@repeat
+                targetDim = (targetDim * 0.72f).roundToInt().coerceAtLeast(110)
+                quality = (quality - 14).coerceAtLeast(42)
+            }
+            if (encoded.length <= maxBase64Chars) encoded else ""
+        }.getOrDefault("")
+    }
+
+    fun saveCloudBase64Image(
+        context: Context,
+        base64Data: String,
+        filename: String
+    ): String {
+        if (base64Data.isBlank()) return ""
+        val out = File(mediaDir(context), filename)
+        if (out.exists() && out.length() > 0L) return out.absolutePath
+        return runCatching {
+            val clean = base64Data.substringAfter("base64,", base64Data).trim()
+            val bytes = Base64.decode(clean, Base64.DEFAULT)
+            if (bytes.isEmpty()) return ""
+            val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return ""
+            FileOutputStream(out).use { fos ->
+                bmp.compress(Bitmap.CompressFormat.JPEG, 86, fos)
+            }
+            bmp.recycle()
+            out.absolutePath
+        }.getOrDefault("")
+    }
+
     suspend fun saveBitmap(
         context: Context,
         bitmap: Bitmap,

@@ -27,8 +27,10 @@ import com.example.data.UaeMeasurements
 import com.example.util.AtelierPrintManager
 import com.example.util.CanvasStroke
 import com.example.util.DocPrintTab
+import com.example.util.KotNotificationHelper
 import com.example.util.SketchAndImageUtils
 import com.example.util.SoundAlertHelper
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -39,6 +41,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.random.Random
 
@@ -220,11 +223,19 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
     private val _toastMessages = MutableSharedFlow<String>(extraBufferCapacity = 10)
     val toastMessages = _toastMessages.asSharedFlow()
 
+    @Volatile
+    private var isSyncingCloud = false
+    private var hasCompletedInitialSync = false
+
     init {
         viewModelScope.launch {
             repo.ensureSeeded()
             resetBespokeDraft()
-            repo.syncCloudOrders(shopSettings.value.webhookUrl)
+            syncCloudOrdersInternal(isManual = false)
+            while (isActive) {
+                delay(10_000L)
+                syncCloudOrdersInternal(isManual = false)
+            }
         }
     }
 
@@ -269,11 +280,15 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
 
     fun navigateTo(workspace: AtelierWorkspace) {
         val allowed = allowedWorkspacesForRole(activeStaff.value?.role)
-        if (workspace in allowed) {
-            _currentWorkspace.value = workspace
+        val target = if (workspace in allowed) {
+            workspace
         } else {
-            _currentWorkspace.value = allowed.first()
             emitToast("Access restricted for ${activeStaff.value?.roleLabel ?: "Staff"}")
+            allowed.first()
+        }
+        _currentWorkspace.value = target
+        if (target == AtelierWorkspace.KOT || target == AtelierWorkspace.ORDERS) {
+            viewModelScope.launch { syncCloudOrdersInternal(isManual = false) }
         }
     }
 
@@ -339,6 +354,7 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
             _isPinOverlayVisible.value = false
             _currentWorkspace.value = allowedWorkspacesForRole(matched.role).first()
             emitToast("Welcome, ${matched.name}!")
+            syncCloudOrdersInternal(isManual = false)
         }
     }
 
@@ -933,13 +949,40 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
 
     fun syncCloudOrders() {
         viewModelScope.launch {
-            emitToast("Syncing orders from Cloud...")
+            syncCloudOrdersInternal(isManual = true)
+        }
+    }
+
+    private suspend fun syncCloudOrdersInternal(isManual: Boolean) {
+        if (isSyncingCloud) return
+        isSyncingCloud = true
+        try {
+            if (isManual) emitToast("Syncing orders from Cloud...")
             val res = repo.syncCloudOrders(shopSettings.value.webhookUrl)
-            res.onSuccess { count ->
-                emitToast("Cloud sync complete ($count order(s))")
+            res.onSuccess { outcome ->
+                val now = System.currentTimeMillis()
+                val ordersToAlert = if (hasCompletedInitialSync) {
+                    outcome.newActiveOrders
+                } else {
+                    outcome.newActiveOrders.filter { now - it.createdAtMillis <= 12L * 3600_000L }
+                }
+                hasCompletedInitialSync = true
+
+                if (ordersToAlert.isNotEmpty()) {
+                    val latest = ordersToAlert.first()
+                    val pieces = parseOrderAbayas(latest).size.coerceAtLeast(1)
+                    SoundAlertHelper.playKotBell()
+                    _kotBanner.value = KotBannerState(latest.invoiceNo, latest.customerName, pieces)
+                    KotNotificationHelper.showNewOrderNotification(getApplication(), latest, pieces)
+                    emitToast("New order #${latest.invoiceNo} (${latest.customerName}) synced!")
+                } else if (isManual) {
+                    emitToast("Cloud sync complete (${outcome.totalOrders} order(s))")
+                }
             }.onFailure {
-                emitToast("Offline — local orders preserved")
+                if (isManual) emitToast("Offline — local orders preserved")
             }
+        } finally {
+            isSyncingCloud = false
         }
     }
 

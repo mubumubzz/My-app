@@ -6,8 +6,15 @@ import com.squareup.moshi.Moshi
 import com.squareup.moshi.Types
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import kotlinx.coroutines.flow.Flow
+import org.json.JSONArray
+import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Locale
+
+data class CloudSyncOutcome(
+    val totalOrders: Int,
+    val newActiveOrders: List<OrderEntity>
+)
 
 class AtelierRepository(
     private val context: Context,
@@ -168,6 +175,58 @@ class AtelierRepository(
         val currentSettings = dao.getShopSettings() ?: ShopSettingsEntity()
         dao.upsertShopSettings(currentSettings.copy(tailorPointer = nextTailorPointer))
         dao.upsertOrder(order)
+
+        // Stay comfortably below Google Sheets 50k char cell limit when sending drawings + photos
+        val perImageBudget = (24000 / (abayas.size.coerceAtLeast(1) * 3)).coerceIn(3200, 9000)
+        val abayasArray = JSONArray()
+        abayas.forEach { ab ->
+            val sketchB64 = SketchAndImageUtils.encodeForCloudSync(
+                path = ab.modelSketchPath,
+                maxDim = 240,
+                jpegQuality = 72,
+                maxBase64Chars = perImageBudget
+            )
+            val extraB64 = SketchAndImageUtils.encodeForCloudSync(
+                path = ab.extraChartPath,
+                maxDim = 240,
+                jpegQuality = 72,
+                maxBase64Chars = perImageBudget
+            )
+            val photoB64 = SketchAndImageUtils.encodeForCloudSync(
+                path = ab.photoPath,
+                maxDim = 180,
+                jpegQuality = 58,
+                maxBase64Chars = (perImageBudget * 0.8f).toInt()
+            )
+            val mJson = JSONObject().apply {
+                put("length", ab.m.length)
+                put("chest", ab.m.chest)
+                put("waist", ab.m.waist)
+                put("hip", ab.m.hip)
+                put("sleeve", ab.m.sleeve)
+                put("armhole", ab.m.armhole)
+                put("neckShoulder", ab.m.neckShoulder)
+            }
+            abayasArray.put(
+                JSONObject().apply {
+                    put("modelNumber", ab.modelNumber)
+                    put("barcode", ab.barcode)
+                    put("selectedModelLabel", ab.selectedModelLabel)
+                    put("fabric", ab.fabric)
+                    put("price", ab.price)
+                    put("assignedTailor", ab.assignedTailor)
+                    put("tailorPieceRate", ab.tailorPieceRate)
+                    put("sheilaLength", ab.sheilaLength)
+                    put("sheilaWidth", ab.sheilaWidth)
+                    put("notes", ab.notes)
+                    put("m", mJson)
+                    if (sketchB64.isNotEmpty()) put("sketchB64", sketchB64)
+                    if (extraB64.isNotEmpty()) put("extraB64", extraB64)
+                    if (photoB64.isNotEmpty()) put("photoB64", photoB64)
+                }
+            )
+        }
+
         cloudSync.pushPayload(
             webhookUrl,
             mapOf(
@@ -177,12 +236,16 @@ class AtelierRepository(
                 "mobile" to order.mobile,
                 "staff" to order.staff,
                 "deliveryDate" to order.deliveryDate,
+                "date" to order.dateIso,
+                "netTotal" to String.format(Locale.US, "%.2f", order.netTotal),
+                "vat" to String.format(Locale.US, "%.2f", order.vat),
                 "grossTotal" to String.format(Locale.US, "%.2f", order.grossTotal),
                 "advancePaid" to String.format(Locale.US, "%.2f", order.advancePaid),
                 "balanceDue" to String.format(Locale.US, "%.2f", order.balanceDue),
                 "status" to order.status,
                 "models" to abayas.joinToString(", ") { it.modelNumber },
-                "pieces" to abayas.size
+                "pieces" to abayas.size,
+                "abayasData" to abayasArray.toString()
             )
         )
     }
@@ -230,17 +293,88 @@ class AtelierRepository(
         return updated
     }
 
-    suspend fun syncCloudOrders(webhookUrl: String): Result<Int> {
+    private fun statusRank(status: String): Int = when (status) {
+        OrderStatus.IN_CUTTING -> 1
+        OrderStatus.IN_STITCHING -> 2
+        OrderStatus.READY_FOR_DISPATCH -> 3
+        OrderStatus.DELIVERED -> 4
+        else -> 0
+    }
+
+    private fun materializeCloudAbayas(c: CloudOrderDto): List<BespokeAbayaItem> {
+        val safeInv = c.invoiceNo.replace(Regex("[^A-Za-z0-9_-]"), "_")
+        if (c.abayas.isNotEmpty()) {
+            return c.abayas.mapIndexed { idx, ab ->
+                val photoPath = SketchAndImageUtils.saveCloudBase64Image(
+                    context,
+                    ab.photoB64,
+                    "cloud_${safeInv}_p_$idx.jpg"
+                )
+                val sketchPath = SketchAndImageUtils.saveCloudBase64Image(
+                    context,
+                    ab.sketchB64,
+                    "cloud_${safeInv}_s_$idx.jpg"
+                )
+                val chartPath = SketchAndImageUtils.saveCloudBase64Image(
+                    context,
+                    ab.extraB64,
+                    "cloud_${safeInv}_c_$idx.jpg"
+                )
+                BespokeAbayaItem(
+                    modelNumber = ab.modelNumber,
+                    barcode = ab.barcode,
+                    selectedModelLabel = ab.selectedModelLabel,
+                    fabric = ab.fabric,
+                    price = ab.price,
+                    assignedTailor = ab.assignedTailor,
+                    tailorPieceRate = ab.tailorPieceRate,
+                    sheilaLength = ab.sheilaLength,
+                    sheilaWidth = ab.sheilaWidth,
+                    notes = ab.notes,
+                    m = UaeMeasurements(
+                        length = ab.length,
+                        chest = ab.chest,
+                        waist = ab.waist,
+                        hip = ab.hip,
+                        sleeve = ab.sleeve,
+                        armhole = ab.armhole,
+                        neckShoulder = ab.neckShoulder
+                    ),
+                    photoPath = photoPath,
+                    modelSketchPath = sketchPath,
+                    extraChartPath = chartPath
+                )
+            }
+        }
+        val models = c.modelsSummary.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+        if (models.isEmpty()) return emptyList()
+        val eachPrice = if (c.netTotal > 0.0) c.netTotal / models.size else 0.0
+        return models.map { model ->
+            BespokeAbayaItem(
+                modelNumber = model,
+                fabric = "Synced Order ($model)",
+                price = eachPrice
+            )
+        }
+    }
+
+    suspend fun syncCloudOrders(webhookUrl: String): Result<CloudSyncOutcome> {
         val result = cloudSync.pullOrders(webhookUrl)
         return result.map { cloudOrders ->
-            if (cloudOrders.isEmpty()) return@map dao.getOrdersOnce().size
-            val existing = dao.getOrdersOnce().associateBy { it.invoiceNo.uppercase() }.toMutableMap()
+            val currentList = dao.getOrdersOnce()
+            if (cloudOrders.isEmpty()) {
+                return@map CloudSyncOutcome(currentList.size, emptyList())
+            }
+            val existing = currentList.associateBy { it.invoiceNo.uppercase() }.toMutableMap()
+            val newActiveOrders = mutableListOf<OrderEntity>()
+
             for (c in cloudOrders) {
                 val key = c.invoiceNo.uppercase()
                 val ex = existing[key]
                 val createdMillis = parseIsoMillis(c.dateIso)
                 if (ex == null) {
-                    existing[key] = OrderEntity(
+                    val items = materializeCloudAbayas(c)
+                    val newOrder = OrderEntity(
                         invoiceNo = c.invoiceNo,
                         customerName = c.customerName,
                         mobile = c.mobile,
@@ -255,20 +389,40 @@ class AtelierRepository(
                         dateIso = c.dateIso.ifEmpty { "2026-01-01T00:00:00" },
                         createdAtMillis = createdMillis,
                         deliveredDateIso = c.deliveredDateIso,
-                        deliveredPaymentMethod = c.deliveredPaymentMethod
+                        deliveredPaymentMethod = c.deliveredPaymentMethod,
+                        abayasJson = serializeAbayas(items)
                     )
+                    existing[key] = newOrder
+                    if (newOrder.status == OrderStatus.IN_CUTTING || newOrder.status == OrderStatus.IN_STITCHING) {
+                        newActiveOrders.add(newOrder)
+                    }
                 } else {
-                    val isDelivered = ex.status == OrderStatus.DELIVERED || c.status == OrderStatus.DELIVERED
+                    val useCloudStatus = statusRank(c.status) > statusRank(ex.status)
+                    val mergedStatus = if (useCloudStatus) c.status else ex.status
+                    val isDelivered = mergedStatus == OrderStatus.DELIVERED
+                    val existingAbayas = parseAbayas(ex.abayasJson)
+                    val shouldHydrateAbayas = existingAbayas.isEmpty() ||
+                        (c.abayas.isNotEmpty() && existingAbayas.none {
+                            it.modelSketchPath.isNotBlank() || it.extraChartPath.isNotBlank() || it.photoPath.isNotBlank()
+                        })
+                    val mergedAbayasJson = if (shouldHydrateAbayas) {
+                        val hydrated = materializeCloudAbayas(c)
+                        if (hydrated.isNotEmpty()) serializeAbayas(hydrated) else ex.abayasJson
+                    } else {
+                        ex.abayasJson
+                    }
                     existing[key] = ex.copy(
-                        status = if (isDelivered) OrderStatus.DELIVERED else ex.status,
+                        status = mergedStatus,
+                        advancePaid = if (isDelivered) ex.grossTotal else ex.advancePaid,
                         balanceDue = if (isDelivered) 0.0 else ex.balanceDue,
                         deliveredDateIso = ex.deliveredDateIso ?: c.deliveredDateIso,
-                        deliveredPaymentMethod = ex.deliveredPaymentMethod ?: c.deliveredPaymentMethod
+                        deliveredPaymentMethod = ex.deliveredPaymentMethod ?: c.deliveredPaymentMethod,
+                        abayasJson = mergedAbayasJson
                     )
                 }
             }
             dao.upsertAllOrders(existing.values.toList())
-            existing.size
+            CloudSyncOutcome(existing.size, newActiveOrders)
         }
     }
 

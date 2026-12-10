@@ -1,10 +1,15 @@
 package com.example
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -62,12 +67,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
@@ -95,6 +102,7 @@ import com.example.ui.theme.NavyObsidian
 import com.example.ui.theme.NavySlate
 import com.example.ui.theme.PureWhite
 import com.example.util.DocPrintTab
+import com.example.util.KotNotificationHelper
 import java.io.File
 
 class MainActivity : ComponentActivity() {
@@ -158,10 +166,30 @@ fun KifafAtelierApp(vm: AtelierViewModel = viewModel()) {
     val isCuttingMaster = role == "cutting_master"
     val homeWorkspace = allowedWorkspaces.firstOrNull() ?: AtelierWorkspace.POS
 
+    val context = LocalContext.current
+    var askedNotifPerm by remember { mutableStateOf(false) }
+    val notifPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { }
+
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(Unit) {
+        KotNotificationHelper.ensureChannel(context)
         vm.toastMessages.collect { msg ->
             snackbarHostState.showSnackbar(msg)
+        }
+    }
+
+    LaunchedEffect(isPinVisible) {
+        if (!isPinVisible && !askedNotifPerm && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            askedNotifPerm = true
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
         }
     }
 
@@ -358,6 +386,7 @@ fun KifafAtelierApp(vm: AtelierViewModel = viewModel()) {
                             parseAbayas = vm::parseOrderAbayas,
                             onDismissBanner = vm::dismissKotBanner,
                             onTestBell = vm::testKotBell,
+                            onSyncCloud = vm::syncCloudOrders,
                             onAdvanceStatus = vm::advanceOrderStatus,
                             onPrintGatePass = { o -> vm.openDocPrintModal(o, DocPrintTab.KOT) }
                         )
@@ -424,6 +453,7 @@ fun KifafAtelierApp(vm: AtelierViewModel = viewModel()) {
             order = order,
             abayas = vm.parseOrderAbayas(order),
             activeTab = docPrintTab,
+            canViewPrices = !isCuttingMaster,
             onSwitchTab = vm::switchDocPrintTab,
             onDismiss = vm::closeDocPrintModal
         )

@@ -1,0 +1,392 @@
+package com.example.util
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.print.PrintAttributes
+import android.print.PrintManager
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import com.example.data.BespokeAbayaItem
+import com.example.data.OrderEntity
+import com.example.data.OrderStatus
+import com.example.data.ProductEntity
+import com.example.data.RetailCartItem
+import com.example.data.RetailSaleEntity
+import com.example.data.ShopSettingsEntity
+import java.net.URLEncoder
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+enum class DocPrintTab(val title: String) {
+    ALL("All 3 Copies"),
+    CUSTOMER("Customer Copy"),
+    KOT("Cutting Gate Pass"),
+    DELIVERY("Delivery Slip")
+}
+
+object AtelierPrintManager {
+    private var activeWebView: WebView? = null
+
+    fun formatMoney(v: Double): String = String.format(Locale.US, "%.2f AED", v)
+
+    fun formatDateTime(iso: String?): String {
+        if (iso.isNullOrBlank()) return "--"
+        return runCatching {
+            val clean = iso.replace("Z", "")
+            val parser = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US)
+            val date = parser.parse(clean.take(19)) ?: return iso
+            SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.US).format(date)
+        }.getOrDefault(iso)
+    }
+
+    fun sanitizeUaePhone(raw: String): String {
+        var p = raw.filter { it.isDigit() }
+        if (p.startsWith("00971")) p = p.drop(2)
+        else if (p.startsWith("0")) p = "971" + p.drop(1)
+        else if (p.isNotEmpty() && !p.startsWith("971")) p = "971$p"
+        return p
+    }
+
+    fun shareToWhatsApp(context: Context, rawPhone: String, message: String) {
+        val phone = sanitizeUaePhone(rawPhone)
+        val encoded = URLEncoder.encode(message, "UTF-8")
+        val url = if (phone.isNotEmpty()) "https://wa.me/$phone?text=$encoded"
+        else "https://wa.me/?text=$encoded"
+        runCatching {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+        }
+    }
+
+    fun buildBespokeWhatsAppMessage(shop: ShopSettingsEntity, order: OrderEntity): String {
+        val isPaid = order.balanceDue <= 0.0 || order.status == OrderStatus.DELIVERED
+        return if (isPaid) {
+            "عزيزتي ${order.customerName}، شكراً لاستلام طلبك (#${order.invoiceNo}) من ${shop.name} ✨\n" +
+                "• الإجمالي: ${String.format(Locale.US, "%.2f", order.grossTotal)} درهم\n" +
+                "• المتبقي: 0.00 درهم (مدفوع بالكامل ✅)"
+        } else {
+            "عزيزتي ${order.customerName}، تم تأكيد طلبك (#${order.invoiceNo}) في ${shop.name} ✨\n" +
+                "• الإجمالي مع الضريبة: ${String.format(Locale.US, "%.2f", order.grossTotal)} درهم\n" +
+                "• المتبقي للدفع: ${String.format(Locale.US, "%.2f", order.balanceDue)} درهم\n" +
+                "• موعد الاستلام: ${order.deliveryDate}"
+        }
+    }
+
+    fun buildReadyWhatsAppMessage(shop: ShopSettingsEntity, order: OrderEntity): String {
+        return "عزيزتي ${order.customerName}، طلبك (#${order.invoiceNo}) جاهز للاستلام في ${shop.name} ✨\n" +
+            "المتبقي للدفع: ${String.format(Locale.US, "%.2f", order.balanceDue)} درهم."
+    }
+
+    fun buildPosWhatsAppMessage(shop: ShopSettingsEntity, sale: RetailSaleEntity): String {
+        return "*${shop.name} - Tax Receipt*\n" +
+            "Receipt: ${sale.receiptNo}\n" +
+            "Date: ${formatDateTime(sale.dateIso)}\n" +
+            "Total (Inc. 5% VAT): ${String.format(Locale.US, "%.2f", sale.grossTotal)} AED"
+    }
+
+    fun printPosReceipt(
+        context: Context,
+        shop: ShopSettingsEntity,
+        sale: RetailSaleEntity,
+        items: List<RetailCartItem>
+    ) {
+        val logoTag = SketchAndImageUtils.fileToDataUri(shop.logoPath)
+            .takeIf { it.isNotEmpty() }
+            ?.let { "<img src=\"$it\" style=\"max-height:40px; margin-bottom:4px;\"><br>" }
+            ?: ""
+        val rows = items.joinToString("") { item ->
+            val modelPrefix = if (item.modelNumber.isNotBlank()) "[${item.modelNumber}] " else ""
+            "<tr><td>$modelPrefix${escapeHtml(item.name)}</td>" +
+                "<td style=\"text-align:center;\">${item.qty}</td>" +
+                "<td style=\"text-align:right;\">${String.format(Locale.US, "%.2f", item.price * item.qty)}</td></tr>"
+        }
+        val html = wrapPrintHtml(
+            title = "${shop.name} - 80mm Receipt",
+            pageCss = "@page { size: 80mm auto; margin: 3mm; }",
+            body = """
+                <div style="width:74mm; margin:0 auto; font-family:monospace; font-size:11px; line-height:1.4; color:#000;">
+                  <div style="text-align:center; border-bottom:1px dashed #000; padding-bottom:6px; margin-bottom:6px;">
+                    $logoTag
+                    <div style="font-size:14px; font-weight:900;">${escapeHtml(shop.name)}</div>
+                    <div style="font-size:11px; font-weight:700;">${escapeHtml(shop.nameAr)}</div>
+                    <div style="font-size:9.5px;">${escapeHtml(shop.address)} | TRN: ${escapeHtml(shop.trn)}</div>
+                    <div style="font-size:10px; font-weight:900; margin-top:3px;">SIMPLIFIED TAX INVOICE</div>
+                  </div>
+                  <div style="font-size:10.5px; margin-bottom:6px;">
+                    <div><b>Receipt:</b> ${escapeHtml(sale.receiptNo)} | <b>Date:</b> ${formatDateTime(sale.dateIso)}</div>
+                    <div><b>Cashier:</b> ${escapeHtml(sale.staff)} | <b>Pay:</b> ${escapeHtml(sale.paymentMode)}</div>
+                  </div>
+                  <table style="width:100%; border-collapse:collapse; font-size:10.5px; border-bottom:1px dashed #000; margin-bottom:6px;">
+                    <thead><tr style="border-bottom:1px dashed #000;"><th style="text-align:left;">Item</th><th style="text-align:center;">Qty</th><th style="text-align:right;">Total</th></tr></thead>
+                    <tbody>$rows</tbody>
+                  </table>
+                  <div style="font-size:10.5px;">
+                    <div style="display:flex; justify-content:space-between;"><span>Subtotal:</span><span>${String.format(Locale.US, "%.2f", sale.subtotal)} AED</span></div>
+                    <div style="display:flex; justify-content:space-between;"><span>UAE 5% VAT:</span><span>${String.format(Locale.US, "%.2f", sale.vat)} AED</span></div>
+                    <div style="display:flex; justify-content:space-between; font-size:13px; font-weight:900; border-top:1px dashed #000; padding-top:4px; margin-top:4px;"><span>TOTAL:</span><span>${String.format(Locale.US, "%.2f", sale.grossTotal)} AED</span></div>
+                  </div>
+                  <div style="text-align:center; margin-top:8px; border-top:1px dashed #000; padding-top:6px; font-size:9.5px;">
+                    <b>PAID (${escapeHtml(sale.paymentMode)})</b><br>Thank you for visiting ${escapeHtml(shop.name)}!
+                  </div>
+                </div>
+            """.trimIndent()
+        )
+        printHtml(context, "${shop.name} - ${sale.receiptNo}", html)
+    }
+
+    fun printBespokeDocuments(
+        context: Context,
+        shop: ShopSettingsEntity,
+        order: OrderEntity,
+        abayas: List<BespokeAbayaItem>,
+        tab: DocPrintTab
+    ) {
+        val body = when (tab) {
+            DocPrintTab.ALL -> "<div class=\"page-break\">${buildCustomerCopy(shop, order, abayas)}</div>" +
+                "<div class=\"page-break\">${buildCuttingGatePass(shop, order, abayas)}</div>" +
+                "<div class=\"page-break\">${buildDeliverySlip(shop, order)}</div>"
+            DocPrintTab.CUSTOMER -> buildCustomerCopy(shop, order, abayas)
+            DocPrintTab.KOT -> buildCuttingGatePass(shop, order, abayas)
+            DocPrintTab.DELIVERY -> buildDeliverySlip(shop, order)
+        }
+        val html = wrapPrintHtml(
+            title = "${shop.name} - #${order.invoiceNo}",
+            pageCss = "@page { size: A4 portrait; margin: 8mm; }",
+            body = body
+        )
+        printHtml(context, "${shop.name} - #${order.invoiceNo}", html)
+    }
+
+    fun printBarcodeTags(
+        context: Context,
+        shop: ShopSettingsEntity,
+        product: ProductEntity,
+        copies: Int,
+        isThermal50x30: Boolean,
+        inclVat: Boolean
+    ) {
+        val base = product.sellPrice
+        val price = if (inclVat) base * 1.05 else base
+        val code = Code39Barcode.sanitize(product.barcode.ifBlank { product.modelNumber })
+        val svgH = if (isThermal50x30) 30 else 38
+        val svg = Code39Barcode.generateSvg(code, svgH)
+        val sizeClass = if (isThermal50x30) "size-50x30" else "size-a4"
+        val titleSize = if (isThermal50x30) "8.5px" else "10px"
+        val priceSize = if (isThermal50x30) "11px" else "13px"
+        val tagHtml = """
+            <div class="barcode-tag $sizeClass">
+              <div style="font-size:$titleSize; font-weight:900; width:100%; border-bottom:1px solid #cbd5e1; padding-bottom:2px;">${escapeHtml(shop.name)} / ${escapeHtml(shop.nameAr)}</div>
+              <div style="width:100%; display:flex; justify-content:space-between; align-items:center; font-size:9.5px; margin-top:2px;">
+                <b style="background:#000; color:#fff; padding:1px 5px; border-radius:3px;">${escapeHtml(product.modelNumber)}</b>
+                <span style="font-weight:700; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:56%;">${escapeHtml(product.name)}</span>
+              </div>
+              <div style="width:100%; padding:2px 0;">
+                $svg
+                <div style="font-family:monospace; font-size:9.5px; font-weight:800; letter-spacing:1.5px;">$code</div>
+              </div>
+              <div style="font-size:$priceSize; font-weight:900; width:100%; border-top:1px dashed #cbd5e1; padding-top:2px;">
+                AED ${String.format(Locale.US, "%.2f", price)} <span style="font-size:8px; font-weight:600;">${if (inclVat) "(Incl. VAT)" else "(Net)"}</span>
+              </div>
+            </div>
+        """.trimIndent()
+        val sheet = buildString {
+            append("<div class=\"barcode-sheet\">")
+            repeat(copies.coerceIn(1, 24)) { append(tagHtml) }
+            append("</div>")
+        }
+        val pageCss = if (isThermal50x30) "@page { size: 54mm 34mm; margin: 2mm; }"
+        else "@page { size: A4 portrait; margin: 8mm; }"
+        printHtml(context, "${shop.name} - Barcodes", wrapPrintHtml("${shop.name} - Barcodes", pageCss, sheet))
+    }
+
+    private fun buildPaidSeal(order: OrderEntity): String {
+        val isPaid = order.balanceDue <= 0.0 || order.status == OrderStatus.DELIVERED
+        if (!isPaid) return ""
+        return """
+            <div class="luxury-paid-seal">
+              <div class="seal-en">PAID</div>
+              <div class="seal-ar">مدفوع بالكامل</div>
+              <div class="seal-date">${formatDateTime(order.deliveredDateIso ?: order.dateIso)}</div>
+            </div>
+        """.trimIndent()
+    }
+
+    private fun buildCustomerCopy(
+        shop: ShopSettingsEntity,
+        order: OrderEntity,
+        abayas: List<BespokeAbayaItem>
+    ): String {
+        val isPaid = order.balanceDue <= 0.0 || order.status == OrderStatus.DELIVERED
+        val logoTag = SketchAndImageUtils.fileToDataUri(shop.logoPath)
+            .takeIf { it.isNotEmpty() }
+            ?.let { "<img src=\"$it\" style=\"max-height:46px; margin-bottom:4px;\"><br>" }
+            ?: ""
+        val rows = abayas.mapIndexed { idx, ab ->
+            "<tr style=\"border-top:1px solid #cbd5e1;\">" +
+                "<td style=\"padding:6px;\"><b>[${escapeHtml(ab.modelNumber)}]</b> Abaya #${idx + 1} — ${escapeHtml(ab.fabric)}</td>" +
+                "<td style=\"padding:6px; text-align:center;\">1</td>" +
+                "<td style=\"padding:6px; text-align:right;\">${String.format(Locale.US, "%.2f", ab.price)}</td>" +
+                "</tr>"
+        }.joinToString("")
+        return """
+            <div style="position:relative; padding:4px;">
+              ${buildPaidSeal(order)}
+              <div style="text-align:center; border-bottom:2px solid #000; padding-bottom:8px; margin-bottom:10px;">
+                $logoTag
+                <h2 style="font-size:17px; font-weight:900; margin:0;">${escapeHtml(shop.name)} — ${escapeHtml(shop.nameAr)}</h2>
+                <div style="font-size:10px; color:#333;">${escapeHtml(shop.address)} | Tel: ${escapeHtml(shop.phone)} | TRN: ${escapeHtml(shop.trn)}</div>
+                <div style="font-size:12px; font-weight:900; margin-top:4px; background:#000; color:#fff; display:inline-block; padding:2px 10px; border-radius:4px;">CUSTOMER COPY — UAE 5% TAX INVOICE</div>
+              </div>
+              <div style="display:flex; justify-content:space-between; font-size:12px; margin-bottom:10px;">
+                <div><b>Customer:</b> ${escapeHtml(order.customerName)}<br><b>Mobile:</b> ${escapeHtml(order.mobile)}</div>
+                <div style="text-align:right;"><b>Invoice:</b> #${escapeHtml(order.invoiceNo)}<br><b>Due Date:</b> ${escapeHtml(order.deliveryDate)}<br>${if (!order.deliveredDateIso.isNullOrBlank()) "<b style=\"color:#047857;\">Delivered: ${formatDateTime(order.deliveredDateIso)}</b>" else ""}</div>
+              </div>
+              <table style="width:100%; border-collapse:collapse; font-size:12px; margin-bottom:10px; border:1px solid #cbd5e1;">
+                <thead><tr style="background:#f1f5f9;"><th style="padding:6px; text-align:left;">Model &amp; Description</th><th style="padding:6px; text-align:center;">Qty</th><th style="padding:6px; text-align:right;">Price (AED)</th></tr></thead>
+                <tbody>$rows</tbody>
+              </table>
+              <div style="text-align:right; font-size:12px; line-height:1.6;">
+                <div>Net Total: <b>${formatMoney(order.netTotal)}</b></div>
+                <div>UAE 5% VAT: <b>${formatMoney(order.vat)}</b></div>
+                <div style="font-size:14px; font-weight:900; border-top:1px solid #000; padding-top:4px;">Gross Total: ${formatMoney(order.grossTotal)}</div>
+                <div>Advance Paid: <b>${formatMoney(order.advancePaid)}</b></div>
+                <div style="font-size:14px; font-weight:900; color:${if (isPaid) "#047857" else "#dc2626"};">Balance Due: ${if (isPaid) "0.00 AED (FULLY PAID)" else formatMoney(order.balanceDue)}</div>
+              </div>
+            </div>
+        """.trimIndent()
+    }
+
+    private fun buildCuttingGatePass(
+        shop: ShopSettingsEntity,
+        order: OrderEntity,
+        abayas: List<BespokeAbayaItem>
+    ): String {
+        val piecesHtml = abayas.mapIndexed { idx, ab ->
+            val photoUri = SketchAndImageUtils.fileToDataUri(ab.photoPath)
+            val sketchUri = SketchAndImageUtils.fileToDataUri(ab.modelSketchPath)
+            val chartUri = SketchAndImageUtils.fileToDataUri(ab.extraChartPath)
+            """
+            <div style="border:1.5px solid #334155; border-radius:8px; padding:10px; margin-bottom:10px; page-break-inside:avoid;">
+              <div style="display:flex; justify-content:space-between; font-size:12px; font-weight:900; background:#e2e8f0; padding:5px 8px; border-radius:4px; margin-bottom:8px;">
+                <span>Piece #${idx + 1} • MODEL: ${escapeHtml(ab.modelNumber)} (${escapeHtml(ab.fabric)})</span>
+                <span>🧵 ${escapeHtml(ab.assignedTailor)} | Wage: ${String.format(Locale.US, "%.0f", ab.tailorPieceRate)} AED</span>
+              </div>
+              <table style="width:100%; text-align:center; font-size:11px; border-collapse:collapse; border:1px solid #94a3b8; margin-bottom:8px;">
+                <thead><tr style="background:#f8fafc;"><th>Length</th><th>Chest</th><th>Waist</th><th>Hip</th><th>Sleeve</th><th>Armhole</th><th>Neck/Shldr</th></tr></thead>
+                <tbody><tr style="font-weight:900; font-size:13px;">
+                  <td>${escapeHtml(ab.m.length)}</td><td>${escapeHtml(ab.m.chest)}</td><td>${escapeHtml(ab.m.waist)}</td>
+                  <td>${escapeHtml(ab.m.hip)}</td><td>${escapeHtml(ab.m.sleeve)}</td><td>${escapeHtml(ab.m.armhole)}</td><td>${escapeHtml(ab.m.neckShoulder)}</td>
+                </tr></tbody>
+              </table>
+              <div style="font-size:11px; margin-bottom:6px;"><b>Sheila:</b> ${escapeHtml(ab.sheilaLength)} × ${escapeHtml(ab.sheilaWidth)} ${if (ab.notes.isNotBlank()) "| <b>Notes:</b> ${escapeHtml(ab.notes)}" else ""}</div>
+              <div style="display:flex; gap:10px; flex-wrap:wrap;">
+                ${if (photoUri.isNotEmpty()) "<div><div style=\"font-size:9px; font-weight:700;\">1. Model Photo</div><img src=\"$photoUri\" style=\"height:95px; border:1px solid #cbd5e1; border-radius:4px;\"></div>" else ""}
+                ${if (sketchUri.isNotEmpty()) "<div><div style=\"font-size:9px; font-weight:700;\">2. PNG Sketch</div><img src=\"$sketchUri\" style=\"height:95px; border:1px solid #cbd5e1; border-radius:4px;\"></div>" else ""}
+                ${if (chartUri.isNotEmpty()) "<div><div style=\"font-size:9px; font-weight:700;\">3. Extra Chart</div><img src=\"$chartUri\" style=\"height:95px; border:1px solid #cbd5e1; border-radius:4px;\"></div>" else ""}
+              </div>
+            </div>
+            """.trimIndent()
+        }.joinToString("")
+
+        return """
+            <div style="position:relative; padding:4px;">
+              <div style="display:flex; justify-content:space-between; border-bottom:2px solid #000; padding-bottom:8px; margin-bottom:10px;">
+                <div>
+                  <h2 style="font-size:16px; font-weight:900; margin:0;">${escapeHtml(shop.name)} — CUTTING MASTER GATE PASS</h2>
+                  <div style="font-size:11px; color:#333;">بطاقة الورشة والقص • ZERO CUSTOMER PRICES</div>
+                </div>
+                <div style="text-align:right; font-size:12px;">
+                  <div><b>Invoice:</b> #${escapeHtml(order.invoiceNo)}</div>
+                  <div><b>Due Date:</b> ${escapeHtml(order.deliveryDate)}</div>
+                  <div><b>Stylist:</b> ${escapeHtml(order.staff)}</div>
+                </div>
+              </div>
+              <div style="background:#f1f5f9; padding:7px 10px; border-radius:6px; font-size:12px; font-weight:700; margin-bottom:10px;">
+                Customer: ${escapeHtml(order.customerName)} (${escapeHtml(order.mobile)}) • Total Pieces: ${abayas.size}
+              </div>
+              $piecesHtml
+            </div>
+        """.trimIndent()
+    }
+
+    private fun buildDeliverySlip(shop: ShopSettingsEntity, order: OrderEntity): String {
+        val isPaid = order.balanceDue <= 0.0 || order.status == OrderStatus.DELIVERED
+        return """
+            <div style="position:relative; padding:4px;">
+              ${buildPaidSeal(order)}
+              <div style="text-align:center; border-bottom:2px solid #000; padding-bottom:8px; margin-bottom:10px;">
+                <h2 style="font-size:16px; font-weight:900; margin:0;">${escapeHtml(shop.name)} — DELIVERY TIME SLIP</h2>
+                <div style="font-size:11px; color:#333;">إيصال التسليم وتحصيل المتبقي</div>
+              </div>
+              <div style="display:flex; justify-content:space-between; font-size:12px; margin-bottom:12px;">
+                <div><b>Invoice:</b> #${escapeHtml(order.invoiceNo)}<br><b>Customer:</b> ${escapeHtml(order.customerName)}<br><b>Mobile:</b> ${escapeHtml(order.mobile)}</div>
+                <div style="text-align:right;"><b>Scheduled Due:</b> ${escapeHtml(order.deliveryDate)}<br><b>Status:</b> ${escapeHtml(order.status)}<br>${if (!order.deliveredDateIso.isNullOrBlank()) "<b style=\"color:#047857;\">Delivered On: ${formatDateTime(order.deliveredDateIso)}</b>" else ""}</div>
+              </div>
+              <div style="border:2px solid ${if (isPaid) "#059669" else "#dc2626"}; border-radius:10px; padding:12px; background:${if (isPaid) "#ecfdf5" else "#fef2f2"}; margin-bottom:16px;">
+                <div style="display:flex; justify-content:space-between; font-size:12px; margin-bottom:4px;"><span>Gross Total (Inc. 5% VAT):</span><b>${formatMoney(order.grossTotal)}</b></div>
+                <div style="display:flex; justify-content:space-between; font-size:12px; margin-bottom:6px;"><span>Advance Collected:</span><b>${formatMoney(order.advancePaid)}</b></div>
+                <div style="display:flex; justify-content:space-between; font-size:16px; font-weight:900; color:${if (isPaid) "#047857" else "#dc2626"}; border-top:1px dashed #64748b; padding-top:6px;">
+                  <span>BALANCE TO COLLECT:</span><span>${if (isPaid) "0.00 AED (PAID)" else formatMoney(order.balanceDue)}</span>
+                </div>
+                ${if (!order.deliveredPaymentMethod.isNullOrBlank()) "<div style=\"font-size:11px; margin-top:4px;\">Payment Mode: <b>${escapeHtml(order.deliveredPaymentMethod)}</b></div>" else ""}
+              </div>
+              <div style="display:flex; justify-content:space-between; margin-top:28px; font-size:11px;">
+                <div style="width:44%; border-top:1px solid #000; padding-top:4px; text-align:center;">Customer Signature / توقيع العميل</div>
+                <div style="width:44%; border-top:1px solid #000; padding-top:4px; text-align:center;">Staff Signature / توقيع الموظف</div>
+              </div>
+            </div>
+        """.trimIndent()
+    }
+
+    private fun wrapPrintHtml(title: String, pageCss: String, body: String): String {
+        return """<!DOCTYPE html><html><head><meta charset="UTF-8"><title>${escapeHtml(title)}</title><style>
+            $pageCss
+            * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+            body { margin: 0; padding: 6px; background: #fff; color: #000; font-family: sans-serif; line-height: 1.45; }
+            .page-break { page-break-after: always; break-after: page; position: relative; }
+            .page-break:last-child { page-break-after: auto; break-after: auto; }
+            .luxury-paid-seal { position: absolute; top: 44%; right: 8%; transform: translate(0,-50%) rotate(-15deg); border: 4px double #dc2626; border-radius: 12px; padding: 8px 18px; text-align: center; background: rgba(254,242,242,0.92); box-shadow: 0 0 0 2px #dc2626; z-index: 20; }
+            .luxury-paid-seal .seal-en { font-size: 24px; font-weight: 900; color: #dc2626; letter-spacing: 3px; line-height: 1; }
+            .luxury-paid-seal .seal-ar { font-size: 14px; font-weight: 900; color: #dc2626; margin-top: 2px; }
+            .luxury-paid-seal .seal-date { font-size: 9px; font-weight: 800; color: #991b1b; margin-top: 4px; padding-top: 2px; border-top: 1px dashed #dc2626; }
+            .barcode-sheet { display: flex; flex-wrap: wrap; gap: 3mm; }
+            .barcode-tag { background: #fff; color: #000; border: 1px dashed #94a3b8; border-radius: 4px; display: flex; flex-direction: column; align-items: center; justify-content: space-between; text-align: center; padding: 4px 6px; page-break-inside: avoid; }
+            .barcode-tag.size-50x30 { width: 50mm; height: 30mm; }
+            .barcode-tag.size-a4 { width: 64mm; height: 35mm; padding: 6px 8px; }
+        </style></head><body>$body</body></html>"""
+    }
+
+    private fun printHtml(context: Context, jobName: String, html: String) {
+        val webView = WebView(context)
+        activeWebView = webView
+        webView.webViewClient = object : WebViewClient() {
+            override fun onPageFinished(view: WebView?, url: String?) {
+                val printManager = context.getSystemService(Context.PRINT_SERVICE) as? PrintManager ?: return
+                val adapter = webView.createPrintDocumentAdapter(jobName)
+                printManager.print(jobName, adapter, PrintAttributes.Builder().build())
+            }
+        }
+        webView.loadDataWithBaseURL(null, html, "text/HTML", "UTF-8", null)
+    }
+
+    private fun escapeHtml(raw: String?): String {
+        return (raw ?: "")
+            .replace("&", "&amp;")
+            .replace("<", "&lt;")
+            .replace(">", "&gt;")
+            .replace("\"", "&quot;")
+    }
+
+    fun currentIsoTimestamp(): String {
+        return SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).format(Date())
+    }
+
+    fun defaultDueDateIso(daysAhead: Int = 7): String {
+        val millis = System.currentTimeMillis() + daysAhead * 86_400_000L
+        return SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(millis))
+    }
+}

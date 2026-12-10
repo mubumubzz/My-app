@@ -1,0 +1,1044 @@
+package com.example.ui
+
+import android.app.Application
+import android.graphics.Bitmap
+import android.net.Uri
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.data.AppDatabase
+import com.example.data.AtelierRepository
+import com.example.data.AtelierWorkspace
+import com.example.data.BespokeAbayaItem
+import com.example.data.CategoryEntity
+import com.example.data.CloudSyncService
+import com.example.data.CustomerProfile
+import com.example.data.OrderEntity
+import com.example.data.OrderStatus
+import com.example.data.ProductEntity
+import com.example.data.RetailCartItem
+import com.example.data.RetailSaleEntity
+import com.example.data.ShopSettingsEntity
+import com.example.data.StaffEntity
+import com.example.data.TailorEntity
+import com.example.data.UaeMeasurements
+import com.example.util.AtelierPrintManager
+import com.example.util.CanvasStroke
+import com.example.util.DocPrintTab
+import com.example.util.SketchAndImageUtils
+import com.example.util.SoundAlertHelper
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlin.random.Random
+
+data class AbayaCardDraft(
+    val localId: String = "ab_${System.nanoTime()}",
+    val item: BespokeAbayaItem = BespokeAbayaItem(),
+    val modelSketchStrokes: List<CanvasStroke> = emptyList(),
+    val extraChartStrokes: List<CanvasStroke> = emptyList()
+)
+
+data class BespokeDraftState(
+    val invoiceNo: String = "KFF-${Random.nextInt(1000, 9999)}",
+    val customerName: String = "",
+    val mobile: String = "",
+    val staffName: String = "Mubarak",
+    val deliveryDate: String = AtelierPrintManager.defaultDueDateIso(7),
+    val advancePaidInput: String = "0",
+    val abayas: List<AbayaCardDraft> = listOf(AbayaCardDraft())
+)
+
+data class KotBannerState(
+    val invoiceNo: String,
+    val customerName: String,
+    val pieces: Int
+)
+
+data class ProductEditorState(
+    val isOpen: Boolean = false,
+    val editId: String? = null,
+    val modelNumber: String = "",
+    val barcode: String = "",
+    val name: String = "",
+    val categoryId: String = "cat_abayas",
+    val sellPrice: String = "",
+    val buyCost: String = "",
+    val stock: String = "10",
+    val fabric: String = "",
+    val detailLevel: Int = 50,
+    val photoBitmap: Bitmap? = null,
+    val photoPath: String = "",
+    val sketchBitmap: Bitmap? = null,
+    val sketchPath: String = ""
+)
+
+data class BarcodePrinterState(
+    val isOpen: Boolean = false,
+    val selectedProductId: String = "",
+    val isThermal50x30: Boolean = true,
+    val copies: Int = 4,
+    val inclVat: Boolean = true
+)
+
+class AtelierViewModel(application: Application) : AndroidViewModel(application) {
+    private val db = AppDatabase.getInstance(application)
+    private val repo = AtelierRepository(application, db.atelierDao(), CloudSyncService())
+
+    val shopSettings: StateFlow<ShopSettingsEntity> = repo.shopSettings
+        .map { it ?: ShopSettingsEntity() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ShopSettingsEntity())
+
+    val staffList: StateFlow<List<StaffEntity>> = repo.staffList
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val tailors: StateFlow<List<TailorEntity>> = repo.tailors
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val categories: StateFlow<List<CategoryEntity>> = repo.categories
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val products: StateFlow<List<ProductEntity>> = repo.products
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val orders: StateFlow<List<OrderEntity>> = repo.orders
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val retailSales: StateFlow<List<RetailSaleEntity>> = repo.retailSales
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val activeStaff: StateFlow<StaffEntity?> = combine(staffList, shopSettings) { list, shop ->
+        list.firstOrNull { it.id == shop.activeStaffId } ?: list.firstOrNull()
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    val pendingOrdersCount: StateFlow<Int> = orders
+        .map { list -> list.count { it.status != OrderStatus.DELIVERED } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+
+    val kotPendingCount: StateFlow<Int> = orders
+        .map { list ->
+            list.count {
+                it.status != OrderStatus.DELIVERED && it.status != OrderStatus.READY_FOR_DISPATCH
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+
+    private val _currentWorkspace = MutableStateFlow(AtelierWorkspace.POS)
+    val currentWorkspace: StateFlow<AtelierWorkspace> = _currentWorkspace.asStateFlow()
+
+    // PIN Screen State
+    private val _isPinOverlayVisible = MutableStateFlow(true)
+    val isPinOverlayVisible: StateFlow<Boolean> = _isPinOverlayVisible.asStateFlow()
+
+    private val _isPinMandatory = MutableStateFlow(true)
+    val isPinMandatory: StateFlow<Boolean> = _isPinMandatory.asStateFlow()
+
+    private val _pinSelectedStaffId = MutableStateFlow("st1")
+    val pinSelectedStaffId: StateFlow<String> = _pinSelectedStaffId.asStateFlow()
+
+    private val _pinBuffer = MutableStateFlow("")
+    val pinBuffer: StateFlow<String> = _pinBuffer.asStateFlow()
+
+    private val _pinError = MutableStateFlow<String?>(null)
+    val pinError: StateFlow<String?> = _pinError.asStateFlow()
+
+    private val _keepUnlockedSession = MutableStateFlow(true)
+    val keepUnlockedSession: StateFlow<Boolean> = _keepUnlockedSession.asStateFlow()
+
+    // POS State
+    private val _posSearchQuery = MutableStateFlow("")
+    val posSearchQuery: StateFlow<String> = _posSearchQuery.asStateFlow()
+
+    private val _selectedCategoryId = MutableStateFlow("all")
+    val selectedCategoryId: StateFlow<String> = _selectedCategoryId.asStateFlow()
+
+    private val _cartItems = MutableStateFlow<List<RetailCartItem>>(emptyList())
+    val cartItems: StateFlow<List<RetailCartItem>> = _cartItems.asStateFlow()
+
+    private val _cartPayMode = MutableStateFlow("Cash")
+    val cartPayMode: StateFlow<String> = _cartPayMode.asStateFlow()
+
+    private val _receiptModalSale = MutableStateFlow<Pair<RetailSaleEntity, List<RetailCartItem>>?>(null)
+    val receiptModalSale: StateFlow<Pair<RetailSaleEntity, List<RetailCartItem>>?> = _receiptModalSale.asStateFlow()
+
+    // Bespoke Draft State
+    private val _bespokeDraft = MutableStateFlow(BespokeDraftState())
+    val bespokeDraft: StateFlow<BespokeDraftState> = _bespokeDraft.asStateFlow()
+
+    private val _copySizesSourceIdx = MutableStateFlow<Int?>(null)
+    val copySizesSourceIdx: StateFlow<Int?> = _copySizesSourceIdx.asStateFlow()
+
+    // Print Center & Settlement Modals
+    private val _docPrintOrder = MutableStateFlow<OrderEntity?>(null)
+    val docPrintOrder: StateFlow<OrderEntity?> = _docPrintOrder.asStateFlow()
+
+    private val _docPrintTab = MutableStateFlow(DocPrintTab.ALL)
+    val docPrintTab: StateFlow<DocPrintTab> = _docPrintTab.asStateFlow()
+
+    private val _settlementOrder = MutableStateFlow<OrderEntity?>(null)
+    val settlementOrder: StateFlow<OrderEntity?> = _settlementOrder.asStateFlow()
+
+    private val _kotBanner = MutableStateFlow<KotBannerState?>(null)
+    val kotBanner: StateFlow<KotBannerState?> = _kotBanner.asStateFlow()
+
+    // Product Editor & Barcode Printer
+    private val _productEditor = MutableStateFlow(ProductEditorState())
+    val productEditor: StateFlow<ProductEditorState> = _productEditor.asStateFlow()
+
+    private val _barcodePrinter = MutableStateFlow(BarcodePrinterState())
+    val barcodePrinter: StateFlow<BarcodePrinterState> = _barcodePrinter.asStateFlow()
+
+    // Orders filter
+    private val _ordersSearchQuery = MutableStateFlow("")
+    val ordersSearchQuery: StateFlow<String> = _ordersSearchQuery.asStateFlow()
+
+    private val _ordersStatusFilter = MutableStateFlow("all")
+    val ordersStatusFilter: StateFlow<String> = _ordersStatusFilter.asStateFlow()
+
+    private val _toastMessages = MutableSharedFlow<String>(extraBufferCapacity = 10)
+    val toastMessages = _toastMessages.asSharedFlow()
+
+    private var sessionUnlockedStaffId: String? = null
+
+    init {
+        viewModelScope.launch {
+            repo.ensureSeeded()
+            resetBespokeDraft()
+            repo.syncCloudOrders(shopSettings.value.webhookUrl)
+        }
+    }
+
+    fun emitToast(msg: String) {
+        _toastMessages.tryEmit(msg)
+    }
+
+    fun navigateTo(workspace: AtelierWorkspace) {
+        _currentWorkspace.value = workspace
+    }
+
+    // ==================== PIN AUTH ====================
+    fun openSwitchStaffOverlay() {
+        _pinBuffer.value = ""
+        _pinError.value = null
+        _isPinMandatory.value = sessionUnlockedStaffId == null
+        _pinSelectedStaffId.value = activeStaff.value?.id ?: "st1"
+        _isPinOverlayVisible.value = true
+    }
+
+    fun dismissPinOverlayIfAllowed() {
+        if (!_isPinMandatory.value) {
+            _isPinOverlayVisible.value = false
+        }
+    }
+
+    fun selectPinStaff(staffId: String) {
+        _pinSelectedStaffId.value = staffId
+        _pinBuffer.value = ""
+        _pinError.value = null
+    }
+
+    fun setKeepUnlocked(keep: Boolean) {
+        _keepUnlockedSession.value = keep
+    }
+
+    fun onPinDigit(digit: Char) {
+        if (_pinBuffer.value.length >= 4 || !digit.isDigit()) return
+        val next = _pinBuffer.value + digit
+        _pinBuffer.value = next
+        _pinError.value = null
+        if (next.length == 4) {
+            submitPin()
+        }
+    }
+
+    fun onPinBackspace() {
+        if (_pinBuffer.value.isNotEmpty()) {
+            _pinBuffer.value = _pinBuffer.value.dropLast(1)
+            _pinError.value = null
+        }
+    }
+
+    fun onPinClear() {
+        _pinBuffer.value = ""
+        _pinError.value = null
+    }
+
+    fun submitPin() {
+        val code = _pinBuffer.value
+        if (code.length < 4) {
+            _pinError.value = "Enter all 4 digits."
+            return
+        }
+        val list = staffList.value
+        val matched = list.firstOrNull { it.id == _pinSelectedStaffId.value && it.pin == code }
+            ?: list.firstOrNull { it.pin == code }
+        if (matched == null) {
+            _pinError.value = "Incorrect PIN. Try 9988, 1234, 4455, or 7788."
+            _pinBuffer.value = ""
+            return
+        }
+        viewModelScope.launch {
+            repo.setActiveStaff(matched.id)
+            if (_keepUnlockedSession.value) {
+                sessionUnlockedStaffId = matched.id
+            }
+            _pinSelectedStaffId.value = matched.id
+            _pinBuffer.value = ""
+            _pinError.value = null
+            _isPinOverlayVisible.value = false
+            _currentWorkspace.value = if (matched.role == "cutting_master") {
+                AtelierWorkspace.KOT
+            } else {
+                AtelierWorkspace.POS
+            }
+            emitToast("Welcome, ${matched.name}!")
+        }
+    }
+
+    // ==================== POS REGISTER ====================
+    fun updatePosSearch(q: String) {
+        _posSearchQuery.value = q
+    }
+
+    fun selectCategory(id: String) {
+        _selectedCategoryId.value = id
+    }
+
+    fun addToCart(product: ProductEntity) {
+        _cartItems.update { list ->
+            val idx = list.indexOfFirst { it.productId == product.id }
+            if (idx >= 0) {
+                list.toMutableList().apply {
+                    val existing = this[idx]
+                    this[idx] = existing.copy(qty = existing.qty + 1)
+                }
+            } else {
+                list + RetailCartItem(
+                    productId = product.id,
+                    modelNumber = product.modelNumber,
+                    name = product.name,
+                    price = product.sellPrice,
+                    qty = 1
+                )
+            }
+        }
+    }
+
+    fun changeCartQty(productId: String, delta: Int) {
+        _cartItems.update { list ->
+            list.mapNotNull { item ->
+                if (item.productId != productId) item
+                else {
+                    val newQty = item.qty + delta
+                    if (newQty <= 0) null else item.copy(qty = newQty)
+                }
+            }
+        }
+    }
+
+    fun clearCart() {
+        _cartItems.value = emptyList()
+    }
+
+    fun setCartPayMode(mode: String) {
+        _cartPayMode.value = mode
+    }
+
+    fun checkoutRetailCart() {
+        val items = _cartItems.value
+        if (items.isEmpty()) {
+            emitToast("Add an item to cart first")
+            return
+        }
+        val subtotal = items.sumOf { it.price * it.qty }
+        val vat = subtotal * 0.05
+        val gross = subtotal + vat
+        val sale = RetailSaleEntity(
+            receiptNo = "POS-${Random.nextInt(1000, 9999)}",
+            dateIso = AtelierPrintManager.currentIsoTimestamp(),
+            createdAtMillis = System.currentTimeMillis(),
+            staff = activeStaff.value?.name ?: "Staff",
+            paymentMode = _cartPayMode.value,
+            itemsJson = repo.serializeCartItems(items),
+            subtotal = subtotal,
+            vat = vat,
+            grossTotal = gross
+        )
+        viewModelScope.launch {
+            repo.recordRetailSale(sale, items, shopSettings.value.webhookUrl)
+            _cartItems.value = emptyList()
+            _receiptModalSale.value = sale to items
+            emitToast("Sale ${sale.receiptNo} saved!")
+        }
+    }
+
+    fun closePosReceiptModal() {
+        _receiptModalSale.value = null
+    }
+
+    // ==================== BESPOKE ORDER WORKSPACE ====================
+    fun parseOrderAbayas(order: OrderEntity): List<BespokeAbayaItem> = repo.parseAbayas(order.abayasJson)
+    fun parseSaleItems(sale: RetailSaleEntity): List<RetailCartItem> = repo.parseCartItems(sale.itemsJson)
+
+    fun resetBespokeDraft() {
+        val tailorList = tailors.value
+        val ptr = shopSettings.value.tailorPointer
+        val firstTailor = if (tailorList.isNotEmpty()) {
+            tailorList[ptr % tailorList.size]
+        } else {
+            TailorEntity("t1", "Master Raheem (معلم رحيم)", 45.0)
+        }
+        _bespokeDraft.value = BespokeDraftState(
+            invoiceNo = "KFF-${Random.nextInt(1000, 9999)}",
+            staffName = activeStaff.value?.name ?: "Mubarak",
+            deliveryDate = AtelierPrintManager.defaultDueDateIso(7),
+            abayas = listOf(
+                AbayaCardDraft(
+                    item = BespokeAbayaItem(
+                        modelNumber = "KFF-101",
+                        barcode = "890100101",
+                        assignedTailor = firstTailor.name,
+                        tailorPieceRate = firstTailor.rate
+                    )
+                )
+            )
+        )
+    }
+
+    fun updateBespokeMeta(
+        customerName: String? = null,
+        mobile: String? = null,
+        staffName: String? = null,
+        deliveryDate: String? = null,
+        advancePaidInput: String? = null
+    ) {
+        _bespokeDraft.update { d ->
+            d.copy(
+                customerName = customerName ?: d.customerName,
+                mobile = mobile ?: d.mobile,
+                staffName = staffName ?: d.staffName,
+                deliveryDate = deliveryDate ?: d.deliveryDate,
+                advancePaidInput = advancePaidInput ?: d.advancePaidInput
+            )
+        }
+    }
+
+    fun isLoyalCustomer(name: String, phone: String): Boolean {
+        val cp = phone.filter { it.isDigit() }
+        val cn = name.trim().lowercase()
+        if (cp.isEmpty() && cn.isEmpty()) return false
+        val count = orders.value.count { o ->
+            val op = o.mobile.filter { it.isDigit() }
+            val on = o.customerName.trim().lowercase()
+            (cp.isNotEmpty() && op.isNotEmpty() && (op.contains(cp) || cp.contains(op))) ||
+                (cn.isNotEmpty() && on == cn)
+        }
+        return count >= 2
+    }
+
+    fun searchPastCustomers(query: String): List<CustomerProfile> {
+        val q = query.trim().lowercase()
+        if (q.length < 2) return emptyList()
+        return orders.value
+            .filter { o ->
+                o.customerName.lowercase().contains(q) ||
+                    o.mobile.lowercase().contains(q) ||
+                    o.invoiceNo.lowercase().contains(q)
+            }
+            .take(8)
+            .map { o ->
+                val abs = parseOrderAbayas(o)
+                val first = abs.firstOrNull()
+                CustomerProfile(
+                    name = o.customerName,
+                    mobile = o.mobile,
+                    orderCount = orders.value.count { it.mobile == o.mobile },
+                    totalSpend = o.grossTotal,
+                    lastInvoiceNo = o.invoiceNo,
+                    lastMeasurements = first?.m ?: UaeMeasurements(),
+                    lastSheilaLength = first?.sheilaLength ?: "2.5m",
+                    lastSheilaWidth = first?.sheilaWidth ?: "28\""
+                )
+            }
+    }
+
+    fun applyPastCustomer(profile: CustomerProfile) {
+        _bespokeDraft.update { d ->
+            val updatedAbayas = d.abayas.mapIndexed { idx, card ->
+                if (idx == 0) {
+                    card.copy(
+                        item = card.item.copy(
+                            m = profile.lastMeasurements,
+                            sheilaLength = profile.lastSheilaLength,
+                            sheilaWidth = profile.lastSheilaWidth
+                        )
+                    )
+                } else card
+            }
+            d.copy(
+                customerName = profile.name,
+                mobile = profile.mobile,
+                abayas = updatedAbayas
+            )
+        }
+        emitToast("Loaded past measurements for ${profile.name}")
+    }
+
+    fun updateAbayaItem(idx: Int, transform: (BespokeAbayaItem) -> BespokeAbayaItem) {
+        _bespokeDraft.update { d ->
+            if (idx !in d.abayas.indices) return@update d
+            val list = d.abayas.toMutableList()
+            list[idx] = list[idx].copy(item = transform(list[idx].item))
+            d.copy(abayas = list)
+        }
+    }
+
+    fun applyModelToAbaya(idx: Int, product: ProductEntity) {
+        updateAbayaItem(idx) { item ->
+            item.copy(
+                modelNumber = product.modelNumber,
+                barcode = product.barcode.ifBlank { product.modelNumber },
+                selectedModelLabel = "${product.modelNumber} — ${product.name}",
+                fabric = if (product.fabric.isNotBlank()) "${product.name} (${product.fabric})" else product.name,
+                price = product.sellPrice,
+                photoPath = product.imagePath,
+                modelSketchPath = product.sketchPath
+            )
+        }
+        emitToast("Loaded model ${product.modelNumber}")
+    }
+
+    fun uploadAbayaRefPhoto(idx: Int, uri: Uri) {
+        viewModelScope.launch {
+            val bmp = SketchAndImageUtils.decodeUriCompressed(getApplication(), uri, 480) ?: return@launch
+            val path = SketchAndImageUtils.saveBitmap(
+                getApplication(),
+                bmp,
+                "draft_ref_${System.currentTimeMillis()}.jpg",
+                asPng = false
+            )
+            updateAbayaItem(idx) { it.copy(photoPath = path) }
+        }
+    }
+
+    fun addModelSketchStroke(idx: Int, stroke: CanvasStroke) {
+        _bespokeDraft.update { d ->
+            if (idx !in d.abayas.indices) return@update d
+            val list = d.abayas.toMutableList()
+            list[idx] = list[idx].copy(modelSketchStrokes = list[idx].modelSketchStrokes + stroke)
+            d.copy(abayas = list)
+        }
+    }
+
+    fun clearModelSketchStrokes(idx: Int) {
+        _bespokeDraft.update { d ->
+            if (idx !in d.abayas.indices) return@update d
+            val list = d.abayas.toMutableList()
+            list[idx] = list[idx].copy(modelSketchStrokes = emptyList())
+            d.copy(abayas = list)
+        }
+    }
+
+    fun addExtraChartStroke(idx: Int, stroke: CanvasStroke) {
+        _bespokeDraft.update { d ->
+            if (idx !in d.abayas.indices) return@update d
+            val list = d.abayas.toMutableList()
+            list[idx] = list[idx].copy(extraChartStrokes = list[idx].extraChartStrokes + stroke)
+            d.copy(abayas = list)
+        }
+    }
+
+    fun clearExtraChartStrokes(idx: Int) {
+        _bespokeDraft.update { d ->
+            if (idx !in d.abayas.indices) return@update d
+            val list = d.abayas.toMutableList()
+            list[idx] = list[idx].copy(extraChartStrokes = emptyList())
+            d.copy(abayas = list)
+        }
+    }
+
+    fun addAbayaCard(copyFromFirst: Boolean) {
+        _bespokeDraft.update { d ->
+            val idx = d.abayas.size
+            val tailorList = tailors.value
+            val rotTailor = if (tailorList.isNotEmpty()) {
+                tailorList[(shopSettings.value.tailorPointer + idx) % tailorList.size]
+            } else {
+                TailorEntity("t1", "Master Raheem (معلم رحيم)", 45.0)
+            }
+            val src = if (copyFromFirst) d.abayas.firstOrNull()?.item else null
+            val newItem = if (src != null) {
+                src.copy(
+                    assignedTailor = rotTailor.name,
+                    tailorPieceRate = rotTailor.rate,
+                    photoPath = "",
+                    modelSketchPath = "",
+                    extraChartPath = ""
+                )
+            } else {
+                BespokeAbayaItem(
+                    modelNumber = "KFF-10${idx + 1}",
+                    barcode = "89010010${idx + 1}",
+                    assignedTailor = rotTailor.name,
+                    tailorPieceRate = rotTailor.rate
+                )
+            }
+            d.copy(abayas = d.abayas + AbayaCardDraft(item = newItem))
+        }
+        emitToast(if (copyFromFirst) "Added Abaya with sizes copied from #1!" else "Added blank Abaya card")
+    }
+
+    fun removeAbayaCard(idx: Int) {
+        _bespokeDraft.update { d ->
+            if (d.abayas.size <= 1 || idx !in d.abayas.indices) return@update d
+            d.copy(abayas = d.abayas.toMutableList().apply { removeAt(idx) })
+        }
+    }
+
+    fun openCopySizesPopup(sourceIdx: Int = 0) {
+        _copySizesSourceIdx.value = sourceIdx
+    }
+
+    fun closeCopySizesPopup() {
+        _copySizesSourceIdx.value = null
+    }
+
+    fun applyCopySizes(sourceIdx: Int, targetIndices: List<Int>) {
+        _bespokeDraft.update { d ->
+            val src = d.abayas.getOrNull(sourceIdx)?.item ?: return@update d
+            val list = d.abayas.mapIndexed { idx, card ->
+                if (idx in targetIndices) {
+                    card.copy(
+                        item = card.item.copy(
+                            m = src.m,
+                            sheilaLength = src.sheilaLength,
+                            sheilaWidth = src.sheilaWidth,
+                            notes = src.notes
+                        )
+                    )
+                } else card
+            }
+            d.copy(abayas = list)
+        }
+        _copySizesSourceIdx.value = null
+        emitToast("Copied sizes to ${targetIndices.size} Abaya(s)!")
+    }
+
+    fun submitBespokeOrder() {
+        val draft = _bespokeDraft.value
+        val name = draft.customerName.trim()
+        val mobile = draft.mobile.trim()
+        if (name.isEmpty()) {
+            emitToast("Please enter Customer Name")
+            return
+        }
+        if (mobile.isEmpty()) {
+            emitToast("Please enter WhatsApp / Mobile Number")
+            return
+        }
+
+        viewModelScope.launch {
+            val context = getApplication<Application>()
+            val finalizedItems = draft.abayas.mapIndexed { idx, card ->
+                val sketchFile = if (card.modelSketchStrokes.isNotEmpty() || card.item.modelSketchPath.isNotBlank()) {
+                    if (card.modelSketchStrokes.isNotEmpty()) {
+                        SketchAndImageUtils.renderCanvasToFile(
+                            context = context,
+                            baseImagePath = card.item.modelSketchPath,
+                            strokes = card.modelSketchStrokes,
+                            drawAbayaOutlineGuide = false,
+                            filename = "order_${draft.invoiceNo}_m_${idx}_${System.currentTimeMillis()}.png"
+                        )
+                    } else card.item.modelSketchPath
+                } else ""
+
+                val chartFile = if (card.extraChartStrokes.isNotEmpty()) {
+                    SketchAndImageUtils.renderCanvasToFile(
+                        context = context,
+                        baseImagePath = null,
+                        strokes = card.extraChartStrokes,
+                        drawAbayaOutlineGuide = true,
+                        filename = "order_${draft.invoiceNo}_c_${idx}_${System.currentTimeMillis()}.png"
+                    )
+                } else card.item.extraChartPath
+
+                card.item.copy(modelSketchPath = sketchFile, extraChartPath = chartFile)
+            }
+
+            val net = finalizedItems.sumOf { it.price }
+            val vat = net * 0.05
+            val gross = net + vat
+            val adv = draft.advancePaidInput.toDoubleOrNull() ?: 0.0
+            val bal = (gross - adv).coerceAtLeast(0.0)
+
+            val order = OrderEntity(
+                invoiceNo = draft.invoiceNo,
+                customerName = name,
+                mobile = mobile,
+                staff = draft.staffName.ifBlank { activeStaff.value?.name ?: "Staff" },
+                deliveryDate = draft.deliveryDate,
+                netTotal = net,
+                vat = vat,
+                grossTotal = gross,
+                advancePaid = adv,
+                balanceDue = bal,
+                status = OrderStatus.IN_CUTTING,
+                dateIso = AtelierPrintManager.currentIsoTimestamp(),
+                createdAtMillis = System.currentTimeMillis(),
+                abayasJson = repo.serializeAbayas(finalizedItems)
+            )
+
+            val tailorCount = tailors.value.size.coerceAtLeast(1)
+            val nextPtr = (shopSettings.value.tailorPointer + finalizedItems.size) % tailorCount
+            repo.saveBespokeOrder(order, finalizedItems, nextPtr, shopSettings.value.webhookUrl)
+
+            SoundAlertHelper.playKotBell()
+            _kotBanner.value = KotBannerState(order.invoiceNo, order.customerName, finalizedItems.size)
+            resetBespokeDraft()
+            _docPrintTab.value = DocPrintTab.ALL
+            _docPrintOrder.value = order
+            emitToast("Order #${order.invoiceNo} saved & sent to Cutting KOT!")
+        }
+    }
+
+    // ==================== ORDERS, KOT & PRINT CENTER ====================
+    fun updateOrdersSearch(q: String) {
+        _ordersSearchQuery.value = q
+    }
+
+    fun updateOrdersStatusFilter(status: String) {
+        _ordersStatusFilter.value = status
+    }
+
+    fun dismissKotBanner() {
+        _kotBanner.value = null
+    }
+
+    fun testKotBell() {
+        SoundAlertHelper.playKotBell()
+        emitToast("KOT alert bell played")
+    }
+
+    fun advanceOrderStatus(order: OrderEntity, nextStatus: String) {
+        if (nextStatus == OrderStatus.DELIVERED) {
+            openSettlementModal(order)
+            return
+        }
+        viewModelScope.launch {
+            repo.updateOrderStatus(order, nextStatus, shopSettings.value.webhookUrl)
+            emitToast("#${order.invoiceNo} updated to $nextStatus")
+        }
+    }
+
+    fun openSettlementModal(order: OrderEntity) {
+        if (order.balanceDue <= 0.0) {
+            finalizeDelivery(order, 0.0, "Pre-settled")
+            return
+        }
+        _settlementOrder.value = order
+    }
+
+    fun closeSettlementModal() {
+        _settlementOrder.value = null
+    }
+
+    fun confirmSettlement(order: OrderEntity, paymentMode: String) {
+        _settlementOrder.value = null
+        finalizeDelivery(order, order.balanceDue, paymentMode)
+    }
+
+    private fun finalizeDelivery(order: OrderEntity, settledBal: Double, payMode: String) {
+        viewModelScope.launch {
+            val updated = repo.settleAndDeliverOrder(
+                order = order,
+                settledBalance = settledBal,
+                paymentMode = payMode,
+                deliveredDateIso = AtelierPrintManager.currentIsoTimestamp(),
+                webhookUrl = shopSettings.value.webhookUrl
+            )
+            _docPrintTab.value = DocPrintTab.ALL
+            _docPrintOrder.value = updated
+            emitToast("#${order.invoiceNo} delivered & balance cleared!")
+        }
+    }
+
+    fun openDocPrintModal(order: OrderEntity, tab: DocPrintTab = DocPrintTab.ALL) {
+        _docPrintTab.value = tab
+        _docPrintOrder.value = order
+    }
+
+    fun switchDocPrintTab(tab: DocPrintTab) {
+        _docPrintTab.value = tab
+    }
+
+    fun closeDocPrintModal() {
+        _docPrintOrder.value = null
+    }
+
+    fun syncCloudOrders() {
+        viewModelScope.launch {
+            emitToast("Syncing orders from Cloud...")
+            val res = repo.syncCloudOrders(shopSettings.value.webhookUrl)
+            res.onSuccess { count ->
+                emitToast("Cloud sync complete ($count order(s))")
+            }.onFailure {
+                emitToast("Offline — local orders preserved")
+            }
+        }
+    }
+
+    // ==================== PRODUCT EDITOR & BARCODE PRINTER ====================
+    fun nextModelNumber(): String {
+        val maxN = products.value.mapNotNull { p ->
+            Regex("(\\d+)$").find(p.modelNumber)?.groupValues?.getOrNull(1)?.toIntOrNull()
+        }.maxOrNull() ?: 100
+        return "KFF-${maxN + 1}"
+    }
+
+    fun nextBarcodeNumber(): String {
+        val maxB = products.value.mapNotNull { p ->
+            p.barcode.filter { it.isDigit() }.toLongOrNull()
+        }.filter { it >= 890100100L }.maxOrNull() ?: 890100100L
+        return (maxB + 1).toString()
+    }
+
+    fun openProductEditor(product: ProductEntity? = null) {
+        if (product == null) {
+            _productEditor.value = ProductEditorState(
+                isOpen = true,
+                modelNumber = nextModelNumber(),
+                barcode = nextBarcodeNumber(),
+                categoryId = categories.value.firstOrNull()?.id ?: "cat_abayas"
+            )
+        } else {
+            _productEditor.value = ProductEditorState(
+                isOpen = true,
+                editId = product.id,
+                modelNumber = product.modelNumber,
+                barcode = product.barcode,
+                name = product.name,
+                categoryId = product.categoryId,
+                sellPrice = product.sellPrice.toString(),
+                buyCost = product.buyCost.toString(),
+                stock = product.stock.toString(),
+                fabric = product.fabric,
+                photoPath = product.imagePath,
+                sketchPath = product.sketchPath
+            )
+        }
+    }
+
+    fun closeProductEditor() {
+        _productEditor.value = ProductEditorState(isOpen = false)
+    }
+
+    fun updateProductEditor(transform: (ProductEditorState) -> ProductEditorState) {
+        _productEditor.update(transform)
+    }
+
+    fun loadProductEditorPhoto(uri: Uri) {
+        viewModelScope.launch {
+            val bmp = SketchAndImageUtils.decodeUriCompressed(getApplication(), uri, 400) ?: return@launch
+            val path = SketchAndImageUtils.saveBitmap(
+                getApplication(),
+                bmp,
+                "prod_photo_${System.currentTimeMillis()}.jpg",
+                asPng = false
+            )
+            val detail = _productEditor.value.detailLevel
+            val sketchBmp = SketchAndImageUtils.convertPhotoToTransparentPngSketch(bmp, detail)
+            val sketchPath = SketchAndImageUtils.saveBitmap(
+                getApplication(),
+                sketchBmp,
+                "prod_sketch_${System.currentTimeMillis()}.png",
+                asPng = true
+            )
+            _productEditor.update {
+                it.copy(
+                    photoBitmap = bmp,
+                    photoPath = path,
+                    sketchBitmap = sketchBmp,
+                    sketchPath = sketchPath
+                )
+            }
+            emitToast("PNG line-art sketch generated!")
+        }
+    }
+
+    fun loadCustomPngSketch(uri: Uri) {
+        viewModelScope.launch {
+            val bmp = SketchAndImageUtils.decodeUriCompressed(getApplication(), uri, 400) ?: return@launch
+            val path = SketchAndImageUtils.saveBitmap(
+                getApplication(),
+                bmp,
+                "prod_custom_sketch_${System.currentTimeMillis()}.png",
+                asPng = true
+            )
+            _productEditor.update { it.copy(sketchBitmap = bmp, sketchPath = path) }
+            emitToast("Custom PNG sketch loaded!")
+        }
+    }
+
+    fun regenerateSketchFromDetail(newLevel: Int) {
+        _productEditor.update { it.copy(detailLevel = newLevel) }
+        val st = _productEditor.value
+        val srcBmp = st.photoBitmap ?: run {
+            if (st.photoPath.isNotBlank()) android.graphics.BitmapFactory.decodeFile(st.photoPath) else null
+        } ?: return
+        viewModelScope.launch {
+            val sketchBmp = SketchAndImageUtils.convertPhotoToTransparentPngSketch(srcBmp, newLevel)
+            val sketchPath = SketchAndImageUtils.saveBitmap(
+                getApplication(),
+                sketchBmp,
+                "prod_sketch_${System.currentTimeMillis()}.png",
+                asPng = true
+            )
+            _productEditor.update { it.copy(sketchBitmap = sketchBmp, sketchPath = sketchPath) }
+        }
+    }
+
+    fun saveProductFromEditor() {
+        val st = _productEditor.value
+        val modelNum = st.modelNumber.trim().uppercase()
+        val name = st.name.trim()
+        if (modelNum.isEmpty() || name.isEmpty()) {
+            emitToast("Enter Model Number and Name")
+            return
+        }
+        val barcode = st.barcode.trim().uppercase().ifEmpty { nextBarcodeNumber() }
+        val prod = ProductEntity(
+            id = st.editId ?: "p_${System.currentTimeMillis()}",
+            modelNumber = modelNum,
+            barcode = barcode,
+            name = name,
+            fabric = st.fabric.trim(),
+            categoryId = st.categoryId,
+            sellPrice = st.sellPrice.toDoubleOrNull() ?: 0.0,
+            buyCost = st.buyCost.toDoubleOrNull() ?: 0.0,
+            vat = 5.0,
+            stock = st.stock.toIntOrNull() ?: 0,
+            active = true,
+            imagePath = st.photoPath,
+            sketchPath = st.sketchPath
+        )
+        viewModelScope.launch {
+            repo.saveProduct(prod)
+            closeProductEditor()
+            emitToast("Model $modelNum saved!")
+        }
+    }
+
+    fun openBarcodePrinter(productId: String? = null) {
+        val targetId = productId ?: products.value.firstOrNull()?.id.orEmpty()
+        _barcodePrinter.value = BarcodePrinterState(isOpen = true, selectedProductId = targetId)
+    }
+
+    fun closeBarcodePrinter() {
+        _barcodePrinter.update { it.copy(isOpen = false) }
+    }
+
+    fun updateBarcodePrinter(transform: (BarcodePrinterState) -> BarcodePrinterState) {
+        _barcodePrinter.update(transform)
+    }
+
+    // ==================== SETTINGS & STAFF PINS ====================
+    fun saveShopSettings(
+        name: String,
+        nameAr: String,
+        trn: String,
+        phone: String,
+        address: String,
+        webhookUrl: String
+    ) {
+        viewModelScope.launch {
+            val current = shopSettings.value
+            repo.saveShopSettings(
+                current.copy(
+                    name = name.trim().ifEmpty { "KIFAF COUTURE" },
+                    nameAr = nameAr.trim().ifEmpty { "كفاف كوتور" },
+                    trn = trn.trim(),
+                    phone = phone.trim(),
+                    address = address.trim(),
+                    webhookUrl = webhookUrl.trim().ifEmpty { current.webhookUrl }
+                )
+            )
+            emitToast("Shop settings saved!")
+        }
+    }
+
+    fun uploadShopLogo(uri: Uri) {
+        viewModelScope.launch {
+            val bmp = SketchAndImageUtils.decodeUriCompressed(getApplication(), uri, 260) ?: return@launch
+            val path = SketchAndImageUtils.saveBitmap(
+                getApplication(),
+                bmp,
+                "shop_logo_${System.currentTimeMillis()}.png",
+                asPng = true
+            )
+            repo.saveShopSettings(shopSettings.value.copy(logoPath = path))
+            emitToast("Shop logo updated!")
+        }
+    }
+
+    fun removeShopLogo() {
+        viewModelScope.launch {
+            repo.saveShopSettings(shopSettings.value.copy(logoPath = ""))
+            emitToast("Shop logo removed")
+        }
+    }
+
+    fun addStaffMember(name: String, pin: String, role: String) {
+        val cleanName = name.trim()
+        val cleanPin = pin.filter { it.isDigit() }
+        if (cleanName.isEmpty() || cleanPin.length != 4) {
+            emitToast("Enter staff name & 4-digit PIN")
+            return
+        }
+        val roleLabel = when (role) {
+            "admin" -> "Owner / Admin"
+            "cutting_master" -> "Cutting Master"
+            "delivery" -> "Tailor / POS"
+            else -> "Front Desk / Sales"
+        }
+        viewModelScope.launch {
+            repo.saveStaff(
+                StaffEntity(
+                    id = "st_${System.currentTimeMillis()}",
+                    name = cleanName,
+                    role = role,
+                    roleLabel = roleLabel,
+                    pin = cleanPin,
+                    avatar = cleanName.first().uppercase()
+                )
+            )
+            emitToast("Staff $cleanName added!")
+        }
+    }
+
+    fun updateStaffPin(staff: StaffEntity, newPin: String) {
+        val cleanPin = newPin.filter { it.isDigit() }
+        if (cleanPin.length != 4) {
+            emitToast("PIN must be 4 digits")
+            return
+        }
+        viewModelScope.launch {
+            repo.saveStaff(staff.copy(pin = cleanPin))
+            emitToast("PIN updated for ${staff.name}")
+        }
+    }
+
+    fun deleteStaff(id: String) {
+        if (id == "st1") return
+        viewModelScope.launch {
+            repo.deleteStaff(id)
+            emitToast("Staff removed")
+        }
+    }
+}

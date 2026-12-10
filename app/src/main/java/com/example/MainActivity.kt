@@ -1,0 +1,598 @@
+package com.example
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AddBox
+import androidx.compose.material.icons.filled.Analytics
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.ContentCut
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.PointOfSale
+import androidx.compose.material.icons.filled.QrCode2
+import androidx.compose.material.icons.filled.ReceiptLong
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.ShoppingBag
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import coil.compose.AsyncImage
+import com.example.data.AtelierWorkspace
+import com.example.ui.AtelierViewModel
+import com.example.ui.components.PinLoginScreen
+import com.example.ui.modals.BarcodePrinterDialog
+import com.example.ui.modals.DocPrintCenterDialog
+import com.example.ui.modals.ProductEditorDialog
+import com.example.ui.screens.BespokeOrderScreen
+import com.example.ui.screens.CopySizesDialog
+import com.example.ui.screens.CuttingKotScreen
+import com.example.ui.screens.DashboardScreen
+import com.example.ui.screens.DeliverySettlementDialog
+import com.example.ui.screens.OrdersAndDeliveryScreen
+import com.example.ui.screens.PosReceiptDialog
+import com.example.ui.screens.PosRegisterScreen
+import com.example.ui.screens.SettingsScreen
+import com.example.ui.theme.AlabasterBg
+import com.example.ui.theme.BurnishedGold
+import com.example.ui.theme.GoldDark
+import com.example.ui.theme.GoldLight
+import com.example.ui.theme.KifafCoutureTheme
+import com.example.ui.theme.NavyObsidian
+import com.example.ui.theme.NavySlate
+import com.example.ui.theme.PureWhite
+import com.example.util.DocPrintTab
+import java.io.File
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            KifafCoutureTheme {
+                KifafAtelierApp()
+            }
+        }
+    }
+}
+
+@Composable
+fun KifafAtelierApp(vm: AtelierViewModel = viewModel()) {
+    val shop by vm.shopSettings.collectAsStateWithLifecycle()
+    val staffList by vm.staffList.collectAsStateWithLifecycle()
+    val activeStaff by vm.activeStaff.collectAsStateWithLifecycle()
+    val tailors by vm.tailors.collectAsStateWithLifecycle()
+    val categories by vm.categories.collectAsStateWithLifecycle()
+    val products by vm.products.collectAsStateWithLifecycle()
+    val orders by vm.orders.collectAsStateWithLifecycle()
+    val retailSales by vm.retailSales.collectAsStateWithLifecycle()
+
+    val workspace by vm.currentWorkspace.collectAsStateWithLifecycle()
+    val pendingOrdersCount by vm.pendingOrdersCount.collectAsStateWithLifecycle()
+    val kotPendingCount by vm.kotPendingCount.collectAsStateWithLifecycle()
+
+    val isPinVisible by vm.isPinOverlayVisible.collectAsStateWithLifecycle()
+    val isPinMandatory by vm.isPinMandatory.collectAsStateWithLifecycle()
+    val pinStaffId by vm.pinSelectedStaffId.collectAsStateWithLifecycle()
+    val pinBuffer by vm.pinBuffer.collectAsStateWithLifecycle()
+    val pinError by vm.pinError.collectAsStateWithLifecycle()
+    val keepUnlocked by vm.keepUnlockedSession.collectAsStateWithLifecycle()
+
+    val posSearch by vm.posSearchQuery.collectAsStateWithLifecycle()
+    val selectedCat by vm.selectedCategoryId.collectAsStateWithLifecycle()
+    val cartItems by vm.cartItems.collectAsStateWithLifecycle()
+    val cartPayMode by vm.cartPayMode.collectAsStateWithLifecycle()
+    val receiptModalSale by vm.receiptModalSale.collectAsStateWithLifecycle()
+
+    val bespokeDraft by vm.bespokeDraft.collectAsStateWithLifecycle()
+    val copySizesIdx by vm.copySizesSourceIdx.collectAsStateWithLifecycle()
+
+    val docPrintOrder by vm.docPrintOrder.collectAsStateWithLifecycle()
+    val docPrintTab by vm.docPrintTab.collectAsStateWithLifecycle()
+    val settlementOrder by vm.settlementOrder.collectAsStateWithLifecycle()
+    val kotBanner by vm.kotBanner.collectAsStateWithLifecycle()
+
+    val productEditor by vm.productEditor.collectAsStateWithLifecycle()
+    val barcodePrinter by vm.barcodePrinter.collectAsStateWithLifecycle()
+    val ordersSearch by vm.ordersSearchQuery.collectAsStateWithLifecycle()
+    val ordersFilter by vm.ordersStatusFilter.collectAsStateWithLifecycle()
+
+    val snackbarHostState = remember { SnackbarHostState() }
+    LaunchedEffect(Unit) {
+        vm.toastMessages.collect { msg ->
+            snackbarHostState.showSnackbar(msg)
+        }
+    }
+
+    BackHandler(enabled = !isPinVisible && workspace != AtelierWorkspace.POS) {
+        vm.navigateTo(AtelierWorkspace.POS)
+    }
+
+    if (isPinVisible) {
+        PinLoginScreen(
+            shop = shop,
+            staffList = staffList,
+            selectedStaffId = pinStaffId,
+            pinBuffer = pinBuffer,
+            pinError = pinError,
+            keepUnlocked = keepUnlocked,
+            isMandatory = isPinMandatory,
+            onSelectStaff = vm::selectPinStaff,
+            onDigit = vm::onPinDigit,
+            onBackspace = vm::onPinBackspace,
+            onClear = vm::onPinClear,
+            onSubmit = vm::submitPin,
+            onToggleKeepUnlocked = vm::setKeepUnlocked,
+            onDismiss = vm::dismissPinOverlayIfAllowed
+        )
+        return
+    }
+
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val isExpanded = maxWidth >= 840.dp
+        val primaryTabs = listOf(
+            AtelierWorkspace.POS,
+            AtelierWorkspace.BESPOKE,
+            AtelierWorkspace.ORDERS,
+            AtelierWorkspace.KOT,
+            AtelierWorkspace.DASHBOARD
+        )
+
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            containerColor = AlabasterBg,
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
+            snackbarHost = { SnackbarHost(snackbarHostState) },
+            topBar = {
+                AtelierTopHeader(
+                    shopName = shop.name,
+                    shopNameAr = shop.nameAr,
+                    logoPath = shop.logoPath,
+                    staffName = activeStaff?.name ?: "Staff",
+                    staffRole = activeStaff?.roleLabel ?: "Atelier",
+                    staffAvatar = activeStaff?.avatar ?: "M",
+                    onOpenAddModel = { vm.openProductEditor(null) },
+                    onOpenBarcodes = { vm.openBarcodePrinter(null) },
+                    onOpenDashboard = { vm.navigateTo(AtelierWorkspace.DASHBOARD) },
+                    onOpenSettings = { vm.navigateTo(AtelierWorkspace.SETTINGS) },
+                    onSwitchStaff = vm::openSwitchStaffOverlay
+                )
+            },
+            bottomBar = {
+                if (!isExpanded) {
+                    NavigationBar(
+                        containerColor = NavyObsidian,
+                        contentColor = GoldLight
+                    ) {
+                        primaryTabs.forEach { tab ->
+                            val selected = workspace == tab
+                            val badgeCount = when (tab) {
+                                AtelierWorkspace.ORDERS -> pendingOrdersCount
+                                AtelierWorkspace.KOT -> kotPendingCount
+                                else -> 0
+                            }
+                            NavigationBarItem(
+                                selected = selected,
+                                onClick = { vm.navigateTo(tab) },
+                                icon = { WorkspaceIcon(tab = tab, badgeCount = badgeCount) },
+                                label = {
+                                    Text(
+                                        text = tab.label,
+                                        fontSize = 10.5.sp,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        maxLines = 1
+                                    )
+                                },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = NavyObsidian,
+                                    selectedTextColor = BurnishedGold,
+                                    indicatorColor = BurnishedGold,
+                                    unselectedIconColor = GoldLight.copy(alpha = 0.78f),
+                                    unselectedTextColor = GoldLight.copy(alpha = 0.78f)
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+        ) { innerPadding ->
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            ) {
+                if (isExpanded) {
+                    NavigationRail(
+                        containerColor = NavyObsidian,
+                        contentColor = GoldLight,
+                        modifier = Modifier.fillMaxHeight()
+                    ) {
+                        AtelierWorkspace.entries.forEach { tab ->
+                            val selected = workspace == tab
+                            val badgeCount = when (tab) {
+                                AtelierWorkspace.ORDERS -> pendingOrdersCount
+                                AtelierWorkspace.KOT -> kotPendingCount
+                                else -> 0
+                            }
+                            NavigationRailItem(
+                                selected = selected,
+                                onClick = { vm.navigateTo(tab) },
+                                icon = { WorkspaceIcon(tab = tab, badgeCount = badgeCount) },
+                                label = { Text(tab.label, fontSize = 10.5.sp, maxLines = 1) },
+                                colors = NavigationRailItemDefaults.colors(
+                                    selectedIconColor = NavyObsidian,
+                                    selectedTextColor = BurnishedGold,
+                                    indicatorColor = BurnishedGold,
+                                    unselectedIconColor = GoldLight.copy(alpha = 0.78f),
+                                    unselectedTextColor = GoldLight.copy(alpha = 0.78f)
+                                )
+                            )
+                        }
+                    }
+                }
+
+                Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                    when (workspace) {
+                        AtelierWorkspace.POS -> PosRegisterScreen(
+                            isExpandedWidth = isExpanded,
+                            products = products,
+                            categories = categories,
+                            searchQuery = posSearch,
+                            selectedCategoryId = selectedCat,
+                            cartItems = cartItems,
+                            cartPayMode = cartPayMode,
+                            onSearchChange = vm::updatePosSearch,
+                            onCategorySelect = vm::selectCategory,
+                            onAddToCart = vm::addToCart,
+                            onChangeCartQty = vm::changeCartQty,
+                            onClearCart = vm::clearCart,
+                            onPayModeChange = vm::setCartPayMode,
+                            onCheckout = vm::checkoutRetailCart,
+                            onOpenAddModel = { vm.openProductEditor(null) },
+                            onOpenBarcodeForProduct = { id -> vm.openBarcodePrinter(id) }
+                        )
+                        AtelierWorkspace.BESPOKE -> BespokeOrderScreen(
+                            draft = bespokeDraft,
+                            isVip = vm.isLoyalCustomer(bespokeDraft.customerName, bespokeDraft.mobile),
+                            staffList = staffList,
+                            tailors = tailors,
+                            products = products,
+                            searchPastCustomers = vm::searchPastCustomers,
+                            onApplyPastCustomer = vm::applyPastCustomer,
+                            onUpdateMeta = vm::updateBespokeMeta,
+                            onUpdateAbaya = vm::updateAbayaItem,
+                            onApplyModel = vm::applyModelToAbaya,
+                            onUploadRefPhoto = vm::uploadAbayaRefPhoto,
+                            onAddModelStroke = vm::addModelSketchStroke,
+                            onClearModelStrokes = vm::clearModelSketchStrokes,
+                            onAddExtraStroke = vm::addExtraChartStroke,
+                            onClearExtraStrokes = vm::clearExtraChartStrokes,
+                            onAddAbaya = vm::addAbayaCard,
+                            onRemoveAbaya = vm::removeAbayaCard,
+                            onOpenCopySizes = vm::openCopySizesPopup,
+                            onResetDraft = vm::resetBespokeDraft,
+                            onSubmitOrder = vm::submitBespokeOrder
+                        )
+                        AtelierWorkspace.ORDERS -> OrdersAndDeliveryScreen(
+                            shop = shop,
+                            orders = orders,
+                            searchQuery = ordersSearch,
+                            statusFilter = ordersFilter,
+                            parseAbayas = vm::parseOrderAbayas,
+                            onSearchChange = vm::updateOrdersSearch,
+                            onStatusFilterChange = vm::updateOrdersStatusFilter,
+                            onSyncCloud = vm::syncCloudOrders,
+                            onNewOrderClick = { vm.navigateTo(AtelierWorkspace.BESPOKE) },
+                            onOpenPrint = vm::openDocPrintModal,
+                            onOpenSettlement = vm::openSettlementModal
+                        )
+                        AtelierWorkspace.KOT -> CuttingKotScreen(
+                            orders = orders,
+                            kotBanner = kotBanner,
+                            parseAbayas = vm::parseOrderAbayas,
+                            onDismissBanner = vm::dismissKotBanner,
+                            onTestBell = vm::testKotBell,
+                            onAdvanceStatus = vm::advanceOrderStatus,
+                            onPrintGatePass = { o -> vm.openDocPrintModal(o, DocPrintTab.KOT) }
+                        )
+                        AtelierWorkspace.DASHBOARD -> DashboardScreen(
+                            orders = orders,
+                            retailSales = retailSales,
+                            products = products,
+                            parseAbayas = vm::parseOrderAbayas,
+                            parseSaleItems = vm::parseSaleItems,
+                            onAddModel = { vm.openProductEditor(null) },
+                            onEditModel = { p -> vm.openProductEditor(p) },
+                            onBarcodeModel = { id -> vm.openBarcodePrinter(id) }
+                        )
+                        AtelierWorkspace.SETTINGS -> SettingsScreen(
+                            shop = shop,
+                            staffList = staffList,
+                            onSaveShop = vm::saveShopSettings,
+                            onUploadLogo = vm::uploadShopLogo,
+                            onRemoveLogo = vm::removeShopLogo,
+                            onAddStaff = vm::addStaffMember,
+                            onUpdateStaffPin = vm::updateStaffPin,
+                            onDeleteStaff = vm::deleteStaff
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    receiptModalSale?.let { (sale, items) ->
+        PosReceiptDialog(
+            shop = shop,
+            sale = sale,
+            items = items,
+            onDismiss = vm::closePosReceiptModal
+        )
+    }
+
+    copySizesIdx?.let { sourceIdx ->
+        CopySizesDialog(
+            sourceIdx = sourceIdx,
+            draft = bespokeDraft,
+            onDismiss = vm::closeCopySizesPopup,
+            onAddAndCopy = {
+                vm.closeCopySizesPopup()
+                vm.addAbayaCard(true)
+            },
+            onApplyCopy = { targets -> vm.applyCopySizes(sourceIdx, targets) }
+        )
+    }
+
+    docPrintOrder?.let { order ->
+        DocPrintCenterDialog(
+            shop = shop,
+            order = order,
+            abayas = vm.parseOrderAbayas(order),
+            activeTab = docPrintTab,
+            onSwitchTab = vm::switchDocPrintTab,
+            onDismiss = vm::closeDocPrintModal
+        )
+    }
+
+    settlementOrder?.let { order ->
+        DeliverySettlementDialog(
+            order = order,
+            onDismiss = vm::closeSettlementModal,
+            onConfirm = vm::confirmSettlement
+        )
+    }
+
+    if (productEditor.isOpen) {
+        ProductEditorDialog(
+            state = productEditor,
+            categories = categories,
+            nextModelNumber = vm::nextModelNumber,
+            nextBarcodeNumber = vm::nextBarcodeNumber,
+            onUpdateState = vm::updateProductEditor,
+            onPickPhoto = vm::loadProductEditorPhoto,
+            onPickCustomPng = vm::loadCustomPngSketch,
+            onSliderChange = vm::regenerateSketchFromDetail,
+            onSave = vm::saveProductFromEditor,
+            onDismiss = vm::closeProductEditor
+        )
+    }
+
+    if (barcodePrinter.isOpen) {
+        BarcodePrinterDialog(
+            shop = shop,
+            state = barcodePrinter,
+            products = products,
+            onUpdate = vm::updateBarcodePrinter,
+            onDismiss = vm::closeBarcodePrinter
+        )
+    }
+}
+
+@Composable
+private fun WorkspaceIcon(tab: AtelierWorkspace, badgeCount: Int) {
+    val icon = when (tab) {
+        AtelierWorkspace.POS -> Icons.Default.ShoppingBag
+        AtelierWorkspace.BESPOKE -> Icons.Default.ContentCut
+        AtelierWorkspace.ORDERS -> Icons.Default.ReceiptLong
+        AtelierWorkspace.KOT -> Icons.Default.PointOfSale
+        AtelierWorkspace.DASHBOARD -> Icons.Default.Analytics
+        AtelierWorkspace.SETTINGS -> Icons.Default.Settings
+    }
+    if (badgeCount > 0) {
+        BadgedBox(badge = { Badge { Text(badgeCount.toString()) } }) {
+            Icon(icon, contentDescription = tab.label)
+        }
+    } else {
+        Icon(icon, contentDescription = tab.label)
+    }
+}
+
+@Composable
+private fun AtelierTopHeader(
+    shopName: String,
+    shopNameAr: String,
+    logoPath: String,
+    staffName: String,
+    staffRole: String,
+    staffAvatar: String,
+    onOpenAddModel: () -> Unit,
+    onOpenBarcodes: () -> Unit,
+    onOpenDashboard: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onSwitchStaff: () -> Unit
+) {
+    var menuOpen by remember { mutableStateOf(false) }
+
+    Surface(
+        color = NavyObsidian,
+        shadowElevation = 4.dp
+    ) {
+        Column {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(NavySlate)
+                            .border(1.5.dp, BurnishedGold, RoundedCornerShape(10.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        val logoFile = logoPath.takeIf { it.isNotBlank() }?.let { File(it) }?.takeIf { it.exists() }
+                        if (logoFile != null) {
+                            AsyncImage(
+                                model = logoFile,
+                                contentDescription = shopName,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
+                            Icon(Icons.Default.AutoAwesome, contentDescription = shopName, tint = BurnishedGold, modifier = Modifier.size(20.dp))
+                        }
+                    }
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = shopName,
+                            color = PureWhite,
+                            fontWeight = FontWeight.Black,
+                            fontSize = 14.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "$shopNameAr • $staffName ($staffRole)",
+                            color = GoldLight,
+                            fontSize = 10.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    IconButton(
+                        onClick = onOpenAddModel,
+                        modifier = Modifier.minimumInteractiveComponentSize().testTag("hdr_add_model_btn")
+                    ) {
+                        Icon(Icons.Default.AddBox, contentDescription = "Add Model", tint = GoldLight)
+                    }
+                    IconButton(
+                        onClick = onOpenBarcodes,
+                        modifier = Modifier.minimumInteractiveComponentSize().testTag("hdr_barcodes_btn")
+                    ) {
+                        Icon(Icons.Default.QrCode2, contentDescription = "Barcodes", tint = GoldLight)
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(GoldDark)
+                            .border(1.5.dp, PureWhite.copy(alpha = 0.85f), CircleShape)
+                            .clickable(onClick = onSwitchStaff)
+                            .testTag("hdr_switch_staff_btn"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(staffAvatar, color = PureWhite, fontWeight = FontWeight.Black, fontSize = 13.sp)
+                    }
+
+                    Box {
+                        IconButton(
+                            onClick = { menuOpen = true },
+                            modifier = Modifier.minimumInteractiveComponentSize().testTag("hdr_more_menu_btn")
+                        ) {
+                            Icon(Icons.Default.MoreVert, contentDescription = "More tools", tint = PureWhite)
+                        }
+                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            DropdownMenuItem(
+                                text = { Text("Dashboard & Inventory") },
+                                leadingIcon = { Icon(Icons.Default.Analytics, contentDescription = null) },
+                                onClick = { menuOpen = false; onOpenDashboard() }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Settings & Staff PINs") },
+                                leadingIcon = { Icon(Icons.Default.Settings, contentDescription = null) },
+                                onClick = { menuOpen = false; onOpenSettings() }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Switch Staff / Lock") },
+                                leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null) },
+                                onClick = { menuOpen = false; onSwitchStaff() }
+                            )
+                        }
+                    }
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(BurnishedGold)
+                    .padding(top = 2.dp)
+            )
+        }
+    }
+}

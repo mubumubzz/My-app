@@ -1,0 +1,888 @@
+package com.example.ui.modals
+
+import android.graphics.BitmapFactory
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.Print
+import androidx.compose.material.icons.filled.QrCode2
+import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.example.data.BespokeAbayaItem
+import com.example.data.CategoryEntity
+import com.example.data.OrderEntity
+import com.example.data.OrderStatus
+import com.example.data.ProductEntity
+import com.example.data.ShopSettingsEntity
+import com.example.ui.BarcodePrinterState
+import com.example.ui.ProductEditorState
+import com.example.ui.theme.AtelierBlue
+import com.example.ui.theme.AtelierBlueSoft
+import com.example.ui.theme.BurnishedGold
+import com.example.ui.theme.CrimsonError
+import com.example.ui.theme.CrimsonSoft
+import com.example.ui.theme.EmeraldSoft
+import com.example.ui.theme.EmeraldSuccess
+import com.example.ui.theme.IvoryPaper
+import com.example.ui.theme.MutedSlate
+import com.example.ui.theme.NavyObsidian
+import com.example.ui.theme.PureWhite
+import com.example.ui.theme.SandBorder
+import com.example.ui.theme.SlateBorder
+import com.example.util.AtelierPrintManager
+import com.example.util.Code39Barcode
+import com.example.util.Code39BarcodeView
+import com.example.util.DocPrintTab
+import java.io.File
+import java.util.Locale
+
+@Composable
+fun DocPrintCenterDialog(
+    shop: ShopSettingsEntity,
+    order: OrderEntity,
+    abayas: List<BespokeAbayaItem>,
+    activeTab: DocPrintTab,
+    onSwitchTab: (DocPrintTab) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val isPaid = order.balanceDue <= 0.0 || order.status == OrderStatus.DELIVERED
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth(0.95f)
+                .widthIn(max = 760.dp)
+                .heightIn(max = 680.dp),
+            shape = RoundedCornerShape(16.dp),
+            color = PureWhite
+        ) {
+            Column {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(IvoryPaper)
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        "3-in-1 Print Center (Customer • KOT • Delivery)",
+                        fontWeight = FontWeight.Black,
+                        fontSize = 14.sp,
+                        color = NavyObsidian,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Default.Clear, contentDescription = "Close Print Center")
+                    }
+                }
+                HorizontalDivider(color = SandBorder)
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color(0xFFF1F5F9))
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    DocPrintTab.entries.forEach { tab ->
+                        val selected = tab == activeTab
+                        OutlinedButton(
+                            onClick = { onSwitchTab(tab) },
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = if (selected) AtelierBlue else PureWhite,
+                                contentColor = if (selected) PureWhite else NavyObsidian
+                            ),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            modifier = Modifier.height(34.dp)
+                        ) {
+                            Text(tab.title, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .background(Color(0xFFE2E8F0))
+                        .verticalScroll(rememberScrollState())
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    if (activeTab == DocPrintTab.ALL || activeTab == DocPrintTab.CUSTOMER) {
+                        PrintPreviewCard(
+                            tag = "Page 1 • Customer Copy (5% UAE VAT)",
+                            showPaidSeal = isPaid,
+                            stampDate = order.deliveredDateIso ?: order.dateIso
+                        ) {
+                            Text(
+                                "${shop.name} — ${shop.nameAr}",
+                                fontWeight = FontWeight.Black,
+                                fontSize = 15.sp,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Text(
+                                "${shop.address} | TRN: ${shop.trn}",
+                                fontSize = 10.sp,
+                                color = MutedSlate,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                "Customer: ${order.customerName} (${order.mobile}) • Invoice #${order.invoiceNo}",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            abayas.forEachIndexed { idx, ab ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        "[${ab.modelNumber}] Abaya #${idx + 1} — ${ab.fabric}",
+                                        fontSize = 11.5.sp,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Text(
+                                        AtelierPrintManager.formatMoney(ab.price),
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                            HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
+                            Text(
+                                "Net: ${AtelierPrintManager.formatMoney(order.netTotal)} | 5% VAT: ${AtelierPrintManager.formatMoney(order.vat)}",
+                                fontSize = 11.sp
+                            )
+                            Text(
+                                "Gross Total: ${AtelierPrintManager.formatMoney(order.grossTotal)}",
+                                fontWeight = FontWeight.Black,
+                                fontSize = 13.sp
+                            )
+                            Text(
+                                "Balance Due: ${if (isPaid) "0.00 AED (FULLY PAID)" else AtelierPrintManager.formatMoney(order.balanceDue)}",
+                                fontWeight = FontWeight.Black,
+                                fontSize = 13.sp,
+                                color = if (isPaid) EmeraldSuccess else CrimsonError
+                            )
+                        }
+                    }
+
+                    if (activeTab == DocPrintTab.ALL || activeTab == DocPrintTab.KOT) {
+                        PrintPreviewCard(
+                            tag = "Page 2 • Cutting Master Gate Pass (Zero Prices)",
+                            showPaidSeal = false,
+                            stampDate = ""
+                        ) {
+                            Text("${shop.name} — CUTTING MASTER GATE PASS", fontWeight = FontWeight.Black, fontSize = 14.sp)
+                            Text(
+                                "Invoice #${order.invoiceNo} • Due: ${order.deliveryDate} • Customer: ${order.customerName}",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            abayas.forEachIndexed { idx, ab ->
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = IvoryPaper,
+                                    border = BorderStroke(1.dp, SlateBorder),
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)
+                                ) {
+                                    Column(modifier = Modifier.padding(8.dp)) {
+                                        Text(
+                                            "Piece #${idx + 1} • ${ab.modelNumber} • ${ab.assignedTailor} (${ab.tailorPieceRate.toInt()} AED)",
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 11.5.sp
+                                        )
+                                        Text(
+                                            "Len ${ab.m.length} | Chest ${ab.m.chest} | Waist ${ab.m.waist} | Hip ${ab.m.hip} | Sleeve ${ab.m.sleeve} | Arm ${ab.m.armhole} | Neck ${ab.m.neckShoulder}",
+                                            fontSize = 11.sp
+                                        )
+                                        Text("Sheila: ${ab.sheilaLength} × ${ab.sheilaWidth}", fontSize = 11.sp, color = MutedSlate)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (activeTab == DocPrintTab.ALL || activeTab == DocPrintTab.DELIVERY) {
+                        PrintPreviewCard(
+                            tag = "Page 3 • Delivery Time Slip",
+                            showPaidSeal = isPaid,
+                            stampDate = order.deliveredDateIso ?: order.dateIso
+                        ) {
+                            Text(
+                                "${shop.name} — DELIVERY TIME SLIP",
+                                fontWeight = FontWeight.Black,
+                                fontSize = 14.sp,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                "Invoice #${order.invoiceNo} • ${order.customerName} (${order.mobile})",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text("Due Date: ${order.deliveryDate} • Status: ${order.status}", fontSize = 11.5.sp)
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (isPaid) EmeraldSoft else CrimsonSoft,
+                                border = BorderStroke(1.5.dp, if (isPaid) EmeraldSuccess else CrimsonError)
+                            ) {
+                                Column(modifier = Modifier.fillMaxWidth().padding(10.dp)) {
+                                    Text("Gross Total: ${AtelierPrintManager.formatMoney(order.grossTotal)}", fontSize = 11.5.sp)
+                                    Text("Advance Collected: ${AtelierPrintManager.formatMoney(order.advancePaid)}", fontSize = 11.5.sp)
+                                    Text(
+                                        "BALANCE TO COLLECT: ${if (isPaid) "0.00 AED (PAID)" else AtelierPrintManager.formatMoney(order.balanceDue)}",
+                                        fontWeight = FontWeight.Black,
+                                        fontSize = 13.5.sp,
+                                        color = if (isPaid) EmeraldSuccess else CrimsonError
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = SandBorder)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(IvoryPaper)
+                        .padding(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
+                ) {
+                    TextButton(onClick = onDismiss) { Text("Close") }
+                    Button(
+                        onClick = {
+                            AtelierPrintManager.shareToWhatsApp(
+                                context,
+                                order.mobile,
+                                AtelierPrintManager.buildBespokeWhatsAppMessage(shop, order)
+                            )
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = EmeraldSuccess)
+                    ) {
+                        Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("WhatsApp", fontSize = 12.sp)
+                    }
+                    Button(
+                        onClick = {
+                            AtelierPrintManager.printBespokeDocuments(context, shop, order, abayas, activeTab)
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = AtelierBlue)
+                    ) {
+                        Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Print", fontSize = 12.sp)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PrintPreviewCard(
+    tag: String,
+    showPaidSeal: Boolean,
+    stampDate: String,
+    content: @Composable () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = PureWhite,
+        border = BorderStroke(1.dp, SlateBorder)
+    ) {
+        Box(modifier = Modifier.fillMaxWidth().padding(14.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Surface(shape = RoundedCornerShape(999.dp), color = Color(0xFFE2E8F0)) {
+                    Text(
+                        tag,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = NavyObsidian,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.height(4.dp))
+                content()
+            }
+
+            if (showPaidSeal) {
+                Surface(
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .padding(end = 12.dp)
+                        .rotate(-14f),
+                    shape = RoundedCornerShape(10.dp),
+                    color = CrimsonSoft.copy(alpha = 0.92f),
+                    border = BorderStroke(3.dp, CrimsonError)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text("PAID", color = CrimsonError, fontWeight = FontWeight.Black, fontSize = 20.sp, letterSpacing = 2.sp)
+                        Text("مدفوع بالكامل", color = CrimsonError, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        Text(AtelierPrintManager.formatDateTime(stampDate), color = Color(0xFF991B1B), fontSize = 8.5.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ProductEditorDialog(
+    state: ProductEditorState,
+    categories: List<CategoryEntity>,
+    nextModelNumber: () -> String,
+    nextBarcodeNumber: () -> String,
+    onUpdateState: ((ProductEditorState) -> ProductEditorState) -> Unit,
+    onPickPhoto: (Uri) -> Unit,
+    onPickCustomPng: (Uri) -> Unit,
+    onSliderChange: (Int) -> Unit,
+    onSave: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) onPickPhoto(uri)
+    }
+    val pngPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) onPickCustomPng(uri)
+    }
+    var catMenuOpen by remember { mutableStateOf(false) }
+
+    val previewPhotoBmp = remember(state.photoBitmap, state.photoPath) {
+        state.photoBitmap ?: state.photoPath.takeIf { it.isNotBlank() && File(it).exists() }?.let {
+            BitmapFactory.decodeFile(it)
+        }
+    }
+    val previewSketchBmp = remember(state.sketchBitmap, state.sketchPath) {
+        state.sketchBitmap ?: state.sketchPath.takeIf { it.isNotBlank() && File(it).exists() }?.let {
+            BitmapFactory.decodeFile(it)
+        }
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth(0.95f)
+                .widthIn(max = 680.dp)
+                .heightIn(max = 660.dp),
+            shape = RoundedCornerShape(16.dp),
+            color = PureWhite
+        ) {
+            Column {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(IvoryPaper)
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        if (state.editId == null) "Add Abaya Model / Product" else "Edit Model: ${state.modelNumber}",
+                        fontWeight = FontWeight.Black,
+                        fontSize = 15.sp,
+                        color = NavyObsidian
+                    )
+                    IconButton(onClick = onDismiss) { Icon(Icons.Default.Clear, contentDescription = "Close") }
+                }
+                HorizontalDivider(color = SandBorder)
+
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .verticalScroll(rememberScrollState())
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("1. Abaya Photo", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(130.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(IvoryPaper)
+                                    .border(1.5.dp, SlateBorder, RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (previewPhotoBmp != null) {
+                                    Image(
+                                        bitmap = previewPhotoBmp.asImageBitmap(),
+                                        contentDescription = "Product Photo",
+                                        contentScale = ContentScale.Fit,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                } else {
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Icon(Icons.Default.PhotoCamera, contentDescription = null, tint = MutedSlate)
+                                        Text("Upload Photo", fontSize = 11.sp, color = MutedSlate)
+                                    }
+                                }
+                            }
+                            OutlinedButton(
+                                onClick = { photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Pick Photo", fontSize = 11.5.sp)
+                            }
+                        }
+
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("2. PNG Line-Art Sketch", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(130.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(PureWhite)
+                                    .border(1.5.dp, SlateBorder, RoundedCornerShape(10.dp)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (previewSketchBmp != null) {
+                                    Image(
+                                        bitmap = previewSketchBmp.asImageBitmap(),
+                                        contentDescription = "PNG Sketch",
+                                        contentScale = ContentScale.Fit,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                } else {
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = BurnishedGold)
+                                        Text("Auto-converts", fontSize = 11.sp, color = MutedSlate)
+                                    }
+                                }
+                            }
+                            OutlinedButton(
+                                onClick = { pngPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Custom PNG", fontSize = 11.5.sp)
+                            }
+                        }
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = AtelierBlueSoft,
+                        border = BorderStroke(1.dp, Color(0xFFBFDBFE))
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp)) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("Sketch Darkness / Detail Slider", fontWeight = FontWeight.Bold, fontSize = 11.5.sp, color = AtelierBlue)
+                                Text("${state.detailLevel}%", fontWeight = FontWeight.Black, fontSize = 11.5.sp, color = AtelierBlue)
+                            }
+                            Slider(
+                                value = state.detailLevel.toFloat(),
+                                onValueChange = { onSliderChange(it.toInt()) },
+                                valueRange = 15f..85f,
+                                colors = SliderDefaults.colors(thumbColor = AtelierBlue, activeTrackColor = AtelierBlue)
+                            )
+                        }
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(
+                            value = state.modelNumber,
+                            onValueChange = { v -> onUpdateState { it.copy(modelNumber = v) } },
+                            label = { Text("Model # *") },
+                            singleLine = true,
+                            trailingIcon = {
+                                IconButton(onClick = { onUpdateState { it.copy(modelNumber = nextModelNumber()) } }) {
+                                    Icon(Icons.Default.Bolt, contentDescription = "Auto Model #")
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = state.barcode,
+                            onValueChange = { v -> onUpdateState { it.copy(barcode = v) } },
+                            label = { Text("Barcode *") },
+                            singleLine = true,
+                            trailingIcon = {
+                                IconButton(onClick = { onUpdateState { it.copy(barcode = nextBarcodeNumber()) } }) {
+                                    Icon(Icons.Default.QrCode2, contentDescription = "Auto Barcode")
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    OutlinedTextField(
+                        value = state.name,
+                        onValueChange = { v -> onUpdateState { it.copy(name = v) } },
+                        label = { Text("Product / Abaya Name *") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("product_name_input")
+                    )
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Box(modifier = Modifier.weight(1f)) {
+                            val catName = categories.firstOrNull { it.id == state.categoryId }?.name ?: "Abayas"
+                            OutlinedTextField(value = catName, onValueChange = {}, readOnly = true, label = { Text("Category") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                            Box(modifier = Modifier.matchParentSize().clickable { catMenuOpen = true })
+                            DropdownMenu(expanded = catMenuOpen, onDismissRequest = { catMenuOpen = false }) {
+                                categories.forEach { cat ->
+                                    DropdownMenuItem(text = { Text(cat.name) }, onClick = {
+                                        onUpdateState { it.copy(categoryId = cat.id) }
+                                        catMenuOpen = false
+                                    })
+                                }
+                            }
+                        }
+                        OutlinedTextField(
+                            value = state.sellPrice,
+                            onValueChange = { v -> onUpdateState { it.copy(sellPrice = v) } },
+                            label = { Text("Sell Price (AED)") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = state.buyCost,
+                            onValueChange = { v -> onUpdateState { it.copy(buyCost = v) } },
+                            label = { Text("Buy Cost (AED)") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = state.stock,
+                            onValueChange = { v -> onUpdateState { it.copy(stock = v) } },
+                            label = { Text("Stock Qty") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    OutlinedTextField(
+                        value = state.fabric,
+                        onValueChange = { v -> onUpdateState { it.copy(fabric = v) } },
+                        label = { Text("Fabric / Details") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                HorizontalDivider(color = SandBorder)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(IvoryPaper)
+                        .padding(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
+                ) {
+                    TextButton(onClick = onDismiss) { Text("Cancel") }
+                    Button(
+                        onClick = onSave,
+                        colors = ButtonDefaults.buttonColors(containerColor = AtelierBlue),
+                        modifier = Modifier.testTag("save_product_model_button")
+                    ) {
+                        Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Save Model & Sketch")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun BarcodePrinterDialog(
+    shop: ShopSettingsEntity,
+    state: BarcodePrinterState,
+    products: List<ProductEntity>,
+    onUpdate: ((BarcodePrinterState) -> BarcodePrinterState) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val selectedProd = products.firstOrNull { it.id == state.selectedProductId } ?: products.firstOrNull()
+    var modelMenuOpen by remember { mutableStateOf(false) }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth(0.95f)
+                .widthIn(max = 640.dp)
+                .heightIn(max = 640.dp),
+            shape = RoundedCornerShape(16.dp),
+            color = PureWhite
+        ) {
+            Column {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(IvoryPaper)
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("Barcode & Price Tag Printer", fontWeight = FontWeight.Black, fontSize = 15.sp, color = NavyObsidian)
+                    IconButton(onClick = onDismiss) { Icon(Icons.Default.Clear, contentDescription = "Close") }
+                }
+                HorizontalDivider(color = SandBorder)
+
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .verticalScroll(rememberScrollState())
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Box {
+                        OutlinedTextField(
+                            value = selectedProd?.let { "${it.modelNumber} — ${it.name}" } ?: "Select Model",
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text("Select Abaya Model") },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Box(modifier = Modifier.matchParentSize().clickable { modelMenuOpen = true })
+                        DropdownMenu(expanded = modelMenuOpen, onDismissRequest = { modelMenuOpen = false }) {
+                            products.forEach { p ->
+                                DropdownMenuItem(
+                                    text = { Text("${p.modelNumber} — ${p.name} (AED ${p.sellPrice.toInt()})") },
+                                    onClick = {
+                                        onUpdate { it.copy(selectedProductId = p.id) }
+                                        modelMenuOpen = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedButton(
+                            onClick = { onUpdate { it.copy(isThermal50x30 = true) } },
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = if (state.isThermal50x30) AtelierBlue else PureWhite,
+                                contentColor = if (state.isThermal50x30) PureWhite else NavyObsidian
+                            ),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("50×30mm Sticker", fontSize = 11.5.sp)
+                        }
+                        OutlinedButton(
+                            onClick = { onUpdate { it.copy(isThermal50x30 = false) } },
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = if (!state.isThermal50x30) AtelierBlue else PureWhite,
+                                contentColor = if (!state.isThermal50x30) PureWhite else NavyObsidian
+                            ),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("A4 Multi-Tag", fontSize = 11.5.sp)
+                        }
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        var qtyText by remember(state.copies) { mutableStateOf(state.copies.toString()) }
+                        OutlinedTextField(
+                            value = qtyText,
+                            onValueChange = { v ->
+                                qtyText = v.filter { it.isDigit() }
+                                val n = qtyText.toIntOrNull()?.coerceIn(1, 24)
+                                if (n != null) onUpdate { it.copy(copies = n) }
+                            },
+                            label = { Text("Copies (1-24)") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier.width(120.dp)
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.clickable { onUpdate { it.copy(inclVat = !it.inclVat) } }
+                        ) {
+                            Checkbox(checked = state.inclVat, onCheckedChange = { c -> onUpdate { it.copy(inclVat = c) } })
+                            Text("Incl. 5% UAE VAT", fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+
+                    if (selectedProd != null) {
+                        val price = if (state.inclVat) selectedProd.sellPrice * 1.05 else selectedProd.sellPrice
+                        val code = Code39Barcode.sanitize(selectedProd.barcode.ifBlank { selectedProd.modelNumber })
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = Color(0xFFF1F5F9),
+                            border = BorderStroke(1.dp, SandBorder)
+                        ) {
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth().padding(10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                repeat(state.copies.coerceIn(1, 24)) {
+                                    Surface(
+                                        modifier = Modifier.width(178.dp),
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = PureWhite,
+                                        border = BorderStroke(1.dp, SlateBorder)
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(6.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally
+                                        ) {
+                                            Text("${shop.name} / ${shop.nameAr}", fontSize = 8.5.sp, fontWeight = FontWeight.Black, maxLines = 1)
+                                            HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Surface(color = Color.Black, shape = RoundedCornerShape(3.dp)) {
+                                                    Text(selectedProd.modelNumber, color = PureWhite, fontSize = 8.5.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp))
+                                                }
+                                                Text(selectedProd.name, fontSize = 9.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(start = 4.dp))
+                                            }
+                                            Spacer(modifier = Modifier.height(4.dp))
+                                            Code39BarcodeView(code = code, modifier = Modifier.fillMaxWidth().height(30.dp))
+                                            Text(code, fontFamily = FontFamily.Monospace, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
+                                            HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
+                                            Text(
+                                                "AED ${String.format(Locale.US, "%.2f", price)} ${if (state.inclVat) "(Incl. VAT)" else "(Net)"}",
+                                                fontSize = 10.5.sp,
+                                                fontWeight = FontWeight.Black
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = SandBorder)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(IvoryPaper)
+                        .padding(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
+                ) {
+                    TextButton(onClick = onDismiss) { Text("Close") }
+                    Button(
+                        onClick = {
+                            if (selectedProd != null) {
+                                AtelierPrintManager.printBarcodeTags(
+                                    context = context,
+                                    shop = shop,
+                                    product = selectedProd,
+                                    copies = state.copies,
+                                    isThermal50x30 = state.isThermal50x30,
+                                    inclVat = state.inclVat
+                                )
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = AtelierBlue)
+                    ) {
+                        Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Print Barcode Tag(s)")
+                    }
+                }
+            }
+        }
+    }
+}

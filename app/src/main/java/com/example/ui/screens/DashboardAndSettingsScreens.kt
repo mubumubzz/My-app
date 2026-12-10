@@ -1,0 +1,1042 @@
+package com.example.ui.screens
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Analytics
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Checkroom
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.QrCode2
+import androidx.compose.material.icons.filled.Save
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import com.example.data.BespokeAbayaItem
+import com.example.data.OrderEntity
+import com.example.data.OrderStatus
+import com.example.data.ProductEntity
+import com.example.data.RetailCartItem
+import com.example.data.RetailSaleEntity
+import com.example.data.ShopSettingsEntity
+import com.example.data.StaffEntity
+import com.example.ui.theme.AmberHighlight
+import com.example.ui.theme.AmberSoft
+import com.example.ui.theme.AtelierBlue
+import com.example.ui.theme.AtelierBlueSoft
+import com.example.ui.theme.BurnishedGold
+import com.example.ui.theme.CrimsonError
+import com.example.ui.theme.EmeraldSoft
+import com.example.ui.theme.EmeraldSuccess
+import com.example.ui.theme.GoldDark
+import com.example.ui.theme.GoldLight
+import com.example.ui.theme.IvoryPaper
+import com.example.ui.theme.MutedSlate
+import com.example.ui.theme.NavyObsidian
+import com.example.ui.theme.PureWhite
+import com.example.ui.theme.SandBorder
+import com.example.ui.theme.SlateBorder
+import com.example.util.AtelierPrintManager
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+
+enum class DashboardPeriod(val label: String) {
+    TODAY("Today"),
+    WEEKLY("Weekly"),
+    MONTHLY("Monthly"),
+    ALL("All Time")
+}
+
+private data class ChartBucket(
+    val label: String,
+    val bespokeSales: Double,
+    val retailSales: Double,
+    val orderCount: Int
+) {
+    val totalSales: Double get() = bespokeSales + retailSales
+}
+
+@Composable
+fun DashboardScreen(
+    orders: List<OrderEntity>,
+    retailSales: List<RetailSaleEntity>,
+    products: List<ProductEntity>,
+    parseAbayas: (OrderEntity) -> List<BespokeAbayaItem>,
+    parseSaleItems: (RetailSaleEntity) -> List<RetailCartItem>,
+    onAddModel: () -> Unit,
+    onEditModel: (ProductEntity) -> Unit,
+    onBarcodeModel: (String) -> Unit
+) {
+    var selectedPeriod by remember { mutableStateOf(DashboardPeriod.WEEKLY) }
+    var selectedSection by remember { mutableStateOf(0) } // 0 = Sales & Orders, 1 = Inventory
+
+    val nowCal = remember { Calendar.getInstance() }
+    val periodStartMillis = remember(selectedPeriod) {
+        val cal = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        when (selectedPeriod) {
+            DashboardPeriod.TODAY -> cal.timeInMillis
+            DashboardPeriod.WEEKLY -> {
+                cal.add(Calendar.DAY_OF_YEAR, -6)
+                cal.timeInMillis
+            }
+            DashboardPeriod.MONTHLY -> {
+                cal.set(Calendar.DAY_OF_MONTH, 1)
+                cal.timeInMillis
+            }
+            DashboardPeriod.ALL -> 0L
+        }
+    }
+
+    val filteredOrders = remember(orders, periodStartMillis) {
+        orders.filter { it.createdAtMillis >= periodStartMillis }
+    }
+    val filteredRetail = remember(retailSales, periodStartMillis) {
+        retailSales.filter { it.createdAtMillis >= periodStartMillis }
+    }
+
+    val bespokeRevenue = filteredOrders.sumOf { it.grossTotal }
+    val retailRevenue = filteredRetail.sumOf { it.grossTotal }
+    val totalRevenue = bespokeRevenue + retailRevenue
+    val collectedAdvance = filteredOrders.sumOf { it.advancePaid } + retailRevenue
+    val pendingBalance = filteredOrders.sumOf { it.balanceDue }
+    val totalVat = filteredOrders.sumOf { it.vat } + filteredRetail.sumOf { it.vat }
+    val totalPieces = filteredOrders.sumOf { parseAbayas(it).size.coerceAtLeast(1) } +
+        filteredRetail.sumOf { parseSaleItems(it).sumOf { item -> item.qty } }
+    val tailorWages = filteredOrders.sumOf { order ->
+        parseAbayas(order).sumOf { it.tailorPieceRate }
+    }
+
+    // Build Weekly (7-day) or Monthly (Week 1..4 / 6-month) buckets
+    val chartBuckets = remember(orders, retailSales, selectedPeriod) {
+        when (selectedPeriod) {
+            DashboardPeriod.TODAY, DashboardPeriod.WEEKLY -> {
+                val dayFmt = SimpleDateFormat("EEE", Locale.US)
+                (6 downTo 0).map { offset ->
+                    val startCal = Calendar.getInstance().apply {
+                        set(Calendar.HOUR_OF_DAY, 0)
+                        set(Calendar.MINUTE, 0)
+                        set(Calendar.SECOND, 0)
+                        set(Calendar.MILLISECOND, 0)
+                        add(Calendar.DAY_OF_YEAR, -offset)
+                    }
+                    val startMs = startCal.timeInMillis
+                    val endMs = startMs + 86_400_000L
+                    val dayOrders = orders.filter { it.createdAtMillis in startMs until endMs }
+                    val dayRetail = retailSales.filter { it.createdAtMillis in startMs until endMs }
+                    ChartBucket(
+                        label = dayFmt.format(Date(startMs)),
+                        bespokeSales = dayOrders.sumOf { it.grossTotal },
+                        retailSales = dayRetail.sumOf { it.grossTotal },
+                        orderCount = dayOrders.size + dayRetail.size
+                    )
+                }
+            }
+            DashboardPeriod.MONTHLY -> {
+                // 4 Weeks of current month (W1: 1-7, W2: 8-14, W3: 15-21, W4: 22-end)
+                val monthCal = Calendar.getInstance().apply {
+                    set(Calendar.DAY_OF_MONTH, 1)
+                    set(Calendar.HOUR_OF_DAY, 0)
+                    set(Calendar.MINUTE, 0)
+                    set(Calendar.SECOND, 0)
+                    set(Calendar.MILLISECOND, 0)
+                }
+                val monthStart = monthCal.timeInMillis
+                val ranges = listOf(1..7, 8..14, 15..21, 22..31)
+                ranges.mapIndexed { idx, dayRange ->
+                    val weekOrders = orders.filter { o ->
+                        if (o.createdAtMillis < monthStart) return@filter false
+                        val c = Calendar.getInstance().apply { timeInMillis = o.createdAtMillis }
+                        c.get(Calendar.MONTH) == nowCal.get(Calendar.MONTH) &&
+                            c.get(Calendar.YEAR) == nowCal.get(Calendar.YEAR) &&
+                            c.get(Calendar.DAY_OF_MONTH) in dayRange
+                    }
+                    val weekRetail = retailSales.filter { r ->
+                        if (r.createdAtMillis < monthStart) return@filter false
+                        val c = Calendar.getInstance().apply { timeInMillis = r.createdAtMillis }
+                        c.get(Calendar.MONTH) == nowCal.get(Calendar.MONTH) &&
+                            c.get(Calendar.YEAR) == nowCal.get(Calendar.YEAR) &&
+                            c.get(Calendar.DAY_OF_MONTH) in dayRange
+                    }
+                    ChartBucket(
+                        label = "Wk ${idx + 1}",
+                        bespokeSales = weekOrders.sumOf { it.grossTotal },
+                        retailSales = weekRetail.sumOf { it.grossTotal },
+                        orderCount = weekOrders.size + weekRetail.size
+                    )
+                }
+            }
+            DashboardPeriod.ALL -> {
+                // Last 6 Months
+                val monthFmt = SimpleDateFormat("MMM", Locale.US)
+                (5 downTo 0).map { offset ->
+                    val mCal = Calendar.getInstance().apply {
+                        set(Calendar.DAY_OF_MONTH, 1)
+                        set(Calendar.HOUR_OF_DAY, 0)
+                        set(Calendar.MINUTE, 0)
+                        set(Calendar.SECOND, 0)
+                        set(Calendar.MILLISECOND, 0)
+                        add(Calendar.MONTH, -offset)
+                    }
+                    val targetMonth = mCal.get(Calendar.MONTH)
+                    val targetYear = mCal.get(Calendar.YEAR)
+                    val mOrders = orders.filter { o ->
+                        val c = Calendar.getInstance().apply { timeInMillis = o.createdAtMillis }
+                        c.get(Calendar.MONTH) == targetMonth && c.get(Calendar.YEAR) == targetYear
+                    }
+                    val mRetail = retailSales.filter { r ->
+                        val c = Calendar.getInstance().apply { timeInMillis = r.createdAtMillis }
+                        c.get(Calendar.MONTH) == targetMonth && c.get(Calendar.YEAR) == targetYear
+                    }
+                    ChartBucket(
+                        label = monthFmt.format(mCal.time),
+                        bespokeSales = mOrders.sumOf { it.grossTotal },
+                        retailSales = mRetail.sumOf { it.grossTotal },
+                        orderCount = mOrders.size + mRetail.size
+                    )
+                }
+            }
+        }
+    }
+
+    val topModels = remember(filteredOrders, filteredRetail) {
+        val counts = mutableMapOf<String, Pair<Int, Double>>()
+        filteredOrders.forEach { order ->
+            parseAbayas(order).forEach { ab ->
+                val key = ab.modelNumber.ifBlank { "CUSTOM" }
+                val prev = counts[key] ?: (0 to 0.0)
+                counts[key] = (prev.first + 1) to (prev.second + ab.price * 1.05)
+            }
+        }
+        filteredRetail.forEach { sale ->
+            parseSaleItems(sale).forEach { item ->
+                val key = item.modelNumber.ifBlank { item.name }
+                val prev = counts[key] ?: (0 to 0.0)
+                counts[key] = (prev.first + item.qty) to (prev.second + item.price * item.qty * 1.05)
+            }
+        }
+        counts.entries
+            .sortedByDescending { it.value.second }
+            .take(5)
+    }
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(bottom = 24.dp)
+    ) {
+        // Header + Sub-Section Switcher
+        item {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = NavyObsidian,
+                border = BorderStroke(1.5.dp, BurnishedGold)
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(Icons.Default.Analytics, contentDescription = null, tint = BurnishedGold)
+                            Column {
+                                Text(
+                                    "Sales & Orders Dashboard",
+                                    color = BurnishedGold,
+                                    fontWeight = FontWeight.Black,
+                                    fontSize = 16.sp
+                                )
+                                Text(
+                                    "Daily • Weekly • Monthly Atelier Performance",
+                                    color = GoldLight,
+                                    fontSize = 11.sp
+                                )
+                            }
+                        }
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = { selectedSection = 0 },
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = if (selectedSection == 0) BurnishedGold else Color.Transparent,
+                                contentColor = if (selectedSection == 0) NavyObsidian else PureWhite
+                            ),
+                            border = BorderStroke(1.dp, BurnishedGold),
+                            modifier = Modifier.weight(1f).testTag("dash_tab_analytics")
+                        ) {
+                            Text("Sales & Orders", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        }
+                        OutlinedButton(
+                            onClick = { selectedSection = 1 },
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = if (selectedSection == 1) BurnishedGold else Color.Transparent,
+                                contentColor = if (selectedSection == 1) NavyObsidian else PureWhite
+                            ),
+                            border = BorderStroke(1.dp, BurnishedGold),
+                            modifier = Modifier.weight(1f).testTag("dash_tab_inventory")
+                        ) {
+                            Text("Inventory (${products.size})", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        }
+                    }
+                }
+            }
+        }
+
+        if (selectedSection == 0) {
+            // Period Filter Row (Today / Weekly / Monthly / All Time)
+            item {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    DashboardPeriod.entries.forEach { period ->
+                        val active = period == selectedPeriod
+                        Surface(
+                            modifier = Modifier
+                                .height(38.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .clickable { selectedPeriod = period }
+                                .testTag("dash_period_${period.name.lowercase()}"),
+                            shape = RoundedCornerShape(999.dp),
+                            color = if (active) AtelierBlue else PureWhite,
+                            border = BorderStroke(1.dp, if (active) AtelierBlue else SlateBorder)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.CalendarMonth,
+                                    contentDescription = null,
+                                    tint = if (active) PureWhite else MutedSlate,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Text(
+                                    text = period.label,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (active) PureWhite else NavyObsidian
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // KPI Grid (2 rows of 2 cards)
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        KpiCard(
+                            label = "${selectedPeriod.label} Revenue",
+                            value = AtelierPrintManager.formatMoney(totalRevenue),
+                            sub = "Bespoke ${String.format(Locale.US, "%.0f", bespokeRevenue)} • POS ${String.format(Locale.US, "%.0f", retailRevenue)}",
+                            valueColor = GoldDark,
+                            modifier = Modifier.weight(1f)
+                        )
+                        KpiCard(
+                            label = "Orders & Sales",
+                            value = "${filteredOrders.size + filteredRetail.size}",
+                            sub = "${filteredOrders.size} Bespoke • ${filteredRetail.size} POS ($totalPieces pcs)",
+                            valueColor = AtelierBlue,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        KpiCard(
+                            label = "Collected Cash/Card",
+                            value = AtelierPrintManager.formatMoney(collectedAdvance),
+                            sub = "5% VAT: ${AtelierPrintManager.formatMoney(totalVat)}",
+                            valueColor = EmeraldSuccess,
+                            modifier = Modifier.weight(1f)
+                        )
+                        KpiCard(
+                            label = "Pending Balance",
+                            value = AtelierPrintManager.formatMoney(pendingBalance),
+                            sub = "Tailor Wages: ${AtelierPrintManager.formatMoney(tailorWages)}",
+                            valueColor = CrimsonError,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+
+            // Weekly / Monthly Sales & Orders Bar Chart
+            item {
+                val chartTitle = when (selectedPeriod) {
+                    DashboardPeriod.TODAY, DashboardPeriod.WEEKLY -> "Weekly Sales & Orders (Last 7 Days)"
+                    DashboardPeriod.MONTHLY -> "Monthly Breakdown (Week 1 – Week 4)"
+                    DashboardPeriod.ALL -> "Monthly Sales Trend (Last 6 Months)"
+                }
+                SalesTrendChartCard(
+                    title = chartTitle,
+                    buckets = chartBuckets
+                )
+            }
+
+            // Order Status Pipeline Breakdown
+            item {
+                val totalOrd = filteredOrders.size.coerceAtLeast(1)
+                val statusList = listOf(
+                    Triple(OrderStatus.IN_CUTTING, filteredOrders.count { it.status == OrderStatus.IN_CUTTING }, AtelierBlue),
+                    Triple(OrderStatus.IN_STITCHING, filteredOrders.count { it.status == OrderStatus.IN_STITCHING }, AmberHighlight),
+                    Triple(OrderStatus.READY_FOR_DISPATCH, filteredOrders.count { it.status == OrderStatus.READY_FOR_DISPATCH }, EmeraldSuccess),
+                    Triple(OrderStatus.DELIVERED, filteredOrders.count { it.status == OrderStatus.DELIVERED }, GoldDark)
+                )
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = PureWhite,
+                    border = BorderStroke(1.dp, SandBorder)
+                ) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            "Order Status Breakdown (${filteredOrders.size} Bespoke)",
+                            fontWeight = FontWeight.Black,
+                            fontSize = 14.sp,
+                            color = NavyObsidian
+                        )
+                        statusList.forEach { (label, count, color) ->
+                            val ratio = count.toFloat() / totalOrd.toFloat()
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text(label, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = NavyObsidian)
+                                    Text("$count order${if (count == 1) "" else "s"}", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = color)
+                                }
+                                LinearProgressIndicator(
+                                    progress = { ratio.coerceIn(0f, 1f) },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(8.dp)
+                                        .clip(RoundedCornerShape(999.dp)),
+                                    color = color,
+                                    trackColor = Color(0xFFE2E8F0)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Top Models Card
+            item {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = PureWhite,
+                    border = BorderStroke(1.dp, SandBorder)
+                ) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            "Top Abaya Models (${selectedPeriod.label})",
+                            fontWeight = FontWeight.Black,
+                            fontSize = 14.sp,
+                            color = NavyObsidian
+                        )
+                        if (topModels.isEmpty()) {
+                            Text(
+                                "No orders or retail sales recorded in this period yet.",
+                                fontSize = 12.sp,
+                                color = MutedSlate,
+                                modifier = Modifier.padding(vertical = 8.dp)
+                            )
+                        } else {
+                            topModels.forEachIndexed { idx, entry ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Surface(shape = CircleShape, color = AmberSoft, border = BorderStroke(1.dp, BurnishedGold)) {
+                                            Text(
+                                                "${idx + 1}",
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Black,
+                                                color = GoldDark,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                            )
+                                        }
+                                        Text(entry.key, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                        Text("(${entry.value.first} pcs)", fontSize = 11.sp, color = MutedSlate)
+                                    }
+                                    Text(
+                                        AtelierPrintManager.formatMoney(entry.value.second),
+                                        fontWeight = FontWeight.Black,
+                                        fontSize = 12.5.sp,
+                                        color = GoldDark
+                                    )
+                                }
+                                if (idx < topModels.lastIndex) HorizontalDivider(color = SandBorder)
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Recent Transactions in Period
+            item {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = PureWhite,
+                    border = BorderStroke(1.dp, SandBorder)
+                ) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            "Recent Activity (${selectedPeriod.label})",
+                            fontWeight = FontWeight.Black,
+                            fontSize = 14.sp,
+                            color = NavyObsidian
+                        )
+                        val combinedCount = filteredOrders.size + filteredRetail.size
+                        if (combinedCount == 0) {
+                            Text(
+                                "Create a POS sale or Bespoke order to populate live sales reports.",
+                                fontSize = 12.sp,
+                                color = MutedSlate
+                            )
+                        } else {
+                            filteredOrders.take(5).forEach { o ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("#${o.invoiceNo} • ${o.customerName}", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                                        Text("Bespoke • ${o.status} • ${AtelierPrintManager.formatDateTime(o.dateIso)}", fontSize = 10.5.sp, color = MutedSlate)
+                                    }
+                                    Text(AtelierPrintManager.formatMoney(o.grossTotal), fontWeight = FontWeight.Black, fontSize = 12.5.sp, color = GoldDark)
+                                }
+                                HorizontalDivider(color = SandBorder)
+                            }
+                            filteredRetail.take(5).forEach { r ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("${r.receiptNo} • POS (${r.paymentMode})", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                                        Text("Cashier: ${r.staff} • ${AtelierPrintManager.formatDateTime(r.dateIso)}", fontSize = 10.5.sp, color = MutedSlate)
+                                    }
+                                    Text(AtelierPrintManager.formatMoney(r.grossTotal), fontWeight = FontWeight.Black, fontSize = 12.5.sp, color = AtelierBlue)
+                                }
+                                HorizontalDivider(color = SandBorder)
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            // Inventory Section
+            item {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = PureWhite,
+                    border = BorderStroke(1.dp, SandBorder)
+                ) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                "Abaya Model Inventory (${products.size})",
+                                fontWeight = FontWeight.Black,
+                                fontSize = 15.sp,
+                                color = NavyObsidian
+                            )
+                            Button(
+                                onClick = onAddModel,
+                                colors = ButtonDefaults.buttonColors(containerColor = AtelierBlue),
+                                contentPadding = PaddingValues(horizontal = 12.dp)
+                            ) {
+                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Add Model", fontSize = 12.sp)
+                            }
+                        }
+
+                        products.chunked(2).forEach { rowProducts ->
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                rowProducts.forEach { prod ->
+                                    Surface(
+                                        modifier = Modifier.weight(1f),
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = IvoryPaper,
+                                        border = BorderStroke(1.dp, SlateBorder)
+                                    ) {
+                                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(52.dp)
+                                                        .clip(RoundedCornerShape(8.dp))
+                                                        .background(PureWhite)
+                                                        .border(1.dp, SandBorder, RoundedCornerShape(8.dp)),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    val f = prod.imagePath.takeIf { it.isNotBlank() }?.let { File(it) }?.takeIf { it.exists() }
+                                                    if (f != null) {
+                                                        AsyncImage(model = f, contentDescription = prod.name, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+                                                    } else {
+                                                        Icon(Icons.Default.Checkroom, contentDescription = null, tint = BurnishedGold)
+                                                    }
+                                                }
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Surface(shape = RoundedCornerShape(999.dp), color = AmberSoft, border = BorderStroke(1.dp, BurnishedGold)) {
+                                                        Text(prod.modelNumber, fontSize = 9.5.sp, fontWeight = FontWeight.Black, color = GoldDark, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+                                                    }
+                                                    Text(prod.name, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                    Text(AtelierPrintManager.formatMoney(prod.sellPrice), fontWeight = FontWeight.Black, fontSize = 11.5.sp, color = GoldDark)
+                                                }
+                                            }
+                                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                Button(
+                                                    onClick = { onBarcodeModel(prod.id) },
+                                                    colors = ButtonDefaults.buttonColors(containerColor = AtelierBlue),
+                                                    contentPadding = PaddingValues(horizontal = 6.dp),
+                                                    modifier = Modifier.weight(1f).height(34.dp)
+                                                ) {
+                                                    Icon(Icons.Default.QrCode2, contentDescription = null, modifier = Modifier.size(14.dp))
+                                                    Spacer(modifier = Modifier.width(3.dp))
+                                                    Text("Tag", fontSize = 11.sp)
+                                                }
+                                                OutlinedButton(
+                                                    onClick = { onEditModel(prod) },
+                                                    contentPadding = PaddingValues(horizontal = 6.dp),
+                                                    modifier = Modifier.weight(1f).height(34.dp)
+                                                ) {
+                                                    Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(14.dp))
+                                                    Spacer(modifier = Modifier.width(3.dp))
+                                                    Text("Edit", fontSize = 11.sp)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                if (rowProducts.size == 1) Spacer(modifier = Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun KpiCard(
+    label: String,
+    value: String,
+    sub: String,
+    valueColor: Color,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(12.dp),
+        color = PureWhite,
+        border = BorderStroke(1.dp, SandBorder)
+    ) {
+        Column(modifier = Modifier.padding(11.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(label.uppercase(), fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = MutedSlate, maxLines = 1)
+            Text(value, fontWeight = FontWeight.Black, fontSize = 15.5.sp, color = valueColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(sub, fontSize = 10.sp, color = MutedSlate, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
+private fun SalesTrendChartCard(
+    title: String,
+    buckets: List<ChartBucket>
+) {
+    val maxVal = buckets.maxOfOrNull { it.totalSales }?.coerceAtLeast(100.0) ?: 100.0
+
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = PureWhite,
+        border = BorderStroke(1.dp, SandBorder)
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(title, fontWeight = FontWeight.Black, fontSize = 13.5.sp, color = NavyObsidian, modifier = Modifier.weight(1f))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    LegendDot("Bespoke", BurnishedGold)
+                    LegendDot("POS", AtelierBlue)
+                }
+            }
+
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(150.dp)
+            ) {
+                val count = buckets.size.coerceAtLeast(1)
+                val slotW = size.width / count.toFloat()
+                val barW = (slotW * 0.46f).coerceAtMost(42f)
+                val chartH = size.height - 8f
+
+                // Horizontal baseline & mid guide
+                drawLine(
+                    color = Color(0xFFE2E8F0),
+                    start = Offset(0f, chartH),
+                    end = Offset(size.width, chartH),
+                    strokeWidth = 2f
+                )
+                drawLine(
+                    color = Color(0xFFF1F5F9),
+                    start = Offset(0f, chartH * 0.5f),
+                    end = Offset(size.width, chartH * 0.5f),
+                    strokeWidth = 1.5f
+                )
+
+                buckets.forEachIndexed { idx, bucket ->
+                    val cx = idx * slotW + slotW / 2f
+                    val left = cx - barW / 2f
+                    val totalH = ((bucket.totalSales / maxVal).toFloat() * (chartH - 10f))
+                    val bespokeH = ((bucket.bespokeSales / maxVal).toFloat() * (chartH - 10f))
+                    val retailH = ((bucket.retailSales / maxVal).toFloat() * (chartH - 10f))
+
+                    if (totalH <= 1f) {
+                        // Subtle empty bar base
+                        drawRoundRect(
+                            color = Color(0xFFE2E8F0),
+                            topLeft = Offset(left, chartH - 6f),
+                            size = Size(barW, 6f),
+                            cornerRadius = CornerRadius(4f, 4f)
+                        )
+                    } else {
+                        if (bespokeH > 0f) {
+                            drawRoundRect(
+                                color = Color(0xFFC5A059),
+                                topLeft = Offset(left, chartH - bespokeH),
+                                size = Size(barW, bespokeH),
+                                cornerRadius = CornerRadius(5f, 5f)
+                            )
+                        }
+                        if (retailH > 0f) {
+                            drawRoundRect(
+                                color = Color(0xFF1D4ED8),
+                                topLeft = Offset(left, chartH - bespokeH - retailH),
+                                size = Size(barW, retailH),
+                                cornerRadius = CornerRadius(5f, 5f)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Labels row matching bar slots
+            Row(modifier = Modifier.fillMaxWidth()) {
+                buckets.forEach { bucket ->
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = bucket.label,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = NavyObsidian,
+                            textAlign = TextAlign.Center
+                        )
+                        Text(
+                            text = "${bucket.orderCount} ord",
+                            fontSize = 9.sp,
+                            color = MutedSlate,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LegendDot(label: String, color: Color) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(color))
+        Text(label, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MutedSlate)
+    }
+}
+
+@Composable
+fun SettingsScreen(
+    shop: ShopSettingsEntity,
+    staffList: List<StaffEntity>,
+    onSaveShop: (name: String, nameAr: String, trn: String, phone: String, address: String, webhook: String) -> Unit,
+    onUploadLogo: (android.net.Uri) -> Unit,
+    onRemoveLogo: () -> Unit,
+    onAddStaff: (name: String, pin: String, role: String) -> Unit,
+    onUpdateStaffPin: (StaffEntity, String) -> Unit,
+    onDeleteStaff: (String) -> Unit
+) {
+    var name by remember(shop.name) { mutableStateOf(shop.name) }
+    var nameAr by remember(shop.nameAr) { mutableStateOf(shop.nameAr) }
+    var trn by remember(shop.trn) { mutableStateOf(shop.trn) }
+    var phone by remember(shop.phone) { mutableStateOf(shop.phone) }
+    var address by remember(shop.address) { mutableStateOf(shop.address) }
+    var webhook by remember(shop.webhookUrl) { mutableStateOf(shop.webhookUrl) }
+
+    var newStaffName by remember { mutableStateOf("") }
+    var newStaffPin by remember { mutableStateOf("") }
+    var newStaffRole by remember { mutableStateOf("front_desk") }
+    var roleMenuOpen by remember { mutableStateOf(false) }
+
+    var staffToDelete by remember { mutableStateOf<StaffEntity?>(null) }
+
+    val logoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri -> if (uri != null) onUploadLogo(uri) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = PureWhite,
+            border = BorderStroke(1.dp, SandBorder)
+        ) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Shop Profile & Google Sheets Cloud Sync", fontWeight = FontWeight.Black, fontSize = 15.sp, color = NavyObsidian)
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Shop Name (EN)") }, singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = nameAr, onValueChange = { nameAr = it }, label = { Text("Shop Name (AR)") }, singleLine = true, modifier = Modifier.weight(1f))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = trn, onValueChange = { trn = it }, label = { Text("UAE VAT TRN") }, singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = phone, onValueChange = { phone = it }, label = { Text("Phone") }, singleLine = true, modifier = Modifier.weight(1f))
+                }
+                OutlinedTextField(value = address, onValueChange = { address = it }, label = { Text("Address") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = webhook, onValueChange = { webhook = it }, label = { Text("Google Sheets Webhook URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = { logoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+                    ) {
+                        Text("Upload Shop Logo", fontSize = 12.sp)
+                    }
+                    if (shop.logoPath.isNotBlank()) {
+                        TextButton(onClick = onRemoveLogo) {
+                            Text("Remove Logo", color = CrimsonError, fontSize = 12.sp)
+                        }
+                    }
+                }
+
+                Button(
+                    onClick = { onSaveShop(name, nameAr, trn, phone, address, webhook) },
+                    modifier = Modifier.fillMaxWidth().height(46.dp).testTag("save_shop_settings_btn"),
+                    colors = ButtonDefaults.buttonColors(containerColor = AtelierBlue)
+                ) {
+                    Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Save Shop Settings", fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = PureWhite,
+            border = BorderStroke(1.dp, SandBorder)
+        ) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Staff & 4-Digit PINs", fontWeight = FontWeight.Black, fontSize = 15.sp, color = NavyObsidian)
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = newStaffName, onValueChange = { newStaffName = it }, label = { Text("Name") }, singleLine = true, modifier = Modifier.weight(1.2f))
+                    OutlinedTextField(
+                        value = newStaffPin,
+                        onValueChange = { v -> newStaffPin = v.filter { it.isDigit() }.take(4) },
+                        label = { Text("4-Digit PIN") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(modifier = Modifier.weight(1f)) {
+                        val label = when (newStaffRole) {
+                            "admin" -> "Admin"
+                            "cutting_master" -> "Cutting Master"
+                            "delivery" -> "Tailor / POS"
+                            else -> "Front Desk / Sales"
+                        }
+                        OutlinedTextField(value = label, onValueChange = {}, readOnly = true, label = { Text("Role") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        Box(modifier = Modifier.matchParentSize().clickable { roleMenuOpen = true })
+                        DropdownMenu(expanded = roleMenuOpen, onDismissRequest = { roleMenuOpen = false }) {
+                            listOf(
+                                "front_desk" to "Front Desk / Sales",
+                                "cutting_master" to "Cutting Master",
+                                "delivery" to "Tailor / POS",
+                                "admin" to "Admin"
+                            ).forEach { (r, lbl) ->
+                                DropdownMenuItem(text = { Text(lbl) }, onClick = { newStaffRole = r; roleMenuOpen = false })
+                            }
+                        }
+                    }
+
+                    Button(
+                        onClick = {
+                            onAddStaff(newStaffName, newStaffPin, newStaffRole)
+                            newStaffName = ""
+                            newStaffPin = ""
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = GoldDark)
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Add Staff")
+                    }
+                }
+
+                HorizontalDivider(color = SandBorder)
+
+                staffList.forEach { st ->
+                    var pinEdit by remember(st.id, st.pin) { mutableStateOf(st.pin) }
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Column(modifier = Modifier.weight(1.2f)) {
+                            Text(st.name, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            Surface(shape = RoundedCornerShape(999.dp), color = AtelierBlueSoft) {
+                                Text(st.roleLabel, fontSize = 10.sp, color = AtelierBlue, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp))
+                            }
+                        }
+                        OutlinedTextField(
+                            value = pinEdit,
+                            onValueChange = { v ->
+                                val clean = v.filter { it.isDigit() }.take(4)
+                                pinEdit = clean
+                                if (clean.length == 4) onUpdateStaffPin(st, clean)
+                            },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.width(86.dp)
+                        )
+                        if (st.id != "st1") {
+                            IconButton(onClick = { staffToDelete = st }) {
+                                Icon(Icons.Default.Delete, contentDescription = "Delete staff", tint = CrimsonError)
+                            }
+                        } else {
+                            Surface(shape = RoundedCornerShape(999.dp), color = AmberSoft, border = BorderStroke(1.dp, BurnishedGold)) {
+                                Text("Owner", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = GoldDark, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+                            }
+                        }
+                    }
+                    HorizontalDivider(color = SandBorder)
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(24.dp))
+    }
+
+    if (staffToDelete != null) {
+        val target = staffToDelete!!
+        AlertDialog(
+            onDismissRequest = { staffToDelete = null },
+            title = { Text("Remove Staff") },
+            text = { Text("Remove ${target.name} from staff list?") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDeleteStaff(target.id)
+                        staffToDelete = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = CrimsonError)
+                ) { Text("Remove") }
+            },
+            dismissButton = {
+                TextButton(onClick = { staffToDelete = null }) { Text("Cancel") }
+            }
+        )
+    }
+}

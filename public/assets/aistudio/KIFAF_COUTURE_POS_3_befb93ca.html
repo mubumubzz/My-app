@@ -1,0 +1,3421 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>KIFAF COUTURE | كفاف كوتور — Luxury Atelier &amp; POS</title>
+  <style>
+    /* =========================================================================
+       KIFAF COUTURE — LUXURY ATELIER & POS (ZERO EXTERNAL DEPENDENCIES)
+       Bulletproof Centered Modals (Mac Safari, Windows Chrome, iOS & Android)
+       ========================================================================= */
+    :root {
+      --navy: #0f172a;
+      --navy-2: #1e293b;
+      --gold: #c5a059;
+      --gold-light: #e7cfa0;
+      --gold-dark: #9a742e;
+      --ivory: #faf8f5;
+      --bg: #f4f1ea;
+      --card: #ffffff;
+      --border: #e5dfd3;
+      --border-strong: #cbd5e1;
+      --text: #0f172a;
+      --muted: #64748b;
+      --blue: #1d4ed8;
+      --blue-soft: #eff6ff;
+      --green: #059669;
+      --green-soft: #ecfdf5;
+      --red: #dc2626;
+      --red-soft: #fef2f2;
+      --amber: #d97706;
+      --amber-soft: #fffbeb;
+      --radius: 12px;
+      --shadow-sm: 0 2px 6px rgba(15, 23, 42, 0.06);
+      --shadow-md: 0 10px 28px rgba(15, 23, 42, 0.12);
+      --shadow-lg: 0 24px 64px rgba(0, 0, 0, 0.38);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      width: 100%;
+      min-height: 100%;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.45;
+      overflow-x: hidden;
+    }
+
+    button, input, select, textarea {
+      font-family: inherit;
+      font-size: 13px;
+      touch-action: manipulation;
+    }
+
+    .hidden { display: none !important; }
+    .flex { display: flex; }
+    .flex-col { flex-direction: column; }
+    .flex-wrap { flex-wrap: wrap; }
+    .items-center { align-items: center; }
+    .justify-between { justify-content: space-between; }
+    .justify-center { justify-content: center; }
+    .gap-1 { gap: 6px; }
+    .gap-2 { gap: 10px; }
+    .gap-3 { gap: 14px; }
+    .w-full { width: 100%; }
+    .text-center { text-align: center; }
+    .text-right { text-align: right; }
+
+    /* Responsive Grids */
+    .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+    .grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+    .grid-5 { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+    .grid-7 { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; }
+
+    @media (max-width: 1024px) {
+      .grid-7 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+      .grid-5 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 640px) {
+      .grid-7 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .grid-5, .grid-4, .grid-3, .grid-2 { grid-template-columns: 1fr; }
+    }
+
+    /* Buttons */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 8px 14px;
+      min-height: 38px;
+      border-radius: 9px;
+      font-weight: 700;
+      font-size: 12px;
+      border: 1px solid transparent;
+      cursor: pointer;
+      transition: transform 0.1s ease, background 0.15s ease, border-color 0.15s ease;
+      user-select: none;
+      white-space: nowrap;
+    }
+    .btn:active { transform: scale(0.97); }
+    .btn-sm { padding: 6px 10px; min-height: 32px; font-size: 11.5px; border-radius: 7px; }
+    .btn-lg { padding: 11px 18px; min-height: 44px; font-size: 13.5px; }
+    .btn-primary { background: var(--blue); color: #fff; }
+    .btn-primary:hover { background: #1e40af; }
+    .btn-gold { background: linear-gradient(135deg, var(--gold), var(--gold-dark)); color: #fff; }
+    .btn-gold:hover { filter: brightness(1.06); }
+    .btn-emerald { background: var(--green); color: #fff; }
+    .btn-emerald:hover { background: #047857; }
+    .btn-danger { background: var(--red); color: #fff; }
+    .btn-danger:hover { background: #b91c1c; }
+    .btn-outline { background: #fff; color: var(--text); border-color: var(--border-strong); }
+    .btn-outline:hover { border-color: var(--gold-dark); background: var(--ivory); }
+    .btn-ghost { background: transparent; color: var(--muted); }
+    .btn-ghost:hover { background: #e2e8f0; color: var(--text); }
+    .btn-nav {
+      background: rgba(255, 255, 255, 0.10);
+      color: #f8fafc;
+      border: 1px solid rgba(255, 255, 255, 0.20);
+      padding: 6px 11px;
+      min-height: 34px;
+      font-size: 11.5px;
+    }
+    .btn-nav:hover { background: rgba(255, 255, 255, 0.22); }
+    .btn-nav.active {
+      background: linear-gradient(135deg, var(--gold), var(--gold-dark));
+      color: #fff;
+      border-color: var(--gold-light);
+    }
+
+    /* Form Controls */
+    .label {
+      display: block;
+      font-size: 10.5px;
+      font-weight: 800;
+      color: #475569;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+      margin-bottom: 4px;
+    }
+    .input, .select, .textarea {
+      width: 100%;
+      min-height: 38px;
+      padding: 7px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border-strong);
+      background: #fff;
+      color: var(--text);
+      outline: none;
+    }
+    .input:focus, .select:focus, .textarea:focus {
+      border-color: var(--gold-dark);
+      box-shadow: 0 0 0 3px rgba(197, 160, 89, 0.22);
+    }
+    .input[readonly] { background: #f8fafc; color: #334155; font-weight: 800; }
+
+    /* Cards & Badges */
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 15px;
+      margin-bottom: 14px;
+      box-shadow: var(--shadow-sm);
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-size: 10px;
+      font-weight: 800;
+      letter-spacing: 0.25px;
+    }
+    .badge-blue { background: #dbeafe; color: #1d4ed8; }
+    .badge-green { background: #d1fae5; color: #047857; }
+    .badge-red { background: #fee2e2; color: #b91c1c; }
+    .badge-amber { background: #fef3c7; color: #b45309; }
+    .badge-gold { background: rgba(197, 160, 89, 0.20); color: #854d0e; border: 1px solid var(--gold); }
+    .badge-slate { background: #e2e8f0; color: #334155; }
+
+    /* =========================================================================
+       TOP HEADER NAVIGATION BAR (LUXURY DARK-SLATE & GOLD)
+       ========================================================================= */
+    .app-header {
+      background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+      color: #fff;
+      border-bottom: 2px solid var(--gold);
+      padding: 8px 14px;
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      box-shadow: 0 3px 16px rgba(15, 23, 42, 0.25);
+    }
+    .app-header-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+      max-width: 1440px;
+      margin: 0 auto;
+    }
+    .brand-logo-box {
+      width: 36px;
+      height: 36px;
+      border-radius: 9px;
+      background: rgba(197, 160, 89, 0.18);
+      border: 1.5px solid var(--gold);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      flex-shrink: 0;
+      font-size: 17px;
+    }
+    .brand-logo-box img { width: 100%; height: 100%; object-fit: cover; }
+
+    .avatar-circle {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, var(--gold), var(--gold-dark));
+      color: #fff;
+      font-weight: 900;
+      font-size: 13px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border: 2px solid rgba(255, 255, 255, 0.85);
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    .main-container {
+      max-width: 1440px;
+      margin: 0 auto;
+      padding: 14px;
+      padding-bottom: 72px;
+    }
+
+    /* =========================================================================
+       POS REGISTER LAYOUT & PRODUCT TILES
+       ========================================================================= */
+    .pos-shell {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 340px;
+      gap: 14px;
+      align-items: start;
+    }
+    @media (max-width: 960px) {
+      .pos-shell { grid-template-columns: 1fr; }
+    }
+    .pos-search-bar {
+      background: #fff;
+      border: 1px solid var(--border-strong);
+      border-radius: 10px;
+      padding: 6px 12px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 12px;
+      box-shadow: var(--shadow-sm);
+    }
+    .pos-search-bar input { border: none; outline: none; width: 100%; font-size: 14px; background: transparent; }
+
+    .pos-products-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+      gap: 12px;
+    }
+    .product-tile {
+      background: #fff;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      cursor: pointer;
+      transition: transform 0.14s, box-shadow 0.14s, border-color 0.14s;
+    }
+    .product-tile:hover { transform: translateY(-2px); box-shadow: var(--shadow-md); border-color: var(--gold); }
+    .product-tile-img {
+      height: 130px;
+      background: var(--ivory);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      position: relative;
+      border-bottom: 1px solid var(--border);
+      padding: 6px;
+    }
+    .product-tile-img img, .product-tile-img svg { max-width: 100%; max-height: 100%; object-fit: contain; }
+    .model-pill {
+      position: absolute;
+      top: 6px;
+      left: 6px;
+      background: rgba(15, 23, 42, 0.92);
+      color: var(--gold-light);
+      font-size: 10px;
+      font-weight: 800;
+      padding: 2px 7px;
+      border-radius: 6px;
+      border: 1px solid rgba(197, 160, 89, 0.5);
+      z-index: 4;
+    }
+    .barcode-quick-btn {
+      position: absolute;
+      top: 6px;
+      right: 6px;
+      width: 28px;
+      height: 28px;
+      border-radius: 7px;
+      background: rgba(255, 255, 255, 0.96);
+      border: 1px solid #cbd5e1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      font-size: 13px;
+      z-index: 5;
+    }
+    .barcode-quick-btn:hover { background: var(--navy); color: #fff; border-color: var(--gold); }
+
+    .pos-cart-card {
+      background: #fff;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px;
+      box-shadow: var(--shadow-sm);
+      position: sticky;
+      top: 72px;
+    }
+
+    .cat-pills-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      overflow-x: auto;
+      margin-bottom: 12px;
+      padding-bottom: 2px;
+    }
+    .cat-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 13px;
+      border-radius: 999px;
+      font-weight: 700;
+      font-size: 12px;
+      background: #fff;
+      color: #334155;
+      border: 1px solid var(--border-strong);
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .cat-pill.active { background: #fffbeb; color: #92400e; border-color: var(--gold-dark); }
+    .cat-dot { width: 8px; height: 8px; border-radius: 50%; }
+
+    /* =========================================================================
+       CANVAS, LOOKUP DROPDOWNS, TABLES & TOASTS
+       ========================================================================= */
+    .png-checkered {
+      background-color: #ffffff;
+      background-image:
+        linear-gradient(45deg, #e2e8f0 25%, transparent 25%),
+        linear-gradient(-45deg, #e2e8f0 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, #e2e8f0 75%),
+        linear-gradient(-45deg, transparent 75%, #e2e8f0 75%);
+      background-size: 14px 14px;
+      background-position: 0 0, 0 7px, 7px -7px, -7px 0;
+    }
+    .preview-frame {
+      height: 150px;
+      border: 2px dashed #cbd5e1;
+      border-radius: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      background: #f8fafc;
+      cursor: pointer;
+    }
+    .preview-frame img { max-width: 100%; max-height: 100%; object-fit: contain; }
+
+    .sketch-box {
+      position: relative;
+      width: 100%;
+      max-width: 240px;
+      aspect-ratio: 1 / 1;
+      margin: 0 auto 8px;
+      border: 1.5px solid #cbd5e1;
+      border-radius: 10px;
+      overflow: hidden;
+      background: #fff;
+    }
+    .sketch-box canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+      cursor: crosshair;
+    }
+
+    .lookup-wrap { position: relative; }
+    .lookup-dropdown {
+      display: none;
+      position: absolute;
+      top: calc(100% + 4px);
+      left: 0;
+      right: 0;
+      background: #fff;
+      border: 1px solid var(--border-strong);
+      border-radius: 10px;
+      box-shadow: var(--shadow-md);
+      max-height: 240px;
+      overflow-y: auto;
+      z-index: 60;
+    }
+    .lookup-dropdown.open { display: block; }
+    .lookup-item {
+      padding: 9px 12px;
+      border-bottom: 1px solid #f1f5f9;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      cursor: pointer;
+    }
+    .lookup-item:hover { background: var(--blue-soft); }
+
+    .data-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    .data-table th {
+      background: #f8fafc;
+      text-align: left;
+      padding: 9px 10px;
+      font-size: 11px;
+      text-transform: uppercase;
+      color: #475569;
+      border-bottom: 1px solid var(--border-strong);
+    }
+    .data-table td { padding: 9px 10px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+
+    .kot-alert-banner {
+      background: linear-gradient(135deg, #c2410c, #f59e0b);
+      color: #fff;
+      padding: 12px 16px;
+      border-radius: 12px;
+      font-weight: 800;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+
+    #toastBox {
+      position: fixed;
+      top: 16px;
+      right: 16px;
+      z-index: 10050;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      pointer-events: none;
+    }
+    .toast {
+      background: var(--navy);
+      color: #fff;
+      padding: 10px 16px;
+      border-radius: 10px;
+      font-size: 12.5px;
+      font-weight: 700;
+      box-shadow: var(--shadow-md);
+      border-left: 4px solid var(--gold);
+      max-width: 340px;
+    }
+    .toast.success { border-left-color: #10b981; }
+    .toast.error { border-left-color: #ef4444; }
+
+    /* =========================================================================
+       BULLETPROOF PIN LOGIN SCREEN (DIRECT CHILD OF BODY)
+       ========================================================================= */
+    .pin-screen {
+      display: none !important;
+    }
+    .pin-screen.open {
+      display: flex !important;
+      position: fixed;
+      inset: 0;
+      z-index: 9990;
+      background: radial-gradient(circle at top, #1e293b 0%, #090d16 100%);
+      align-items: center;
+      justify-content: center;
+      padding: 14px;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+    }
+    .pin-card {
+      background: var(--ivory);
+      border: 1.5px solid rgba(197, 160, 89, 0.55);
+      border-radius: 20px;
+      width: 100%;
+      max-width: 420px;
+      padding: 20px;
+      box-shadow: var(--shadow-lg);
+      text-align: center;
+      margin: auto;
+    }
+    .pin-card.shake { animation: pinShake 0.35s both; }
+    @keyframes pinShake {
+      15%, 85% { transform: translateX(-5px); }
+      35%, 65% { transform: translateX(6px); }
+      50% { transform: translateX(-6px); }
+    }
+    .staff-picker-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin: 12px 0; text-align: left; }
+    .staff-pick-btn {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 9px 10px;
+      border-radius: 12px;
+      border: 1.5px solid var(--border);
+      background: #fff;
+      cursor: pointer;
+      width: 100%;
+      min-height: 52px;
+    }
+    .staff-pick-btn.active {
+      border-color: var(--gold-dark);
+      background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%);
+      box-shadow: 0 0 0 2px rgba(197, 160, 89, 0.3);
+    }
+    .staff-mini-avatar {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      background: var(--navy);
+      color: var(--gold-light);
+      font-weight: 900;
+      font-size: 13px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      border: 1.5px solid var(--gold);
+    }
+    .staff-pick-btn.active .staff-mini-avatar { background: linear-gradient(135deg, var(--gold), var(--gold-dark)); color: #fff; }
+    .pin-boxes { display: flex; justify-content: center; gap: 12px; margin: 12px 0 10px; }
+    .pin-box {
+      width: 50px;
+      height: 52px;
+      border-radius: 12px;
+      border: 2px solid #cbd5e1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 26px;
+      font-weight: 900;
+      color: var(--navy);
+      background: #fff;
+    }
+    .pin-box.filled { border-color: var(--gold-dark); background: #fffbeb; }
+    .pin-box.error { border-color: var(--red); background: var(--red-soft); color: var(--red); }
+    .pin-keypad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 9px; margin: 12px 0; }
+    .pin-key {
+      height: 52px;
+      border-radius: 12px;
+      border: 1.5px solid var(--border);
+      background: #fff;
+      font-size: 20px;
+      font-weight: 800;
+      color: var(--navy);
+      cursor: pointer;
+    }
+    .pin-key:active { transform: scale(0.95); background: #fef3c7; }
+
+    /* =========================================================================
+       CRITICAL FIX: CENTERED, NEVER-CLIPPED MODALS (DIRECT CHILDREN OF BODY)
+       Strictly display:none!important when closed so nothing ever peeks!
+       ========================================================================= */
+    .modal-backdrop {
+      display: none !important;
+    }
+    .modal-backdrop.open {
+      display: flex !important;
+      position: fixed;
+      inset: 0;
+      z-index: 9999;
+      background: rgba(15, 23, 42, 0.72);
+      backdrop-filter: blur(4px);
+      -webkit-backdrop-filter: blur(4px);
+      align-items: center;
+      justify-content: center;
+      padding: 14px;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+    }
+    .modal-card {
+      position: relative;
+      width: 100%;
+      max-width: 860px;
+      max-height: 90vh;
+      max-height: 90dvh;
+      margin: auto;
+      display: flex;
+      flex-direction: column;
+      background: #ffffff;
+      border-radius: 16px;
+      box-shadow: var(--shadow-lg);
+      overflow: hidden;
+    }
+    .modal-card.modal-sm { max-width: 440px; }
+    .modal-card.modal-md { max-width: 720px; }
+    .modal-card.modal-receipt { max-width: 420px; }
+
+    .modal-header {
+      flex-shrink: 0;
+      padding: 13px 16px;
+      border-bottom: 1px solid var(--border);
+      background: var(--ivory);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .modal-title { font-weight: 900; font-size: 14.5px; color: var(--navy); }
+    .modal-close {
+      width: 34px;
+      height: 34px;
+      border-radius: 9px;
+      border: 1px solid var(--border-strong);
+      background: #fff;
+      color: var(--navy);
+      cursor: pointer;
+      font-weight: 900;
+      font-size: 15px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .modal-close:hover { background: var(--red-soft); border-color: var(--red); color: var(--red); }
+
+    .modal-body {
+      flex: 1 1 auto;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      min-height: 0;
+      padding: 16px;
+      background: #fff;
+    }
+
+    .modal-footer {
+      flex-shrink: 0;
+      padding: 12px 16px;
+      border-top: 1px solid var(--border);
+      background: var(--ivory);
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    /* =========================================================================
+       PRINT PREVIEWS, PAID SEAL, BARCODE TAGS & DIRECT PRINT MOUNT
+       ========================================================================= */
+    .luxury-paid-seal {
+      position: absolute;
+      top: 46%;
+      right: 9%;
+      transform: translate(0, -50%) rotate(-15deg);
+      border: 4px double #dc2626;
+      border-radius: 12px;
+      padding: 8px 18px;
+      text-align: center;
+      background: rgba(254, 242, 242, 0.92);
+      box-shadow: 0 0 0 2px #dc2626;
+      z-index: 20;
+      pointer-events: none;
+    }
+    .luxury-paid-seal .seal-en { font-size: 25px; font-weight: 900; color: #dc2626; letter-spacing: 3px; line-height: 1; font-family: Impact, "Arial Black", sans-serif; }
+    .luxury-paid-seal .seal-ar { font-size: 14px; font-weight: 900; color: #dc2626; margin-top: 2px; }
+    .luxury-paid-seal .seal-date { font-size: 9px; font-weight: 800; color: #991b1b; margin-top: 4px; padding-top: 2px; border-top: 1px dashed #dc2626; }
+
+    .barcode-sheet { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; padding: 10px; background: #f1f5f9; border-radius: 10px; }
+    .barcode-tag {
+      background: #fff;
+      color: #000;
+      border: 1px solid #94a3b8;
+      border-radius: 6px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: space-between;
+      text-align: center;
+      padding: 4px 6px;
+      overflow: hidden;
+      page-break-inside: avoid;
+      break-inside: avoid;
+    }
+    .barcode-tag.size-50x30 { width: 50mm; height: 30mm; }
+    .barcode-tag.size-a4 { width: 64mm; height: 35mm; padding: 6px 8px; }
+
+    .print-page-preview {
+      background: #fff;
+      border: 1px solid #cbd5e1;
+      border-radius: 10px;
+      padding: 16px;
+      margin-bottom: 14px;
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
+      position: relative;
+      overflow: hidden;
+    }
+    .print-page-tag {
+      display: inline-block;
+      font-size: 10px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: #e2e8f0;
+      color: #334155;
+      margin-bottom: 10px;
+    }
+
+    /* Direct Print Mount — Strictly hidden on screen, sole visible element on print */
+    #kifafDirectPrintMount { display: none; }
+    @media print {
+      @page { margin: 8mm; }
+      body > *:not(#kifafDirectPrintMount) { display: none !important; }
+      #kifafDirectPrintMount {
+        display: block !important;
+        position: static !important;
+        width: 100% !important;
+        height: auto !important;
+        overflow: visible !important;
+        background: #ffffff !important;
+        color: #000000 !important;
+      }
+      #kifafDirectPrintMount * {
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+      }
+      #kifafDirectPrintMount .print-page-break {
+        page-break-after: always;
+        break-after: page;
+        position: relative;
+        width: 100%;
+        background: #fff !important;
+        color: #000 !important;
+      }
+      #kifafDirectPrintMount .print-page-break:last-child {
+        page-break-after: auto;
+        break-after: auto;
+      }
+      #kifafDirectPrintMount .barcode-sheet {
+        display: flex !important;
+        flex-wrap: wrap !important;
+        gap: 3mm !important;
+        justify-content: flex-start !important;
+        padding: 0 !important;
+        background: #fff !important;
+      }
+      #kifafDirectPrintMount .barcode-tag {
+        border: 1px dashed #94a3b8 !important;
+        page-break-inside: avoid !important;
+        break-inside: avoid !important;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Dedicated Top-Level Direct Print Mount (Direct Child of <body>) -->
+  <div id="kifafDirectPrintMount"></div>
+
+  <!-- Toast Container (Direct Child of <body>) -->
+  <div id="toastBox"></div>
+
+  <!-- =========================================================================
+       MAIN APPLICATION ROOT (#appRoot — Completely Separate From Modals)
+       ========================================================================= -->
+  <div id="appRoot" class="hidden">
+    <header class="app-header">
+      <div class="app-header-row">
+        <div class="flex items-center gap-2">
+          <div class="brand-logo-box" id="hdrLogo">✨</div>
+          <div>
+            <div id="hdrShopName" style="font-weight: 900; font-size: 14px; letter-spacing: 0.5px;">KIFAF COUTURE</div>
+            <div id="hdrShopSub" style="font-size: 10px; color: var(--gold-light);">كفاف كوتور • Luxury Atelier &amp; POS</div>
+          </div>
+        </div>
+
+        <nav class="flex items-center gap-1 flex-wrap">
+          <button type="button" class="btn btn-nav active" data-view="pos" onclick="navigateView('pos')">🛍️ POS Register</button>
+          <button type="button" class="btn btn-nav" data-view="bespoke" onclick="navigateView('bespoke')">✂️ + Bespoke Order</button>
+          <button type="button" class="btn btn-nav" data-view="orders" onclick="navigateView('orders')">📋 Orders &amp; Delivery <span id="navOrdersBadge" class="badge badge-amber" style="margin-left:2px;">0</span></button>
+          <button type="button" class="btn btn-nav" data-view="kot" onclick="navigateView('kot')">🧵 Cutting KOT <span id="navKotBadge" class="badge badge-red" style="margin-left:2px;">0</span></button>
+          <button type="button" class="btn btn-nav" onclick="openProductModal()">➕ Add Model</button>
+          <button type="button" class="btn btn-nav" onclick="openBarcodeModal()">🏷️ Barcodes</button>
+          <button type="button" class="btn btn-nav" data-view="dashboard" onclick="navigateView('dashboard')">📊 Dashboard</button>
+          <button type="button" class="btn btn-nav" data-view="settings" onclick="navigateView('settings')">⚙️ Settings</button>
+          <button type="button" class="btn btn-nav" onclick="lockAndSwitchStaff()">🔒 Switch Staff</button>
+          <div class="avatar-circle" id="hdrStaffAvatar" onclick="lockAndSwitchStaff()" title="Switch Staff / Lock">M</div>
+        </nav>
+      </div>
+    </header>
+
+    <main id="mainViewContainer" class="main-container"></main>
+  </div>
+
+  <!-- =========================================================================
+       4-DIGIT STAFF PIN LOGIN SCREEN (DIRECT CHILD OF <body>)
+       ========================================================================= -->
+  <div id="pinLoginOverlay" class="pin-screen open">
+    <div id="pinCardBox" class="pin-card">
+      <div class="flex justify-between items-center" style="margin-bottom: 8px;">
+        <div class="flex items-center gap-2">
+          <div id="pinBrandLogo" class="brand-logo-box" style="background: var(--navy); color: var(--gold);">✨</div>
+          <div style="text-align: left;">
+            <div id="pinShopTitle" style="font-weight: 900; font-size: 16px; color: var(--navy);">KIFAF COUTURE</div>
+            <div style="font-size: 11px; color: var(--gold-dark); font-weight: 700;">كفاف كوتور • Staff PIN Login</div>
+          </div>
+        </div>
+        <button type="button" id="pinCloseBtn" class="modal-close hidden" onclick="closePinModal()">✕</button>
+      </div>
+
+      <div id="pinStaffGrid" class="staff-picker-grid"></div>
+
+      <div style="font-size: 12px; font-weight: 700; color: #334155;">
+        Enter 4-Digit PIN for <b id="pinSelectedName" style="color: var(--gold-dark);">Mubarak</b>
+      </div>
+      <div style="background: #fffbeb; color: #92400e; border: 1px solid #fde68a; border-radius: 8px; padding: 5px 8px; font-size: 10.5px; margin-top: 6px;">
+        Mubarak <b>9988</b> • Fatima <b>1234</b> • Raheem <b>4455</b> • Ahmed <b>7788</b>
+      </div>
+
+      <div class="pin-boxes">
+        <div class="pin-box" id="pinDot0"></div>
+        <div class="pin-box" id="pinDot1"></div>
+        <div class="pin-box" id="pinDot2"></div>
+        <div class="pin-box" id="pinDot3"></div>
+      </div>
+
+      <div id="pinErrorMsg" class="hidden" style="color: var(--red); background: var(--red-soft); border: 1px solid #fecaca; border-radius: 8px; padding: 6px 10px; font-size: 12px; font-weight: 700; margin-bottom: 8px;">
+        Incorrect PIN. Try again.
+      </div>
+
+      <div class="pin-keypad">
+        <button type="button" class="pin-key" onclick="pinPress('1')">1</button>
+        <button type="button" class="pin-key" onclick="pinPress('2')">2</button>
+        <button type="button" class="pin-key" onclick="pinPress('3')">3</button>
+        <button type="button" class="pin-key" onclick="pinPress('4')">4</button>
+        <button type="button" class="pin-key" onclick="pinPress('5')">5</button>
+        <button type="button" class="pin-key" onclick="pinPress('6')">6</button>
+        <button type="button" class="pin-key" onclick="pinPress('7')">7</button>
+        <button type="button" class="pin-key" onclick="pinPress('8')">8</button>
+        <button type="button" class="pin-key" onclick="pinPress('9')">9</button>
+        <button type="button" class="pin-key" style="font-size:13px; background:#f1f5f9;" onclick="pinClear()">Clear</button>
+        <button type="button" class="pin-key" onclick="pinPress('0')">0</button>
+        <button type="button" class="pin-key" style="color:var(--red); background:#fef2f2;" onclick="pinBackspace()">⌫</button>
+      </div>
+
+      <button type="button" class="btn btn-gold btn-lg w-full" style="margin-bottom: 10px;" onclick="pinSubmit()">
+        🔓 Login / Unlock Atelier POS
+      </button>
+
+      <label class="flex items-center gap-2 justify-center" style="font-size: 11.5px; color: #475569; cursor: pointer;">
+        <input type="checkbox" id="pinSkipSessionChk" checked style="width: 16px; height: 16px; accent-color: var(--gold-dark);">
+        <span>Keep unlocked during this session</span>
+      </label>
+    </div>
+  </div>
+
+  <!-- =========================================================================
+       MODAL 1: 3-IN-1 PRINT MODAL (DIRECT CHILD OF <body>)
+       ========================================================================= -->
+  <div id="docPrintModal" class="modal-backdrop" onclick="onBackdropClick(event, 'docPrintModal')">
+    <div class="modal-card">
+      <div class="modal-header">
+        <span class="modal-title">🖨️ 3-in-1 Print Center (Customer • Cutting Gate Pass • Delivery)</span>
+        <button type="button" class="modal-close" onclick="closeModal('docPrintModal')" aria-label="Close">✕</button>
+      </div>
+      <div style="flex-shrink:0; padding: 9px 16px; background: #f1f5f9; border-bottom: 1px solid var(--border); display: flex; gap: 6px; flex-wrap: wrap;">
+        <button type="button" id="docTabAll" class="btn btn-sm btn-primary" onclick="switchDocTab('all')">🖨️ All 3 Copies (3-in-1)</button>
+        <button type="button" id="docTabCustomer" class="btn btn-sm btn-outline" onclick="switchDocTab('customer')">1. Customer Copy</button>
+        <button type="button" id="docTabKot" class="btn btn-sm btn-outline" onclick="switchDocTab('kot')">2. Cutting Gate Pass</button>
+        <button type="button" id="docTabDelivery" class="btn btn-sm btn-outline" onclick="switchDocTab('delivery')">3. Delivery Time Slip</button>
+      </div>
+      <div class="modal-body" style="background: #e2e8f0;">
+        <div id="docPrintArea"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-ghost btn-sm" onclick="closeModal('docPrintModal')">Close</button>
+        <button type="button" class="btn btn-emerald btn-sm" onclick="shareDocWhatsApp()">📲 WhatsApp</button>
+        <button type="button" class="btn btn-outline btn-sm" onclick="printBespokeDocuments(activeDocTab, true)">🪟 Open Print Tab</button>
+        <button type="button" class="btn btn-outline btn-sm" onclick="printBespokeDocuments(activeDocTab, false)">🖨️ Print Current Tab</button>
+        <button type="button" class="btn btn-primary" onclick="printBespokeDocuments('all', false)">🖨️ Print All 3 Copies</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================================
+       MODAL 2: 80MM POS TAX RECEIPT MODAL (DIRECT CHILD OF <body>)
+       ========================================================================= -->
+  <div id="posReceiptModal" class="modal-backdrop" onclick="onBackdropClick(event, 'posReceiptModal')">
+    <div class="modal-card modal-receipt">
+      <div class="modal-header">
+        <span class="modal-title">🧾 80mm POS Tax Receipt</span>
+        <button type="button" class="modal-close" onclick="closeModal('posReceiptModal')" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <div id="posReceiptPrintArea" style="font-family: monospace; font-size: 11.5px; color: #000; line-height: 1.45;"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-ghost btn-sm" onclick="closeModal('posReceiptModal')">Close</button>
+        <button type="button" class="btn btn-emerald btn-sm" onclick="sharePosReceiptWhatsApp()">📲 WhatsApp</button>
+        <button type="button" class="btn btn-outline btn-sm" onclick="printPosReceipt(true)">🪟 Open Print Tab</button>
+        <button type="button" class="btn btn-primary btn-sm" onclick="printPosReceipt(false)">🖨️ Print 80mm</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================================
+       MODAL 3: COPY SIZES POPUP (DIRECT CHILD OF <body>)
+       ========================================================================= -->
+  <div id="copySizesModal" class="modal-backdrop" onclick="onBackdropClick(event, 'copySizesModal')">
+    <div class="modal-card modal-sm">
+      <div class="modal-header">
+        <span class="modal-title">📋 Copy UAE Measurements &amp; Sheila</span>
+        <button type="button" class="modal-close" onclick="closeModal('copySizesModal')" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body" id="copySizesBody"></div>
+      <div class="modal-footer" id="copySizesFooter"></div>
+    </div>
+  </div>
+
+  <!-- =========================================================================
+       MODAL 4: ADD / EDIT MODEL + PHOTO-TO-PNG SKETCH (DIRECT CHILD OF <body>)
+       ========================================================================= -->
+  <div id="productModal" class="modal-backdrop" onclick="onBackdropClick(event, 'productModal')">
+    <div class="modal-card modal-md">
+      <div class="modal-header">
+        <span class="modal-title" id="productModalTitle">➕ Add Abaya Model / Product</span>
+        <button type="button" class="modal-close" onclick="closeModal('productModal')" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <input type="hidden" id="prodEditId">
+
+        <div class="grid-2" style="margin-bottom: 12px;">
+          <div>
+            <label class="label">1. Abaya / Product Photo</label>
+            <div class="preview-frame" id="prodImgBox" onclick="document.getElementById('prodImgFile').click()">
+              <span style="font-size: 12px; color: var(--muted); text-align: center; padding: 10px;">📷 Click to Upload or Snap Photo</span>
+            </div>
+            <input type="file" id="prodImgFile" accept="image/*" capture="environment" class="hidden" onchange="handleProductPhotoUpload(event)">
+            <button type="button" class="btn btn-outline btn-sm w-full" style="margin-top: 6px;" onclick="document.getElementById('prodImgFile').click()">📷 Upload / Snap Photo</button>
+          </div>
+
+          <div>
+            <label class="label">2. Transparent PNG Line-Art Sketch</label>
+            <div class="preview-frame png-checkered" id="prodSketchBox">
+              <span style="font-size: 12px; color: var(--muted); text-align: center; padding: 10px;">✨ Auto-converts from uploaded photo</span>
+            </div>
+            <input type="file" id="prodCustomPngFile" accept="image/png,image/*" class="hidden" onchange="handleCustomPngUpload(event)">
+            <div class="flex gap-1" style="margin-top: 6px;">
+              <button type="button" class="btn btn-primary btn-sm" style="flex:1;" onclick="regenerateModelSketch(true)">✨ Re-Generate</button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="downloadModelSketchPng()">⬇️ PNG</button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById('prodCustomPngFile').click()">📁 PNG</button>
+            </div>
+          </div>
+        </div>
+
+        <div style="background: var(--blue-soft); border: 1px solid #bfdbfe; border-radius: 10px; padding: 9px 12px; margin-bottom: 12px;">
+          <div class="flex justify-between items-center" style="margin-bottom: 4px;">
+            <label class="label" style="margin:0; color: #1d4ed8;">🎛️ Sketch Darkness / Detail Slider</label>
+            <span class="badge badge-blue" id="prodSketchSliderVal">50%</span>
+          </div>
+          <input type="range" id="prodSketchThreshold" min="15" max="85" value="50" class="w-full" style="accent-color: var(--blue);" oninput="onSketchSliderInput(this.value)">
+        </div>
+
+        <div class="grid-3" style="margin-bottom: 12px;">
+          <div>
+            <label class="label">Model Number *</label>
+            <div class="flex gap-1">
+              <input type="text" id="prodModelNumber" class="input" placeholder="KFF-105">
+              <button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById('prodModelNumber').value = getNextModelNumber()">⚡</button>
+            </div>
+          </div>
+          <div>
+            <label class="label">Unique Barcode *</label>
+            <div class="flex gap-1">
+              <input type="text" id="prodBarcode" class="input" placeholder="890100105">
+              <button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById('prodBarcode').value = getNextBarcodeNumber()">🏷️</button>
+            </div>
+          </div>
+          <div>
+            <label class="label">Product / Abaya Name *</label>
+            <input type="text" id="prodName" class="input" placeholder="e.g. Royal Nada Bisht">
+          </div>
+        </div>
+
+        <div class="grid-4" style="margin-bottom: 12px;">
+          <div><label class="label">Category</label><select id="prodCategory" class="select"></select></div>
+          <div><label class="label">Selling Price (AED) *</label><input type="number" step="0.01" id="prodSellPrice" class="input" placeholder="750.00"></div>
+          <div><label class="label">Buying Cost (AED)</label><input type="number" step="0.01" id="prodBuyCost" class="input" placeholder="320.00"></div>
+          <div><label class="label">Stock Qty</label><input type="number" id="prodStock" class="input" value="10" min="0"></div>
+        </div>
+
+        <div><label class="label">Fabric / Details</label><input type="text" id="prodFabric" class="input" placeholder="Japanese Royal Nada"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-ghost" onclick="closeModal('productModal')">Cancel</button>
+        <button type="button" class="btn btn-primary" onclick="saveProductModel()">💾 Save Model &amp; Sketch</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================================
+       MODAL 5: BARCODE & PRICE TAG PRINTER (DIRECT CHILD OF <body>)
+       ========================================================================= -->
+  <div id="barcodeModal" class="modal-backdrop" onclick="onBackdropClick(event, 'barcodeModal')">
+    <div class="modal-card modal-md">
+      <div class="modal-header">
+        <span class="modal-title">🏷️ Printable Barcode &amp; Price Tag Generator</span>
+        <button type="button" class="modal-close" onclick="closeModal('barcodeModal')" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="grid-4" style="margin-bottom: 12px; background: #f8fafc; padding: 10px; border-radius: 10px; border: 1px solid var(--border);">
+          <div><label class="label">Select Abaya Model</label><select id="bcModalModelSelect" class="select" onchange="renderBarcodeModalPreview()"></select></div>
+          <div>
+            <label class="label">Label Format</label>
+            <select id="bcModalSizeSelect" class="select" onchange="renderBarcodeModalPreview()">
+              <option value="size-50x30">50×30mm Thermal Sticker</option>
+              <option value="size-a4">A4 Multi-Tag Sheet</option>
+            </select>
+          </div>
+          <div><label class="label">Copies (1–24)</label><input type="number" id="bcModalQty" class="input" min="1" max="24" value="4" oninput="renderBarcodeModalPreview()"></div>
+          <div style="display:flex; align-items:flex-end; padding-bottom: 7px;">
+            <label class="flex items-center gap-1" style="font-size: 11px; font-weight: 700; cursor: pointer;">
+              <input type="checkbox" id="bcModalInclVat" checked onchange="renderBarcodeModalPreview()" style="width: 16px; height: 16px; accent-color: var(--blue);">
+              <span>Incl. 5% VAT</span>
+            </label>
+          </div>
+        </div>
+        <div id="barcodePrintArea"><div id="barcodeLabelsSheet" class="barcode-sheet"></div></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-ghost" onclick="closeModal('barcodeModal')">Close</button>
+        <button type="button" class="btn btn-outline" onclick="printBarcodeTags(true)">🪟 Open Print Tab</button>
+        <button type="button" class="btn btn-primary" onclick="printBarcodeTags(false)">🖨️ Print Barcode Tag(s)</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================================
+       MODAL 6: DELIVERY SETTLEMENT & BALANCE CLEARANCE (DIRECT CHILD OF <body>)
+       ========================================================================= -->
+  <div id="settlementModal" class="modal-backdrop" onclick="onBackdropClick(event, 'settlementModal')">
+    <div class="modal-card modal-sm">
+      <div class="modal-header" style="background: #064e3b; color: #fff;">
+        <span class="modal-title" style="color: #fff;">💳 Clear Balance &amp; Mark Delivered</span>
+        <button type="button" class="modal-close" onclick="closeModal('settlementModal')" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <input type="hidden" id="settleInvNo">
+        <div class="text-center" style="margin-bottom: 12px;">
+          <div id="settleInvLabel" style="font-size: 18px; font-weight: 900; color: var(--blue);">#KFF-0000</div>
+          <div id="settleCustLabel" style="font-size: 13px; font-weight: 700;">Customer</div>
+        </div>
+
+        <div style="background: #f8fafc; border: 1px solid var(--border); border-radius: 10px; padding: 12px; margin-bottom: 12px;">
+          <div class="flex justify-between" style="font-size: 12px; margin-bottom: 6px;"><span>Gross Total:</span><b id="settleGrossVal">0.00 AED</b></div>
+          <div class="flex justify-between" style="font-size: 12px; margin-bottom: 6px;"><span>Advance Paid:</span><b id="settleAdvVal" style="color: var(--green);">0.00 AED</b></div>
+          <div class="flex justify-between" style="font-size: 15px; font-weight: 900; color: var(--red); border-top: 1px dashed var(--border-strong); padding-top: 8px;">
+            <span>Remaining Balance:</span><b id="settleBalVal">0.00 AED</b>
+          </div>
+        </div>
+
+        <div style="margin-bottom: 12px;">
+          <label class="label">Payment Mode for Balance</label>
+          <select id="settlePayMode" class="select">
+            <option value="Cash (نقداً)">💵 Cash (نقداً)</option>
+            <option value="Card (بطاقة)">💳 Card (بطاقة)</option>
+            <option value="Bank Transfer (تحويل بنكي)">🏦 Bank Transfer (تحويل بنكي)</option>
+          </select>
+        </div>
+
+        <div style="background: var(--green-soft); border: 1px solid #a7f3d0; border-radius: 8px; padding: 9px 11px; font-size: 11px; color: #065f46;">
+          ✅ Clears balance to <b>0.00 AED</b>, records delivery timestamp, and opens the 3-in-1 Print Center stamped with <b>PAID / مدفوع بالكامل</b>.
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-ghost" onclick="closeModal('settlementModal')">Cancel</button>
+        <button type="button" class="btn btn-emerald" onclick="confirmDeliverySettlement()">✅ Confirm Settlement &amp; Deliver</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================================
+       MODAL 7: CONFIRMATION DIALOG (REPLACES confirm()) (DIRECT CHILD OF <body>)
+       ========================================================================= -->
+  <div id="confirmActionModal" class="modal-backdrop" onclick="onBackdropClick(event, 'confirmActionModal')">
+    <div class="modal-card modal-sm">
+      <div class="modal-header">
+        <span class="modal-title" id="confirmActionTitle">Confirm Action</span>
+        <button type="button" class="modal-close" onclick="closeModal('confirmActionModal')" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <p id="confirmActionMessage" style="font-size: 13px; color: #334155;"></p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-ghost" onclick="closeModal('confirmActionModal')">Cancel</button>
+        <button type="button" class="btn btn-danger" id="confirmActionYesBtn">Confirm</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================================
+       STANDALONE JAVASCRIPT ENGINE
+       ========================================================================= -->
+  <script>
+    const DEFAULT_WEBHOOK = "https://script.google.com/macros/s/AKfycbySO0xDMdOHCj7ZCg4J7PTX2WEqzAwg1EQOp4_hO2-lix4YWy1OErchekuoNtpmc1QB/exec";
+    const STORAGE_KEY = "kifaf_couture_pos_v8";
+    const KIFAF_IDB_NAME = "KifafAtelierDB";
+    const KIFAF_IDB_STORE = "kv";
+
+    /* Safe Storage Wrappers */
+    function safeLsGet(k) { try { return window.localStorage ? localStorage.getItem(k) : null; } catch (e) { return null; } }
+    function safeLsSet(k, v) { try { if (window.localStorage) localStorage.setItem(k, v); return true; } catch (e) { return false; } }
+    function safeSsGet(k) { try { return window.sessionStorage ? sessionStorage.getItem(k) : null; } catch (e) { return null; } }
+    function safeSsSet(k, v) { try { if (window.sessionStorage) sessionStorage.setItem(k, v); } catch (e) {} }
+    function safeSsRemove(k) { try { if (window.sessionStorage) sessionStorage.removeItem(k); } catch (e) {} }
+
+    function getDefaultStaffAccounts() {
+      return [
+        { id: "st1", name: "Mubarak", role: "admin", roleLabel: "Owner / Admin", pin: "9988", avatar: "M" },
+        { id: "st2", name: "Fatima", role: "front_desk", roleLabel: "Front Desk / Sales", pin: "1234", avatar: "F" },
+        { id: "st3", name: "Master Raheem", role: "cutting_master", roleLabel: "Cutting Master", pin: "4455", avatar: "R" },
+        { id: "st4", name: "Ahmed", role: "delivery", roleLabel: "Tailor / POS", pin: "7788", avatar: "A" }
+      ];
+    }
+
+    function sanitizeStaffList(list) {
+      if (!Array.isArray(list) || !list.length) return getDefaultStaffAccounts();
+      const valid = list
+        .filter(s => s && typeof s === "object" && s.name && String(s.pin || "").replace(/\D/g, "").length === 4)
+        .map((s, idx) => ({
+          id: s.id || ("st_" + idx),
+          name: String(s.name).trim(),
+          role: s.role || "front_desk",
+          roleLabel: s.roleLabel || "Staff",
+          pin: String(s.pin).replace(/\D/g, "").slice(0, 4),
+          avatar: s.avatar || String(s.name).trim().charAt(0).toUpperCase()
+        }));
+      return valid.length ? valid : getDefaultStaffAccounts();
+    }
+
+    /* Programmatic Luxury Abaya Silhouette Generator for Sample Models */
+    function generateSampleAbayaArtwork(variant) {
+      const c = document.createElement("canvas");
+      c.width = 240; c.height = 240;
+      const ctx = c.getContext("2d");
+      const palettes = {
+        bisht: { fill: "#1e293b", trim: "#c5a059", bg: "#faf8f5" },
+        pearl: { fill: "#0f172a", trim: "#e2e8f0", bg: "#f8fafc" },
+        linen: { fill: "#475569", trim: "#d4af37", bg: "#faf8f5" },
+        velvet: { fill: "#312e81", trim: "#c5a059", bg: "#f5f3ff" }
+      };
+      const pal = palettes[variant] || palettes.bisht;
+      ctx.fillStyle = pal.bg; ctx.fillRect(0, 0, 240, 240);
+      ctx.fillStyle = pal.fill;
+      ctx.beginPath();
+      if (variant === "bisht") {
+        ctx.moveTo(96, 22); ctx.quadraticCurveTo(120, 34, 144, 22);
+        ctx.lineTo(205, 58); ctx.lineTo(192, 165); ctx.lineTo(175, 222);
+        ctx.lineTo(65, 222); ctx.lineTo(48, 165); ctx.lineTo(35, 58); ctx.closePath();
+      } else {
+        ctx.moveTo(98, 22); ctx.quadraticCurveTo(120, 36, 142, 22);
+        ctx.lineTo(174, 38); ctx.lineTo(208, 134); ctx.lineTo(182, 142);
+        ctx.lineTo(164, 92); ctx.lineTo(176, 222); ctx.lineTo(64, 222);
+        ctx.lineTo(76, 92); ctx.lineTo(58, 142); ctx.lineTo(32, 134);
+        ctx.lineTo(66, 38); ctx.closePath();
+      }
+      ctx.fill();
+      ctx.strokeStyle = pal.trim; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.moveTo(120, 32); ctx.lineTo(120, 220); ctx.stroke();
+      if (variant === "pearl") {
+        ctx.fillStyle = "#f8fafc";
+        for (let i = 0; i < 4; i++) {
+          ctx.beginPath(); ctx.arc(40 + i * 5, 134 + i * 2, 2.5, 0, Math.PI * 2); ctx.fill();
+          ctx.beginPath(); ctx.arc(200 - i * 5, 134 + i * 2, 2.5, 0, Math.PI * 2); ctx.fill();
+        }
+      }
+      const photoUrl = c.toDataURL("image/png");
+
+      /* Matching transparent PNG line-art sketch */
+      const sc = document.createElement("canvas");
+      sc.width = 240; sc.height = 240;
+      const sctx = sc.getContext("2d");
+      sctx.strokeStyle = "#0f172a"; sctx.lineWidth = 2.2;
+      sctx.beginPath();
+      if (variant === "bisht") {
+        sctx.moveTo(96, 22); sctx.quadraticCurveTo(120, 34, 144, 22);
+        sctx.lineTo(205, 58); sctx.lineTo(192, 165); sctx.lineTo(175, 222);
+        sctx.lineTo(65, 222); sctx.lineTo(48, 165); sctx.lineTo(35, 58); sctx.closePath();
+      } else {
+        sctx.moveTo(98, 22); sctx.quadraticCurveTo(120, 36, 142, 22);
+        sctx.lineTo(174, 38); sctx.lineTo(208, 134); sctx.lineTo(182, 142);
+        sctx.lineTo(164, 92); sctx.lineTo(176, 222); sctx.lineTo(64, 222);
+        sctx.lineTo(76, 92); sctx.lineTo(58, 142); sctx.lineTo(32, 134);
+        sctx.lineTo(66, 38); sctx.closePath();
+      }
+      sctx.stroke();
+      sctx.setLineDash([4, 4]);
+      sctx.beginPath(); sctx.moveTo(120, 32); sctx.lineTo(120, 220); sctx.stroke();
+      const sketchUrl = sc.toDataURL("image/png");
+      return { photoUrl, sketchUrl };
+    }
+
+    function getDefaultState() {
+      const a1 = generateSampleAbayaArtwork("bisht");
+      const a2 = generateSampleAbayaArtwork("pearl");
+      const a3 = generateSampleAbayaArtwork("linen");
+      const a4 = generateSampleAbayaArtwork("velvet");
+      return {
+        shop: {
+          name: "KIFAF COUTURE",
+          nameAr: "كفاف كوتور",
+          trn: "100482910400003",
+          phone: "+971 50 123 4567",
+          address: "Villa 14, Al Wasl Road, Jumeirah, Dubai, UAE",
+          logo: "",
+          webhookUrl: DEFAULT_WEBHOOK
+        },
+        staff: getDefaultStaffAccounts(),
+        tailors: [
+          { id: "t1", name: "Master Raheem (معلم رحيم)", rate: 45 },
+          { id: "t2", name: "Master Bilal (معلم بلال)", rate: 45 },
+          { id: "t3", name: "Master Ismail (معلم إسماعيل)", rate: 50 },
+          { id: "t4", name: "Master Tariq (معلم طارق)", rate: 45 }
+        ],
+        tailorPointer: 0,
+        activeStaffId: "st1",
+        categories: [
+          { id: "cat_abayas", name: "Abayas", color: "#b45309" },
+          { id: "cat_clothing", name: "Clothing", color: "#be123c" },
+          { id: "cat_accessories", name: "Accessories", color: "#0d9488" }
+        ],
+        products: [
+          { id: "p1", modelNumber: "KFF-101", barcode: "890100101", name: "Royal Nada Bisht", fabric: "Japanese Royal Nada", categoryId: "cat_abayas", sellPrice: 750, buyCost: 340, vat: 5, stock: 12, active: true, image: a1.photoUrl, sketchPng: a1.sketchUrl },
+          { id: "p2", modelNumber: "KFF-102", barcode: "890100102", name: "Pearl Cuff Classic", fabric: "Korean Zoom Crepe", categoryId: "cat_abayas", sellPrice: 680, buyCost: 290, vat: 5, stock: 10, active: true, image: a2.photoUrl, sketchPng: a2.sketchUrl },
+          { id: "p3", modelNumber: "KFF-103", barcode: "890100103", name: "Dubai Linen Open", fabric: "Premium Emirati Linen", categoryId: "cat_abayas", sellPrice: 590, buyCost: 245, vat: 5, stock: 8, active: true, image: a3.photoUrl, sketchPng: a3.sketchUrl },
+          { id: "p4", modelNumber: "KFF-104", barcode: "890100104", name: "Velvet Trim Formal", fabric: "Silk Velvet & Crepe", categoryId: "cat_abayas", sellPrice: 820, buyCost: 390, vat: 5, stock: 6, active: true, image: a4.photoUrl, sketchPng: a4.sketchUrl }
+        ],
+        orders: [],
+        retailSales: []
+      };
+    }
+
+    let state = (() => {
+      const def = getDefaultState();
+      try {
+        const raw = safeLsGet(STORAGE_KEY) || safeLsGet("kifaf_couture_pos_v7");
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && typeof parsed === "object") {
+            return Object.assign({}, def, parsed, {
+              shop: Object.assign({}, def.shop, parsed.shop || {}),
+              staff: sanitizeStaffList(parsed.staff),
+              products: Array.isArray(parsed.products) && parsed.products.length ? parsed.products : def.products,
+              categories: Array.isArray(parsed.categories) && parsed.categories.length ? parsed.categories : def.categories,
+              tailors: Array.isArray(parsed.tailors) && parsed.tailors.length ? parsed.tailors : def.tailors,
+              orders: Array.isArray(parsed.orders) ? parsed.orders : [],
+              retailSales: Array.isArray(parsed.retailSales) ? parsed.retailSales : []
+            });
+          }
+        }
+      } catch (e) {}
+      return def;
+    })();
+
+    /* Runtime UI Variables */
+    let currentView = "pos";
+    let selectedCategoryId = "all";
+    let retailCart = [];
+    let cartPayMode = "Cash";
+    let pinSelectedStaffId = state.staff[0].id;
+    let pinBuffer = "";
+    let pinAutoSubmitting = false;
+
+    let tempProductPhoto = "";
+    let tempProductSketchPng = "";
+
+    /* Bespoke Order Draft State */
+    let bespokeDraftMeta = {
+      invoiceNo: "KFF-" + Math.floor(1000 + Math.random() * 9000),
+      customerName: "",
+      mobile: "",
+      staff: state.staff[0].name,
+      deliveryDate: new Date(Date.now() + 86400000 * 7).toISOString().slice(0, 10),
+      advancePaid: 0
+    };
+    let bespokeDraftAbayas = [];
+    let modelSketchEngines = {};
+    let extraChartEngines = {};
+
+    let activeDocOrder = null;
+    let activeDocTab = "all";
+    let activePosReceipt = null;
+    let kotBannerInfo = null;
+    let pendingConfirmCallback = null;
+
+    /* =========================================================================
+       MODAL MANAGER (CENTERED, SCROLL-RESET, ESCAPE & BACKDROP CLOSE)
+       ========================================================================= */
+    function openModal(id) {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.classList.add("open");
+      const body = el.querySelector(".modal-body");
+      if (body) body.scrollTop = 0;
+      document.body.style.overflow = "hidden";
+    }
+
+    function closeModal(id) {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.classList.remove("open");
+      if (!document.querySelector(".modal-backdrop.open")) {
+        document.body.style.overflow = "";
+      }
+    }
+
+    function onBackdropClick(e, id) {
+      if (e.target && e.target.id === id) closeModal(id);
+    }
+
+    function askConfirm(title, message, onYes) {
+      document.getElementById("confirmActionTitle").textContent = title;
+      document.getElementById("confirmActionMessage").textContent = message;
+      pendingConfirmCallback = onYes;
+      document.getElementById("confirmActionYesBtn").onclick = () => {
+        closeModal("confirmActionModal");
+        if (typeof pendingConfirmCallback === "function") pendingConfirmCallback();
+        pendingConfirmCallback = null;
+      };
+      openModal("confirmActionModal");
+    }
+
+    /* =========================================================================
+       UTILITIES (TOAST, MONEY, DATES, AUDIO BELL, CODE-39 SVG, IMAGE UTILS)
+       ========================================================================= */
+    function showToast(msg, type = "") {
+      try {
+        const box = document.getElementById("toastBox");
+        if (!box) return;
+        const el = document.createElement("div");
+        el.className = "toast " + type;
+        el.textContent = msg;
+        box.appendChild(el);
+        setTimeout(() => { el.remove(); }, 3400);
+      } catch (e) {}
+    }
+
+    function fmtMoney(v) {
+      const n = parseFloat(v);
+      return (isNaN(n) ? 0 : n).toFixed(2) + " AED";
+    }
+
+    function fmtDateTime(iso) {
+      if (!iso) return "--";
+      try {
+        const d = new Date(iso);
+        if (isNaN(d.getTime())) return String(iso);
+        return d.toLocaleDateString("en-GB", { day: "2-digit", month: "2-digit", year: "numeric" }) +
+          " " + d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      } catch (e) { return String(iso); }
+    }
+
+    function sanitizeUaePhone(raw) {
+      let p = String(raw || "").replace(/\D/g, "");
+      if (p.startsWith("00971")) p = p.slice(2);
+      else if (p.startsWith("0")) p = "971" + p.slice(1);
+      else if (p && !p.startsWith("971")) p = "971" + p;
+      return p;
+    }
+
+    function getActiveStaff() {
+      state.staff = sanitizeStaffList(state.staff);
+      return state.staff.find(s => s.id === state.activeStaffId) || state.staff[0];
+    }
+
+    function getNextRotatedTailor() {
+      if (!state.tailors || !state.tailors.length) return { name: "Master Tailor", rate: 45 };
+      if (state.tailorPointer >= state.tailors.length) state.tailorPointer = 0;
+      const t = state.tailors[state.tailorPointer];
+      state.tailorPointer = (state.tailorPointer + 1) % state.tailors.length;
+      return t;
+    }
+
+    function playKotBell() {
+      try {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        const ctx = new AC();
+        if (ctx.state === "suspended") ctx.resume();
+        const beep = (freq, start, dur) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = "triangle";
+          osc.frequency.setValueAtTime(freq, ctx.currentTime + start);
+          gain.gain.setValueAtTime(0.001, ctx.currentTime + start);
+          gain.gain.exponentialRampToValueAtTime(0.32, ctx.currentTime + start + 0.03);
+          gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + start + dur);
+          osc.connect(gain); gain.connect(ctx.destination);
+          osc.start(ctx.currentTime + start); osc.stop(ctx.currentTime + start + dur);
+        };
+        beep(659.25, 0.0, 0.25);
+        beep(880.00, 0.14, 0.35);
+        beep(1318.51, 0.30, 0.55);
+      } catch (e) {}
+    }
+
+    const CODE39_MAP = {
+      "0": "nnnwwnwnn", "1": "wnnwnnnnw", "2": "nnwwnnnnw", "3": "wnwwnnnnn", "4": "nnnwwnnnw",
+      "5": "wnnwwnnnn", "6": "nnwwwnnnn", "7": "nnnwnnwnw", "8": "wnnwnnwnn", "9": "nnwwnnwnn",
+      "A": "wnnnnwnnw", "B": "nnwnnwnnw", "C": "wnwnnwnnn", "D": "nnnnwwnnw", "E": "wnnnwwnnn",
+      "F": "nnwnwwnnn", "G": "nnnnnwwnw", "H": "wnnnnwwnn", "I": "nnwnnwwnn", "J": "nnnnwwwnn",
+      "K": "wnnnnnnww", "L": "nnwnnnnww", "M": "wnwnnnnwn", "N": "nnnnwnnww", "O": "wnnnwnnwn",
+      "P": "nnwnwnnwn", "Q": "nnnnnnwww", "R": "wnnnnnwwn", "S": "nnwnnnwwn", "T": "nnnnwnwwn",
+      "U": "wwnnnnnnw", "V": "nwwnnnnnw", "W": "wwwnnnnnn", "X": "nwnnwnnnw", "Y": "wwnnwnnnn",
+      "Z": "nwwnwnnnn", "-": "nwnnnnwnw", ".": "wwnnnnwnn", " ": "nwwnnnwnn", "*": "nwnnwnwnn"
+    };
+
+    function generateCode39Svg(rawText, height = 34) {
+      const clean = String(rawText || "890100101").toUpperCase().replace(/[^0-9A-Z\-. ]/g, "");
+      const encoded = "*" + (clean || "890100101") + "*";
+      let x = 4;
+      const rects = [];
+      for (let i = 0; i < encoded.length; i++) {
+        const pattern = CODE39_MAP[encoded[i]] || CODE39_MAP["0"];
+        for (let j = 0; j < 9; j++) {
+          const w = pattern[j] === "w" ? 3 : 1;
+          if (j % 2 === 0) rects.push(`<rect x="${x}" y="0" width="${w}" height="${height}" fill="#000"/>`);
+          x += w;
+        }
+        x += 1;
+      }
+      return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${x + 4} ${height}" width="100%" height="${height}" preserveAspectRatio="none">${rects.join("")}</svg>`;
+    }
+
+    function compressImageFile(file, maxDim, quality, cb) {
+      const r = new FileReader();
+      r.onload = (ev) => {
+        const img = new Image();
+        img.onload = () => {
+          const s = Math.min(1, maxDim / Math.max(img.width, img.height));
+          const c = document.createElement("canvas");
+          c.width = Math.max(1, Math.round(img.width * s));
+          c.height = Math.max(1, Math.round(img.height * s));
+          c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+          cb(c.toDataURL("image/jpeg", quality));
+        };
+        img.src = ev.target.result;
+      };
+      r.readAsDataURL(file);
+    }
+
+    function convertPhotoToTransparentPngSketch(dataUrl, detailLevel, cb) {
+      const img = new Image();
+      img.onload = () => {
+        const s = Math.min(1, 280 / Math.max(img.width, img.height));
+        const w = Math.max(16, Math.round(img.width * s));
+        const h = Math.max(16, Math.round(img.height * s));
+        const c = document.createElement("canvas");
+        c.width = w; c.height = h;
+        const ctx = c.getContext("2d");
+        ctx.drawImage(img, 0, 0, w, h);
+        const src = ctx.getImageData(0, 0, w, h).data;
+        const gray = new Float32Array(w * h);
+        for (let i = 0; i < w * h; i++) {
+          gray[i] = 0.299 * src[i * 4] + 0.587 * src[i * 4 + 1] + 0.114 * src[i * 4 + 2];
+        }
+        const out = ctx.createImageData(w, h);
+        const thresh = 115 - detailLevel;
+        for (let y = 1; y < h - 1; y++) {
+          for (let x = 1; x < w - 1; x++) {
+            const idx = y * w + x;
+            const gx = -gray[idx - w - 1] + gray[idx - w + 1] - 2 * gray[idx - 1] + 2 * gray[idx + 1] - gray[idx + w - 1] + gray[idx + w + 1];
+            const gy = -gray[idx - w - 1] - 2 * gray[idx - w] - gray[idx - w + 1] + gray[idx + w - 1] + 2 * gray[idx + w] + gray[idx + w + 1];
+            const mag = Math.sqrt(gx * gx + gy * gy);
+            if (mag > thresh) {
+              out.data[idx * 4] = 15;
+              out.data[idx * 4 + 1] = 23;
+              out.data[idx * 4 + 2] = 42;
+              out.data[idx * 4 + 3] = Math.min(255, Math.round((mag - thresh) * 2.6));
+            }
+          }
+        }
+        ctx.clearRect(0, 0, w, h);
+        ctx.putImageData(out, 0, 0);
+        cb(c.toDataURL("image/png"));
+      };
+      img.src = dataUrl;
+    }
+
+    /* =========================================================================
+       INDEXEDDB + QUOTA-SAFE LOCALSTORAGE + ORDER RECOVERY
+       ========================================================================= */
+    function kifafIdbOpen() {
+      return new Promise((resolve, reject) => {
+        try {
+          if (!window.indexedDB) { reject(new Error("No IDB")); return; }
+          const req = indexedDB.open(KIFAF_IDB_NAME, 1);
+          req.onupgradeneeded = (e) => {
+            const db = e.target.result;
+            if (!db.objectStoreNames.contains(KIFAF_IDB_STORE)) db.createObjectStore(KIFAF_IDB_STORE);
+          };
+          req.onsuccess = () => resolve(req.result);
+          req.onerror = () => reject(req.error);
+        } catch (err) { reject(err); }
+      });
+    }
+
+    async function kifafIdbGet(key) {
+      try {
+        const db = await kifafIdbOpen();
+        return await new Promise((resolve, reject) => {
+          const tx = db.transaction(KIFAF_IDB_STORE, "readonly");
+          const req = tx.objectStore(KIFAF_IDB_STORE).get(key);
+          req.onsuccess = () => resolve(req.result);
+          req.onerror = () => reject(req.error);
+        });
+      } catch (e) { return null; }
+    }
+
+    async function kifafIdbSet(key, val) {
+      try {
+        const db = await kifafIdbOpen();
+        await new Promise((resolve, reject) => {
+          const tx = db.transaction(KIFAF_IDB_STORE, "readwrite");
+          tx.objectStore(KIFAF_IDB_STORE).put(val, key);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+        });
+      } catch (e) {}
+    }
+
+    function normalizeOrderRecord(o) {
+      if (!o || typeof o !== "object") return null;
+      const inv = String(o.invoiceNo || o.invoice || o.id || "").replace(/^#/, "").trim();
+      if (!inv) return null;
+      const gross = parseFloat(o.grossTotal ?? o.totalAmount ?? o.netTotal ?? 0) || 0;
+      const net = parseFloat(o.netTotal ?? (gross / 1.05)) || 0;
+      const vat = parseFloat(o.vat ?? (gross - net)) || 0;
+      const adv = parseFloat(o.advancePaid ?? 0) || 0;
+      const bal = o.balanceDue !== undefined && o.balanceDue !== null && o.balanceDue !== ""
+        ? parseFloat(o.balanceDue) || 0
+        : Math.max(0, gross - adv);
+      return {
+        invoiceNo: inv,
+        customerName: o.customerName || o.customer || "Customer",
+        mobile: String(o.mobile || o.phone || ""),
+        staff: o.staff || "Staff",
+        deliveryDate: o.deliveryDate || "",
+        netTotal: net.toFixed(2),
+        vat: vat.toFixed(2),
+        grossTotal: gross.toFixed(2),
+        advancePaid: adv.toFixed(2),
+        balanceDue: (o.status === "Delivered" ? 0 : bal).toFixed(2),
+        status: o.status || "In Cutting",
+        date: o.date || o.createdAt || new Date().toISOString(),
+        deliveredDate: o.deliveredDate || null,
+        deliveredPaymentMethod: o.deliveredPaymentMethod || o.paymentMode || null,
+        finalSettlementPaid: o.finalSettlementPaid || "0.00",
+        abayas: Array.isArray(o.abayas) ? o.abayas : []
+      };
+    }
+
+    function mergeOrdersSafely(primary, incoming) {
+      const map = new Map();
+      const ingest = (raw) => {
+        const norm = normalizeOrderRecord(raw);
+        if (!norm) return;
+        const key = norm.invoiceNo.toUpperCase();
+        if (!map.has(key)) { map.set(key, norm); return; }
+        const ex = map.get(key);
+        const exRich = (ex.abayas || []).some(a => a.photoData || a.modelSketchData || a.extraChartData);
+        const inRich = (norm.abayas || []).some(a => a.photoData || a.modelSketchData || a.extraChartData);
+        const merged = Object.assign({}, norm, ex);
+        if (!exRich && inRich) merged.abayas = norm.abayas;
+        else if (exRich) merged.abayas = ex.abayas;
+        if (ex.status === "Delivered" || norm.status === "Delivered") {
+          merged.status = "Delivered";
+          merged.balanceDue = "0.00";
+          merged.deliveredDate = ex.deliveredDate || norm.deliveredDate;
+          merged.deliveredPaymentMethod = ex.deliveredPaymentMethod || norm.deliveredPaymentMethod;
+        }
+        map.set(key, merged);
+      };
+      (primary || []).forEach(ingest);
+      (incoming || []).forEach(ingest);
+      return Array.from(map.values()).sort((a, b) => (Date.parse(b.date) || 0) - (Date.parse(a.date) || 0));
+    }
+
+    function recoverLegacyLocalStorageOrders() {
+      const keys = ["kifaf_orders", "kifaf_bespoke_orders", "kifaf_pos_orders", "orders", "kifaf_couture_pos_v7", "kifaf_couture_pos_v6"];
+      let found = [];
+      keys.forEach(k => {
+        try {
+          const raw = safeLsGet(k);
+          if (!raw) return;
+          const p = JSON.parse(raw);
+          if (Array.isArray(p)) found = found.concat(p);
+          else if (p && Array.isArray(p.orders)) found = found.concat(p.orders);
+        } catch (e) {}
+      });
+      if (found.length) state.orders = mergeOrdersSafely(state.orders, found);
+    }
+
+    function saveState() {
+      /* 1. Save full high-res data (with photos & sketches) to IndexedDB */
+      kifafIdbSet("kifaf_state", state);
+      kifafIdbSet("kifaf_orders", state.orders);
+
+      /* 2. Save quota-safe copy to localStorage (never blocks if Safari 5MB limit hit) */
+      try {
+        if (!safeLsSet(STORAGE_KEY, JSON.stringify(state))) throw new Error("Quota");
+        safeLsSet("kifaf_orders", JSON.stringify(state.orders));
+      } catch (e) {
+        try {
+          const light = JSON.parse(JSON.stringify(state));
+          light.orders.forEach(o => (o.abayas || []).forEach(a => {
+            a.photoData = ""; a.modelSketchBase = ""; a.modelSketchData = ""; a.extraChartData = "";
+          }));
+          light.products.forEach(p => { p.image = ""; p.sketchPng = ""; });
+          safeLsSet(STORAGE_KEY, JSON.stringify(light));
+          safeLsSet("kifaf_orders", JSON.stringify(light.orders));
+        } catch (err) {}
+      }
+    }
+
+    /* =========================================================================
+       4-DIGIT STAFF PIN LOGIN
+       ========================================================================= */
+    function renderPinStaffGrid() {
+      state.staff = sanitizeStaffList(state.staff);
+      const grid = document.getElementById("pinStaffGrid");
+      if (!grid) return;
+      if (!state.staff.some(s => s.id === pinSelectedStaffId)) pinSelectedStaffId = state.staff[0].id;
+      grid.innerHTML = state.staff.map(s => `
+        <button type="button" class="staff-pick-btn ${s.id === pinSelectedStaffId ? "active" : ""}" onclick="selectPinStaff('${s.id}')">
+          <div class="staff-mini-avatar">${s.avatar || s.name.charAt(0).toUpperCase()}</div>
+          <div style="min-width:0;">
+            <div style="font-weight:800; font-size:12.5px; color:var(--navy); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${s.name}</div>
+            <div style="font-size:10px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${s.roleLabel}</div>
+          </div>
+        </button>`).join("");
+      const active = state.staff.find(s => s.id === pinSelectedStaffId) || state.staff[0];
+      const lbl = document.getElementById("pinSelectedName");
+      if (lbl && active) lbl.textContent = active.name;
+    }
+
+    function selectPinStaff(id) {
+      pinSelectedStaffId = id; pinBuffer = ""; pinAutoSubmitting = false;
+      hidePinError(); renderPinDots(); renderPinStaffGrid();
+    }
+
+    function openPinModal(mandatory = true) {
+      pinBuffer = ""; pinAutoSubmitting = false;
+      state.staff = sanitizeStaffList(state.staff);
+      document.getElementById("pinCloseBtn").classList.toggle("hidden", !!mandatory);
+      hidePinError(); renderPinStaffGrid(); renderPinDots();
+      document.getElementById("pinLoginOverlay").classList.add("open");
+    }
+
+    function closePinModal() {
+      document.getElementById("pinLoginOverlay").classList.remove("open");
+      document.getElementById("appRoot").classList.remove("hidden");
+    }
+
+    function lockAndSwitchStaff() {
+      safeSsRemove("kifaf_pin_unlocked");
+      openPinModal(false);
+    }
+
+    function hidePinError() {
+      document.getElementById("pinErrorMsg").classList.add("hidden");
+      for (let i = 0; i < 4; i++) document.getElementById("pinDot" + i)?.classList.remove("error");
+    }
+
+    function showPinError(msg) {
+      const err = document.getElementById("pinErrorMsg");
+      err.textContent = msg; err.classList.remove("hidden");
+      for (let i = 0; i < 4; i++) document.getElementById("pinDot" + i)?.classList.add("error");
+      const card = document.getElementById("pinCardBox");
+      card.classList.remove("shake"); void card.offsetWidth; card.classList.add("shake");
+    }
+
+    function renderPinDots() {
+      for (let i = 0; i < 4; i++) {
+        const b = document.getElementById("pinDot" + i);
+        if (!b) continue;
+        b.textContent = i < pinBuffer.length ? "•" : "";
+        b.classList.toggle("filled", i < pinBuffer.length);
+        b.classList.remove("error");
+      }
+    }
+
+    function pinPress(digit) {
+      if (pinAutoSubmitting || pinBuffer.length >= 4) return;
+      pinBuffer += String(digit).replace(/\D/g, "").slice(0, 1);
+      hidePinError(); renderPinDots();
+      if (pinBuffer.length === 4) {
+        pinAutoSubmitting = true;
+        setTimeout(() => { pinAutoSubmitting = false; pinSubmit(); }, 100);
+      }
+    }
+    function pinBackspace() { pinAutoSubmitting = false; pinBuffer = pinBuffer.slice(0, -1); hidePinError(); renderPinDots(); }
+    function pinClear() { pinAutoSubmitting = false; pinBuffer = ""; hidePinError(); renderPinDots(); }
+
+    function pinSubmit() {
+      if (pinBuffer.length < 4) { showPinError("Enter all 4 digits."); return; }
+      const list = sanitizeStaffList(state.staff);
+      let matched = list.find(s => s.id === pinSelectedStaffId && String(s.pin) === pinBuffer)
+        || list.find(s => String(s.pin) === pinBuffer);
+      if (!matched) {
+        showPinError("Incorrect PIN. Try 9988, 1234, 4455, or 7788.");
+        pinBuffer = ""; setTimeout(renderPinDots, 260);
+        return;
+      }
+      state.activeStaffId = matched.id;
+      pinSelectedStaffId = matched.id;
+      pinBuffer = ""; renderPinDots();
+      saveState();
+      if (document.getElementById("pinSkipSessionChk")?.checked) safeSsSet("kifaf_pin_unlocked", matched.id);
+      closePinModal();
+      syncHeaderBranding();
+      showToast(`Welcome, ${matched.name}!`, "success");
+      if (matched.role === "cutting_master") navigateView("kot");
+      else navigateView("pos");
+    }
+
+    /* Keyboard Handler: PIN Entry + Escape Closes Top Modal */
+    document.addEventListener("keydown", (e) => {
+      if (document.getElementById("pinLoginOverlay").classList.contains("open")) {
+        if (e.key >= "0" && e.key <= "9") { e.preventDefault(); pinPress(e.key); }
+        else if (e.key === "Backspace") { e.preventDefault(); pinBackspace(); }
+        else if (e.key === "Escape") { e.preventDefault(); pinClear(); }
+        else if (e.key === "Enter") { e.preventDefault(); pinSubmit(); }
+        return;
+      }
+      if (e.key === "Escape") {
+        const openModals = Array.from(document.querySelectorAll(".modal-backdrop.open"));
+        if (openModals.length) closeModal(openModals[openModals.length - 1].id);
+      }
+    });
+
+    /* =========================================================================
+       NAVIGATION & HEADER SYNC
+       ========================================================================= */
+    function syncHeaderBranding() {
+      const sh = state.shop;
+      const st = getActiveStaff();
+      const logoHtml = sh.logo ? `<img src="${sh.logo}" alt="Logo">` : "✨";
+      document.getElementById("hdrLogo").innerHTML = logoHtml;
+      document.getElementById("pinBrandLogo").innerHTML = logoHtml;
+      document.getElementById("hdrShopName").textContent = sh.name;
+      document.getElementById("pinShopTitle").textContent = sh.name;
+      document.getElementById("hdrShopSub").textContent = `${sh.nameAr} • ${st.name} (${st.roleLabel})`;
+      document.getElementById("hdrStaffAvatar").textContent = st.avatar || st.name.charAt(0).toUpperCase();
+      updateBadges();
+    }
+
+    function updateBadges() {
+      const kotPending = state.orders.filter(o => o.status !== "Delivered" && o.status !== "Ready for Dispatch").length;
+      const pendingOrders = state.orders.filter(o => o.status !== "Delivered").length;
+      const b1 = document.getElementById("navKotBadge"); if (b1) b1.textContent = kotPending;
+      const b2 = document.getElementById("navOrdersBadge"); if (b2) b2.textContent = pendingOrders;
+    }
+
+    function navigateView(view) {
+      currentView = view;
+      document.querySelectorAll(".app-header .btn-nav[data-view]").forEach(btn => {
+        btn.classList.toggle("active", btn.getAttribute("data-view") === view);
+      });
+      const box = document.getElementById("mainViewContainer");
+      if (view === "pos") renderPosView(box);
+      else if (view === "bespoke") renderBespokeView(box);
+      else if (view === "orders") renderOrdersAndDeliveryView(box);
+      else if (view === "kot") renderKotView(box);
+      else if (view === "dashboard") renderDashboardView(box);
+      else if (view === "settings") renderSettingsView(box);
+      window.scrollTo({ top: 0, behavior: "instant" });
+    }
+
+    /* =========================================================================
+       BULLETPROOF MOBILE & PC PRINTING ENGINE
+       (1) #kifafDirectPrintMount + window.print() (inside user gesture!)
+       (2) 🪟 Open Print Tab standalone window with Print Now bar
+       ========================================================================= */
+    function buildStandalonePrintHtml(htmlBody, docTitle, pageSizeCss) {
+      return `<!DOCTYPE html><html lang="en" dir="ltr"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>${docTitle || "KIFAF Print"}</title><style>
+        @page { ${pageSizeCss || "size: A4 portrait; margin: 8mm;"} }
+        * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+        body { margin: 0; padding: 12px; background: #fff; color: #000; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; line-height: 1.45; }
+        .no-print-bar { display: flex; justify-content: space-between; align-items: center; gap: 10px; background: #0f172a; color: #fff; padding: 10px 16px; border-radius: 10px; margin-bottom: 14px; }
+        .no-print-btn { background: #c5a059; color: #fff; border: none; padding: 9px 18px; border-radius: 8px; font-weight: 800; font-size: 13px; cursor: pointer; }
+        img { max-width: 100%; }
+        .print-page-break { position: relative; background: #fff; color: #000; width: 100%; page-break-after: always; break-after: page; margin-bottom: 18px; }
+        .print-page-break:last-child { page-break-after: auto; break-after: auto; }
+        .luxury-paid-seal { position: absolute; top: 46%; right: 8%; transform: translate(0,-50%) rotate(-15deg); border: 4px double #dc2626; border-radius: 12px; padding: 8px 18px; text-align: center; background: rgba(254,242,242,0.92); box-shadow: 0 0 0 2px #dc2626; z-index: 20; }
+        .luxury-paid-seal .seal-en { font-size: 25px; font-weight: 900; color: #dc2626; letter-spacing: 3px; line-height: 1; font-family: Impact, "Arial Black", sans-serif; }
+        .luxury-paid-seal .seal-ar { font-size: 14px; font-weight: 900; color: #dc2626; margin-top: 2px; }
+        .luxury-paid-seal .seal-date { font-size: 9px; font-weight: 800; color: #991b1b; margin-top: 4px; padding-top: 2px; border-top: 1px dashed #dc2626; }
+        .barcode-sheet { display: flex; flex-wrap: wrap; gap: 3mm; }
+        .barcode-tag { background: #fff; color: #000; border: 1px dashed #94a3b8; border-radius: 4px; display: flex; flex-direction: column; align-items: center; justify-content: space-between; text-align: center; padding: 4px 6px; page-break-inside: avoid; }
+        .barcode-tag.size-50x30 { width: 50mm; height: 30mm; }
+        .barcode-tag.size-a4 { width: 64mm; height: 35mm; padding: 6px 8px; }
+        @media print { .no-print-bar { display: none !important; } body { padding: 0; } }
+      </style></head><body>
+        <div class="no-print-bar">
+          <div><b>${docTitle || "KIFAF COUTURE Print"}</b></div>
+          <div style="display:flex; gap:8px;">
+            <button class="no-print-btn" onclick="window.print()">🖨️ Print Now</button>
+            <button class="no-print-btn" style="background:#334155;" onclick="window.close()">✕ Close</button>
+          </div>
+        </div>
+        ${htmlBody}
+        <script>window.onload = function(){ setTimeout(function(){ try{ window.print(); }catch(e){} }, 220); };<\/script>
+      </body></html>`;
+    }
+
+    function executeDirectMobileAndPcPrint(htmlBody, docTitle, pageSizeCss, usePopupTab = false) {
+      if (usePopupTab) {
+        const popup = window.open("", "_blank");
+        if (popup && popup.document) {
+          popup.document.open();
+          popup.document.write(buildStandalonePrintHtml(htmlBody, docTitle, pageSizeCss));
+          popup.document.close();
+          return;
+        }
+        showToast("Popup blocked — using direct print...", "");
+      }
+
+      const mount = document.getElementById("kifafDirectPrintMount");
+      if (!mount) return;
+      const prevTitle = document.title;
+      if (docTitle) document.title = docTitle;
+      mount.innerHTML = htmlBody;
+
+      let printed = false;
+      const doPrint = () => {
+        if (printed) return;
+        printed = true;
+        const cleanup = () => { document.title = prevTitle; mount.innerHTML = ""; };
+        window.addEventListener("afterprint", cleanup, { once: true });
+        try {
+          window.print();
+          /* Fallback cleanup in case afterprint doesn't fire on some mobile browsers */
+          setTimeout(() => { if (document.title !== prevTitle) cleanup(); }, 4000);
+        } catch (err) {
+          cleanup();
+          showToast("Tap '🪟 Open Print Tab' to print", "error");
+        }
+      };
+
+      const imgs = Array.from(mount.querySelectorAll("img"));
+      const pending = imgs.filter(img => !img.complete);
+      if (!pending.length) {
+        requestAnimationFrame(doPrint);
+      } else {
+        let done = 0;
+        const onOne = () => { if (++done >= pending.length) doPrint(); };
+        pending.forEach(img => { img.onload = onOne; img.onerror = onOne; });
+        /* Max 300ms timeout so Safari keeps user-gesture context */
+        setTimeout(doPrint, 300);
+      }
+    }
+
+    /* =========================================================================
+       VIEW 1: RETAIL POS REGISTER
+       ========================================================================= */
+    function renderPosView(box) {
+      box.innerHTML = `
+        <div class="pos-shell">
+          <div>
+            <div class="pos-search-bar">
+              <span>🔍</span>
+              <input type="text" id="posSearchInput" placeholder="Search by Model Number (KFF-101), Barcode (890100101), or Name..." oninput="renderPosProductsGrid()">
+              <button type="button" class="btn btn-ghost btn-sm" onclick="document.getElementById('posSearchInput').value=''; renderPosProductsGrid();">Clear</button>
+            </div>
+            <div id="posCatPills" class="cat-pills-row"></div>
+            <div id="posProductsGrid" class="pos-products-grid"></div>
+          </div>
+
+          <aside class="pos-cart-card">
+            <div class="flex justify-between items-center" style="border-bottom: 1px solid var(--border); padding-bottom: 10px; margin-bottom: 10px;">
+              <span style="font-weight: 800; font-size: 14px;">🛍️ Retail POS Cart</span>
+              <button type="button" class="btn btn-ghost btn-sm" onclick="clearRetailCart()">Clear</button>
+            </div>
+            <div id="posCartItems" style="max-height: 300px; overflow-y: auto; margin-bottom: 12px;"></div>
+            <div style="border-top: 1px solid var(--border); padding-top: 10px;">
+              <div class="flex justify-between" style="font-size: 12px; color: var(--muted); margin-bottom: 4px;"><span>Subtotal (Excl. VAT)</span><span id="cartSubVal">0.00 AED</span></div>
+              <div class="flex justify-between" style="font-size: 12px; color: var(--muted); margin-bottom: 6px;"><span>UAE 5% VAT</span><span id="cartVatVal">0.00 AED</span></div>
+              <div class="flex justify-between" style="font-size: 16px; font-weight: 900; color: var(--navy); border-top: 1px dashed var(--border-strong); padding-top: 8px; margin-bottom: 10px;">
+                <span>Total (Inc. VAT)</span><span id="cartGrossVal" style="color: var(--gold-dark);">0.00 AED</span>
+              </div>
+              <div class="grid-3" style="margin-bottom: 10px;">
+                <button type="button" class="btn btn-sm ${cartPayMode === "Cash" ? "btn-primary" : "btn-outline"}" id="payModeCash" onclick="setCartPayMode('Cash')">💵 Cash</button>
+                <button type="button" class="btn btn-sm ${cartPayMode === "Card" ? "btn-primary" : "btn-outline"}" id="payModeCard" onclick="setCartPayMode('Card')">💳 Card</button>
+                <button type="button" class="btn btn-sm ${cartPayMode === "Transfer" ? "btn-primary" : "btn-outline"}" id="payModeTransfer" onclick="setCartPayMode('Transfer')">🏦 Transfer</button>
+              </div>
+              <button type="button" class="btn btn-emerald btn-lg w-full" onclick="checkoutRetailCart()">⚡ Pay &amp; Print 80mm Receipt</button>
+            </div>
+          </aside>
+        </div>`;
+      renderPosCatPills();
+      renderPosProductsGrid();
+      renderRetailCart();
+    }
+
+    function renderPosCatPills() {
+      const el = document.getElementById("posCatPills");
+      if (!el) return;
+      el.innerHTML = `
+        <button type="button" class="cat-pill ${selectedCategoryId === "all" ? "active" : ""}" onclick="selectedCategoryId='all'; renderPosCatPills(); renderPosProductsGrid();">All Models</button>
+        ${state.categories.map(c => `
+          <button type="button" class="cat-pill ${selectedCategoryId === c.id ? "active" : ""}" onclick="selectedCategoryId='${c.id}'; renderPosCatPills(); renderPosProductsGrid();">
+            <span class="cat-dot" style="background:${c.color};"></span>${c.name}
+          </button>`).join("")}`;
+    }
+
+    function renderPosProductsGrid() {
+      const grid = document.getElementById("posProductsGrid");
+      if (!grid) return;
+      const q = (document.getElementById("posSearchInput")?.value || "").trim().toLowerCase();
+      const filtered = state.products.filter(p => {
+        if (p.active === false) return false;
+        const matchCat = selectedCategoryId === "all" || p.categoryId === selectedCategoryId;
+        const matchQ = !q || (p.name || "").toLowerCase().includes(q) || (p.modelNumber || "").toLowerCase().includes(q) || (p.barcode || "").toLowerCase().includes(q);
+        return matchCat && matchQ;
+      });
+      if (!filtered.length) {
+        grid.innerHTML = `<div class="card text-center" style="grid-column:1/-1; padding:30px;"><div style="font-weight:800; margin-bottom:8px;">No matching models</div><button type="button" class="btn btn-primary" onclick="openProductModal()">➕ Add Model</button></div>`;
+        return;
+      }
+      grid.innerHTML = filtered.map(p => `
+        <div class="product-tile" onclick="addToRetailCart('${p.id}')">
+          <div class="product-tile-img">
+            <span class="model-pill">${p.modelNumber || "MODEL"}</span>
+            <button type="button" class="barcode-quick-btn" title="Print Barcode" onclick="event.stopPropagation(); openBarcodeModal('${p.id}');">🏷️</button>
+            ${p.image ? `<img src="${p.image}" alt="${p.name}">` : `<span style="font-size:38px;">👘</span>`}
+          </div>
+          <div style="padding:10px;">
+            <div style="font-weight:800; font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${p.name}</div>
+            <div style="font-size:10px; color:var(--muted); margin-bottom:6px;">BC: ${p.barcode || p.modelNumber}</div>
+            <div class="flex justify-between items-center">
+              <span style="font-weight:900; color:var(--gold-dark); font-size:13px;">${parseFloat(p.sellPrice).toFixed(2)} AED</span>
+              <span class="badge badge-slate">Stock: ${p.stock}</span>
+            </div>
+          </div>
+        </div>`).join("");
+    }
+
+    function addToRetailCart(id) {
+      const p = state.products.find(x => x.id === id);
+      if (!p) return;
+      const ex = retailCart.find(c => c.id === id);
+      if (ex) ex.qty++;
+      else retailCart.push({ id: p.id, modelNumber: p.modelNumber, name: p.name, price: parseFloat(p.sellPrice) || 0, qty: 1 });
+      renderRetailCart();
+    }
+    function changeCartQty(idx, delta) { retailCart[idx].qty += delta; if (retailCart[idx].qty <= 0) retailCart.splice(idx, 1); renderRetailCart(); }
+    function clearRetailCart() { retailCart = []; renderRetailCart(); }
+    function setCartPayMode(mode) {
+      cartPayMode = mode;
+      ["Cash", "Card", "Transfer"].forEach(m => {
+        const b = document.getElementById("payMode" + m);
+        if (b) b.className = "btn btn-sm " + (m === mode ? "btn-primary" : "btn-outline");
+      });
+    }
+
+    function renderRetailCart() {
+      const box = document.getElementById("posCartItems");
+      if (!box) return;
+      if (!retailCart.length) {
+        box.innerHTML = `<div class="text-center" style="padding:26px 10px; color:var(--muted); font-size:12px;">Tap any item to add to cart</div>`;
+        document.getElementById("cartSubVal").textContent = "0.00 AED";
+        document.getElementById("cartVatVal").textContent = "0.00 AED";
+        document.getElementById("cartGrossVal").textContent = "0.00 AED";
+        return;
+      }
+      let sub = 0;
+      box.innerHTML = retailCart.map((c, idx) => {
+        sub += c.price * c.qty;
+        return `
+          <div style="display:flex; justify-content:space-between; align-items:center; padding:8px; background:#f8fafc; border-radius:8px; margin-bottom:6px;">
+            <div style="min-width:0;">
+              <div style="font-weight:700; font-size:12px;">${c.name}</div>
+              <div style="font-size:10px; color:var(--muted);">${c.modelNumber} • ${c.price.toFixed(2)} AED</div>
+            </div>
+            <div class="flex items-center gap-1">
+              <button type="button" class="btn btn-outline btn-sm" style="min-height:26px; padding:2px 7px;" onclick="changeCartQty(${idx}, -1)">-</button>
+              <b style="min-width:20px; text-align:center;">${c.qty}</b>
+              <button type="button" class="btn btn-outline btn-sm" style="min-height:26px; padding:2px 7px;" onclick="changeCartQty(${idx}, 1)">+</button>
+            </div>
+          </div>`;
+      }).join("");
+      const vat = sub * 0.05;
+      document.getElementById("cartSubVal").textContent = fmtMoney(sub);
+      document.getElementById("cartVatVal").textContent = fmtMoney(vat);
+      document.getElementById("cartGrossVal").textContent = fmtMoney(sub + vat);
+    }
+
+    function checkoutRetailCart() {
+      if (!retailCart.length) { showToast("Add an item to cart first", "error"); return; }
+      const sub = retailCart.reduce((s, i) => s + i.price * i.qty, 0);
+      const vat = sub * 0.05;
+      const sale = {
+        receiptNo: "POS-" + Math.floor(1000 + Math.random() * 9000),
+        date: new Date().toISOString(),
+        staff: getActiveStaff().name,
+        paymentMode: cartPayMode,
+        items: JSON.parse(JSON.stringify(retailCart)),
+        subtotal: sub.toFixed(2),
+        vat: vat.toFixed(2),
+        grossTotal: (sub + vat).toFixed(2)
+      };
+      retailCart.forEach(c => {
+        const prod = state.products.find(p => p.id === c.id);
+        if (prod) prod.stock = Math.max(0, (parseInt(prod.stock, 10) || 0) - c.qty);
+      });
+      state.retailSales.unshift(sale);
+      saveState();
+      syncToGoogleSheets({ type: "POS_SALE", ...sale });
+      retailCart = [];
+      renderRetailCart();
+      renderPosProductsGrid();
+      openPosReceiptModal(sale);
+      showToast(`Sale ${sale.receiptNo} saved!`, "success");
+    }
+
+    function openPosReceiptModal(sale) {
+      activePosReceipt = sale;
+      const sh = state.shop;
+      document.getElementById("posReceiptPrintArea").innerHTML = `
+        <div style="text-align:center; border-bottom:1px dashed #000; padding-bottom:6px; margin-bottom:6px;">
+          ${sh.logo ? `<img src="${sh.logo}" style="max-height:38px; margin-bottom:4px;"><br>` : ""}
+          <div style="font-size:14px; font-weight:900;">${sh.name}</div>
+          <div style="font-size:11px; font-weight:700;">${sh.nameAr}</div>
+          <div style="font-size:9.5px;">${sh.address} | TRN: ${sh.trn}</div>
+          <div style="font-size:10px; font-weight:900; margin-top:3px;">SIMPLIFIED TAX INVOICE</div>
+        </div>
+        <div style="font-size:10.5px; margin-bottom:6px;">
+          <div><b>Receipt:</b> ${sale.receiptNo} | <b>Date:</b> ${fmtDateTime(sale.date)}</div>
+          <div><b>Cashier:</b> ${sale.staff} | <b>Pay:</b> ${sale.paymentMode}</div>
+        </div>
+        <table style="width:100%; border-collapse:collapse; font-size:10.5px; border-bottom:1px dashed #000; margin-bottom:6px;">
+          <thead><tr style="border-bottom:1px dashed #000;"><th style="text-align:left;">Item</th><th style="text-align:center;">Qty</th><th style="text-align:right;">Total</th></tr></thead>
+          <tbody>${sale.items.map(it => `<tr><td>${it.modelNumber ? `[${it.modelNumber}] ` : ""}${it.name}</td><td style="text-align:center;">${it.qty}</td><td style="text-align:right;">${(it.price * it.qty).toFixed(2)}</td></tr>`).join("")}</tbody>
+        </table>
+        <div style="font-size:10.5px;">
+          <div style="display:flex; justify-content:space-between;"><span>Subtotal:</span><span>${sale.subtotal} AED</span></div>
+          <div style="display:flex; justify-content:space-between;"><span>UAE 5% VAT:</span><span>${sale.vat} AED</span></div>
+          <div style="display:flex; justify-content:space-between; font-size:13px; font-weight:900; border-top:1px dashed #000; padding-top:4px; margin-top:4px;"><span>TOTAL:</span><span>${sale.grossTotal} AED</span></div>
+        </div>
+        <div style="text-align:center; margin-top:8px; border-top:1px dashed #000; padding-top:6px; font-size:9.5px;"><b>PAID (${sale.paymentMode})</b><br>Thank you for visiting ${sh.name}!</div>`;
+      openModal("posReceiptModal");
+    }
+
+    function printPosReceipt(usePopup = false) {
+      const area = document.getElementById("posReceiptPrintArea");
+      if (!area) return;
+      const body = `<div style="width:74mm; margin:0 auto; font-family:monospace; font-size:11px; line-height:1.4; color:#000;">${area.innerHTML}</div>`;
+      executeDirectMobileAndPcPrint(body, `${state.shop.name} - 80mm Receipt`, "size: 80mm auto; margin: 3mm;", usePopup);
+    }
+
+    function sharePosReceiptWhatsApp() {
+      if (!activePosReceipt) return;
+      const text = `*${state.shop.name} - Tax Receipt*\nReceipt: ${activePosReceipt.receiptNo}\nDate: ${fmtDateTime(activePosReceipt.date)}\nTotal (Inc. 5% VAT): ${activePosReceipt.grossTotal} AED`;
+      window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank");
+    }
+
+    /* =========================================================================
+       VIEW 2: BESPOKE TAILORING ORDER WORKSPACE (7 UAE MEASURES + COPY SIZES + SAVE)
+       ========================================================================= */
+    function createAbayaDraft(idx, copyFrom = null) {
+      const rot = getNextRotatedTailor();
+      return {
+        modelNumber: copyFrom ? copyFrom.modelNumber : ("KFF-10" + (idx + 1)),
+        barcode: copyFrom ? copyFrom.barcode : ("89010010" + (idx + 1)),
+        selectedModelLabel: "",
+        fabric: copyFrom ? copyFrom.fabric : "Japanese Royal Nada",
+        price: copyFrom ? copyFrom.price : 750,
+        assignedTailor: rot.name,
+        tailorPieceRate: rot.rate,
+        sheilaLength: copyFrom ? copyFrom.sheilaLength : "2.5m",
+        sheilaWidth: copyFrom ? copyFrom.sheilaWidth : '28"',
+        notes: copyFrom ? copyFrom.notes : "",
+        m: copyFrom
+          ? JSON.parse(JSON.stringify(copyFrom.m))
+          : { length: "56", chest: "22", waist: "20", hip: "24", sleeve: "28", armhole: "9.5", neckShoulder: "15.5" },
+        photoData: "",
+        modelSketchBase: "",
+        modelSketchData: "",
+        extraChartData: ""
+      };
+    }
+
+    function resetBespokeDraft() {
+      bespokeDraftMeta = {
+        invoiceNo: "KFF-" + Math.floor(1000 + Math.random() * 9000),
+        customerName: "",
+        mobile: "",
+        staff: getActiveStaff().name,
+        deliveryDate: new Date(Date.now() + 86400000 * 7).toISOString().slice(0, 10),
+        advancePaid: 0
+      };
+      bespokeDraftAbayas = [createAbayaDraft(0)];
+    }
+
+    function getCustomerLoyaltyMap() {
+      const map = {};
+      state.orders.forEach(o => {
+        const key = (o.mobile || "").replace(/\D/g, "") || (o.customerName || "").trim().toLowerCase();
+        if (!key) return;
+        if (!map[key]) map[key] = { name: o.customerName, mobile: o.mobile, count: 0, totalSpend: 0 };
+        map[key].count++;
+        map[key].totalSpend += parseFloat(o.grossTotal) || 0;
+      });
+      return map;
+    }
+
+    function isLoyalCustomer(name, phone) {
+      const cp = (phone || "").replace(/\D/g, "");
+      const cn = (name || "").trim().toLowerCase();
+      if (!cp && !cn) return false;
+      return Object.values(getCustomerLoyaltyMap()).some(c => {
+        const p = (c.mobile || "").replace(/\D/g, "");
+        return ((cp && p && (p.includes(cp) || cp.includes(p))) || (cn && (c.name || "").trim().toLowerCase() === cn)) && c.count >= 2;
+      });
+    }
+
+    function renderBespokeView(box) {
+      if (!bespokeDraftAbayas.length) resetBespokeDraft();
+      const vip = isLoyalCustomer(bespokeDraftMeta.customerName, bespokeDraftMeta.mobile);
+      box.innerHTML = `
+        <div class="card" style="background: var(--navy); color: #fff; border-color: var(--gold);">
+          <div class="flex justify-between items-center flex-wrap gap-2">
+            <div class="flex items-center gap-2 flex-wrap">
+              <h2 style="font-size: 16px; font-weight: 900; color: var(--gold);">✂️ New Bespoke Tailoring Order</h2>
+              <span class="badge badge-gold" id="bspInvoiceBadge">#${bespokeDraftMeta.invoiceNo}</span>
+              <span class="badge badge-amber ${vip ? "" : "hidden"}" id="bspVipBadge">👑 Loyal VIP</span>
+            </div>
+            <div class="flex gap-2 flex-wrap">
+              <button type="button" class="btn btn-nav" onclick="openCopySizesModal()">📋 Copy Sizes</button>
+              <button type="button" class="btn btn-nav" onclick="resetBespokeDraft(); renderBespokeView(document.getElementById('mainViewContainer')); showToast('New blank order started','');">🔄 Reset Form</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card" style="border-color: var(--gold); background: var(--amber-soft);">
+          <label class="label" style="color: #92400e;">🔍 Client Lookup (Search Past Mobile or Name — Auto-fills Customer &amp; 7 UAE Measurements)</label>
+          <div class="lookup-wrap">
+            <input type="text" id="bspCustSearch" class="input" placeholder="Type client mobile or name..." oninput="handleCustomerLookup(this.value)" autocomplete="off">
+            <div id="bspCustDropdown" class="lookup-dropdown"></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="grid-4">
+            <div><label class="label">Customer Name *</label><input type="text" id="bspCustName" class="input" value="${bespokeDraftMeta.customerName}" placeholder="e.g. Sheikha Mariam" oninput="bespokeDraftMeta.customerName=this.value; checkBespokeVipStatus();"></div>
+            <div><label class="label">WhatsApp / Mobile *</label><input type="tel" id="bspCustPhone" class="input" value="${bespokeDraftMeta.mobile}" placeholder="e.g. 050 123 4567" oninput="bespokeDraftMeta.mobile=this.value; checkBespokeVipStatus();"></div>
+            <div>
+              <label class="label">Stylist / Sales Staff</label>
+              <select id="bspStylist" class="select" onchange="bespokeDraftMeta.staff=this.value">
+                ${state.staff.map(s => `<option value="${s.name}" ${s.name === bespokeDraftMeta.staff ? "selected" : ""}>${s.name}</option>`).join("")}
+              </select>
+            </div>
+            <div><label class="label">Delivery Due Date</label><input type="date" id="bspDueDate" class="input" value="${bespokeDraftMeta.deliveryDate}" onchange="bespokeDraftMeta.deliveryDate=this.value"></div>
+          </div>
+        </div>
+
+        <div id="bspAbayasBox"></div>
+
+        <div class="flex gap-2 flex-wrap" style="margin-bottom: 14px;">
+          <button type="button" class="btn btn-outline" style="flex:1; border-style:dashed; border-color:var(--gold-dark); color:var(--gold-dark);" onclick="addAbayaCardDirect(false)">➕ Add Blank Abaya</button>
+          <button type="button" class="btn btn-gold" style="flex:1;" onclick="addAbayaCardDirect(true)">📋 + Add Abaya &amp; Copy Sizes from #1</button>
+          <button type="button" class="btn btn-primary" onclick="openCopySizesModal()">📋 Copy Sizes Popup</button>
+        </div>
+
+        <div class="card" style="border: 2px solid var(--gold);">
+          <div class="grid-5" style="margin-bottom: 14px;">
+            <div><label class="label">Net Total (AED)</label><input type="number" id="bspNetTotal" readonly class="input"></div>
+            <div><label class="label">UAE 5% VAT</label><input type="number" id="bspVatTotal" readonly class="input"></div>
+            <div><label class="label" style="color: var(--blue);">Gross Total</label><input type="number" id="bspGrossTotal" readonly class="input" style="color: var(--blue);"></div>
+            <div><label class="label">Advance Paid (AED)</label><input type="number" id="bspAdvancePaid" class="input" value="${bespokeDraftMeta.advancePaid}" oninput="bespokeDraftMeta.advancePaid=parseFloat(this.value)||0; recalcBespokeTotals();"></div>
+            <div><label class="label" style="color: var(--red);">Balance Due</label><input type="number" id="bspBalanceDue" readonly class="input" style="color: var(--red);"></div>
+          </div>
+          <button type="button" class="btn btn-emerald btn-lg w-full" style="font-size: 15px;" onclick="submitBespokeOrder()">
+            ✅ Save &amp; Confirm Order (Notify KOT &amp; Open 3-in-1 Print)
+          </button>
+        </div>`;
+
+      renderBespokeAbayaCards();
+      recalcBespokeTotals();
+    }
+
+    function checkBespokeVipStatus() {
+      const b = document.getElementById("bspVipBadge");
+      if (b) b.classList.toggle("hidden", !isLoyalCustomer(bespokeDraftMeta.customerName, bespokeDraftMeta.mobile));
+    }
+
+    function handleCustomerLookup(term) {
+      const dd = document.getElementById("bspCustDropdown");
+      if (!dd) return;
+      const q = (term || "").trim().toLowerCase();
+      if (q.length < 2) { dd.classList.remove("open"); return; }
+      const matches = state.orders.filter(o =>
+        (o.customerName || "").toLowerCase().includes(q) ||
+        (o.mobile || "").toLowerCase().includes(q) ||
+        (o.invoiceNo || "").toLowerCase().includes(q)
+      ).slice(0, 8);
+      dd.innerHTML = matches.length ? matches.map(o => `
+        <div class="lookup-item" onmousedown="fillFromPastOrder('${o.invoiceNo}')">
+          <div>
+            <div style="font-weight:800; font-size:12px;">${o.customerName} (${o.mobile})</div>
+            <div style="font-size:10px; color:var(--muted);">Inv: #${o.invoiceNo} • ${(o.abayas || []).length} pc(s) • ${o.grossTotal} AED</div>
+          </div>
+          <span class="badge badge-blue">Auto-Fill ➔</span>
+        </div>`).join("") : `<div style="padding:10px; font-size:12px; color:var(--muted); text-align:center;">No past records found</div>`;
+      dd.classList.add("open");
+    }
+
+    function fillFromPastOrder(invNo) {
+      const o = state.orders.find(x => x.invoiceNo === invNo);
+      if (!o) return;
+      bespokeDraftMeta.customerName = o.customerName || "";
+      bespokeDraftMeta.mobile = o.mobile || "";
+      document.getElementById("bspCustName").value = bespokeDraftMeta.customerName;
+      document.getElementById("bspCustPhone").value = bespokeDraftMeta.mobile;
+      document.getElementById("bspCustDropdown").classList.remove("open");
+      if (o.abayas && o.abayas.length && bespokeDraftAbayas[0]) {
+        const src = o.abayas[0];
+        bespokeDraftAbayas[0].m = Object.assign({ length: "56", chest: "22", waist: "20", hip: "24", sleeve: "28", armhole: "9.5", neckShoulder: "15.5" }, src.m || {});
+        bespokeDraftAbayas[0].sheilaLength = src.sheilaLength || "2.5m";
+        bespokeDraftAbayas[0].sheilaWidth = src.sheilaWidth || '28"';
+      }
+      checkBespokeVipStatus();
+      renderBespokeAbayaCards();
+      showToast(`Loaded past measurements for ${o.customerName}`, "success");
+    }
+
+    function syncCanvasesToDraft() {
+      bespokeDraftAbayas.forEach((ab, idx) => {
+        try {
+          const mEng = modelSketchEngines[idx];
+          if (mEng && (mEng.hasBase || mEng.hasStrokes)) {
+            const c = document.createElement("canvas");
+            c.width = 280; c.height = 280;
+            const ctx = c.getContext("2d");
+            ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, 280, 280);
+            ctx.drawImage(mEng.bg, 0, 0, 280, 280);
+            ctx.drawImage(mEng.fg, 0, 0, 280, 280);
+            ab.modelSketchData = c.toDataURL("image/png");
+          }
+        } catch (e) {}
+        try {
+          const eEng = extraChartEngines[idx];
+          if (eEng && eEng.hasStrokes) {
+            const c = document.createElement("canvas");
+            c.width = 280; c.height = 280;
+            const ctx = c.getContext("2d");
+            ctx.drawImage(eEng.bg, 0, 0, 280, 280);
+            ctx.drawImage(eEng.fg, 0, 0, 280, 280);
+            ab.extraChartData = c.toDataURL("image/jpeg", 0.72);
+          }
+        } catch (e) {}
+      });
+    }
+
+    function searchModelsForAbaya(idx, term) {
+      const dd = document.getElementById(`abModelDd_${idx}`);
+      if (!dd) return;
+      const q = (term || "").trim().toLowerCase();
+      const matches = state.products.filter(p => !q || (p.modelNumber || "").toLowerCase().includes(q) || (p.name || "").toLowerCase().includes(q) || (p.barcode || "").toLowerCase().includes(q)).slice(0, 10);
+      dd.innerHTML = matches.length ? matches.map(p => `
+        <div class="lookup-item" onmousedown="applyModelToDraft(${idx}, '${p.id}', true)">
+          <div class="flex items-center gap-2">
+            ${p.image ? `<img src="${p.image}" style="width:34px; height:34px; object-fit:contain; border:1px solid #e2e8f0; border-radius:6px;">` : "👘"}
+            <div>
+              <div style="font-weight:800; font-size:12px;"><span class="badge badge-gold">${p.modelNumber}</span> ${p.name}</div>
+              <div style="font-size:10px; color:var(--muted);">AED ${parseFloat(p.sellPrice).toFixed(2)}</div>
+            </div>
+          </div>
+          <span class="badge badge-blue">Select ➔</span>
+        </div>`).join("") : `<div style="padding:10px; font-size:12px; color:var(--muted);">No matching models</div>`;
+      dd.classList.add("open");
+    }
+
+    function applyModelToDraft(idx, prodId, rerender) {
+      const p = state.products.find(x => x.id === prodId);
+      if (!p || !bespokeDraftAbayas[idx]) return;
+      if (rerender) syncCanvasesToDraft();
+      const ab = bespokeDraftAbayas[idx];
+      ab.modelNumber = p.modelNumber || ab.modelNumber;
+      ab.barcode = p.barcode || ab.modelNumber;
+      ab.selectedModelLabel = `${ab.modelNumber} — ${p.name}`;
+      ab.fabric = p.fabric ? `${p.name} (${p.fabric})` : p.name;
+      ab.price = parseFloat(p.sellPrice) || 0;
+      ab.photoData = p.image || "";
+      ab.modelSketchBase = p.sketchPng || "";
+      ab.modelSketchData = p.sketchPng || "";
+      if (rerender) {
+        renderBespokeAbayaCards();
+        recalcBespokeTotals();
+        showToast(`Loaded model ${ab.modelNumber}`, "success");
+      }
+    }
+
+    function renderBespokeAbayaCards() {
+      const box = document.getElementById("bspAbayasBox");
+      if (!box) return;
+      modelSketchEngines = {};
+      extraChartEngines = {};
+
+      box.innerHTML = bespokeDraftAbayas.map((ab, idx) => `
+        <div class="card" style="border: 1.5px solid #cbd5e1;">
+          <div class="flex justify-between items-center flex-wrap gap-2" style="border-bottom:1px solid var(--border); padding-bottom:8px; margin-bottom:10px;">
+            <div class="flex items-center gap-2 flex-wrap">
+              <span class="badge badge-blue">Abaya #${idx + 1}</span>
+              <span class="badge badge-gold">MODEL: ${ab.modelNumber}</span>
+              <span class="badge badge-green">🧵 ${ab.assignedTailor}</span>
+            </div>
+            <div class="flex gap-1">
+              ${bespokeDraftAbayas.length > 1 ? `<button type="button" class="btn btn-outline btn-sm" onclick="openCopySizesModal(${idx})">📋 Copy Sizes</button>` : ""}
+              ${bespokeDraftAbayas.length > 1 ? `<button type="button" class="btn btn-danger btn-sm" onclick="removeAbayaDraft(${idx})">Remove</button>` : ""}
+            </div>
+          </div>
+
+          <div style="background: var(--blue-soft); border: 1px solid #bfdbfe; border-radius: 10px; padding: 10px; margin-bottom: 12px;">
+            <label class="label" style="color: #1d4ed8;">🔍 Model Search Auto-Load (Loads Photo, PNG Sketch &amp; Price)</label>
+            <div class="grid-2">
+              <div class="lookup-wrap">
+                <input type="text" class="input" value="${ab.selectedModelLabel || ""}" placeholder="Search KFF-101, Royal Nada..." oninput="searchModelsForAbaya(${idx}, this.value)" onfocus="searchModelsForAbaya(${idx}, this.value)" autocomplete="off">
+                <div class="lookup-dropdown" id="abModelDd_${idx}"></div>
+              </div>
+              <select class="select" onchange="if(this.value) applyModelToDraft(${idx}, this.value, true)">
+                <option value="">-- Quick Pick Model --</option>
+                ${state.products.map(p => `<option value="${p.id}" ${p.modelNumber === ab.modelNumber ? "selected" : ""}>${p.modelNumber} — ${p.name} (AED ${parseFloat(p.sellPrice).toFixed(0)})</option>`).join("")}
+              </select>
+            </div>
+          </div>
+
+          <div class="grid-4" style="margin-bottom: 12px;">
+            <div><label class="label">Model Number</label><input type="text" class="input" value="${ab.modelNumber}" oninput="bespokeDraftAbayas[${idx}].modelNumber = this.value.toUpperCase()"></div>
+            <div><label class="label">Abaya Name / Fabric</label><input type="text" class="input" value="${ab.fabric}" oninput="bespokeDraftAbayas[${idx}].fabric = this.value"></div>
+            <div><label class="label">Price (AED Excl. VAT)</label><input type="number" class="input" value="${ab.price}" oninput="bespokeDraftAbayas[${idx}].price = parseFloat(this.value) || 0; recalcBespokeTotals();"></div>
+            <div>
+              <label class="label">Tailor &amp; Piece Wage</label>
+              <div class="flex gap-1">
+                <select class="select" style="flex:2;" onchange="changeDraftTailor(${idx}, this.value)">
+                  ${state.tailors.map(t => `<option value="${t.name}" ${t.name === ab.assignedTailor ? "selected" : ""}>${t.name}</option>`).join("")}
+                </select>
+                <input type="number" class="input" style="flex:1;" value="${ab.tailorPieceRate}" oninput="bespokeDraftAbayas[${idx}].tailorPieceRate = parseFloat(this.value) || 0">
+              </div>
+            </div>
+          </div>
+
+          <!-- 7 UAE Measurements -->
+          <div style="background:#f8fafc; border:1px solid var(--border); border-radius:10px; padding:10px; margin-bottom:12px;">
+            <div style="font-size:11px; font-weight:800; color:var(--blue); margin-bottom:8px;">📏 7 UAE Measurements (المقاسات السبعة — Inches)</div>
+            <div class="grid-7">
+              <div><label class="label">1. Length</label><input class="input text-center" value="${ab.m.length || ""}" oninput="bespokeDraftAbayas[${idx}].m.length = this.value"></div>
+              <div><label class="label">2. Chest</label><input class="input text-center" value="${ab.m.chest || ""}" oninput="bespokeDraftAbayas[${idx}].m.chest = this.value"></div>
+              <div><label class="label">3. Waist</label><input class="input text-center" value="${ab.m.waist || ""}" oninput="bespokeDraftAbayas[${idx}].m.waist = this.value"></div>
+              <div><label class="label">4. Hip</label><input class="input text-center" value="${ab.m.hip || ""}" oninput="bespokeDraftAbayas[${idx}].m.hip = this.value"></div>
+              <div><label class="label">5. Sleeve</label><input class="input text-center" value="${ab.m.sleeve || ""}" oninput="bespokeDraftAbayas[${idx}].m.sleeve = this.value"></div>
+              <div><label class="label">6. Armhole</label><input class="input text-center" value="${ab.m.armhole || ""}" oninput="bespokeDraftAbayas[${idx}].m.armhole = this.value"></div>
+              <div><label class="label">7. Neck/Shldr</label><input class="input text-center" value="${ab.m.neckShoulder || ""}" oninput="bespokeDraftAbayas[${idx}].m.neckShoulder = this.value"></div>
+            </div>
+          </div>
+
+          <div class="grid-3" style="margin-bottom: 12px;">
+            <div>
+              <label class="label">Sheila Length</label>
+              <select class="select" onchange="bespokeDraftAbayas[${idx}].sheilaLength = this.value">
+                <option value="2.5m" ${ab.sheilaLength === "2.5m" ? "selected" : ""}>2.5 Meters</option>
+                <option value="2.25m" ${ab.sheilaLength === "2.25m" ? "selected" : ""}>2.25 Meters</option>
+                <option value="2.0m" ${ab.sheilaLength === "2.0m" ? "selected" : ""}>2.0 Meters</option>
+              </select>
+            </div>
+            <div>
+              <label class="label">Sheila Width</label>
+              <select class="select" onchange="bespokeDraftAbayas[${idx}].sheilaWidth = this.value">
+                <option value='28"' ${ab.sheilaWidth === '28"' ? "selected" : ""}>28 Inches</option>
+                <option value='22"' ${ab.sheilaWidth === '22"' ? "selected" : ""}>22 Inches</option>
+                <option value='30"' ${ab.sheilaWidth === '30"' ? "selected" : ""}>30 Inches</option>
+              </select>
+            </div>
+            <div><label class="label">Tailoring Notes</label><input type="text" class="input" value="${ab.notes}" placeholder="Snap buttons, French cuffs..." oninput="bespokeDraftAbayas[${idx}].notes = this.value"></div>
+          </div>
+
+          <!-- 3 Visuals: Model Photo, Interactive PNG Sketch, Extra Custom Drawing Chart -->
+          <div class="grid-3">
+            <div style="background:#f8fafc; border:1px solid var(--border); border-radius:10px; padding:10px;">
+              <div style="font-size:11.5px; font-weight:800; margin-bottom:6px;">📷 1. Model Photo</div>
+              <div style="height:190px; border:2px dashed #cbd5e1; border-radius:10px; background:#fff; display:flex; align-items:center; justify-content:center; overflow:hidden; margin-bottom:8px;">
+                ${ab.photoData ? `<img src="${ab.photoData}" style="max-width:100%; max-height:100%; object-fit:contain;">` : `<span style="font-size:11px; color:var(--muted); padding:10px;">Pick model or upload</span>`}
+              </div>
+              <div class="flex gap-1">
+                <input type="file" accept="image/*" capture="environment" class="input" style="padding:4px 6px;" onchange="uploadDraftRefPhoto(${idx}, event)">
+                ${ab.photoData ? `<button type="button" class="btn btn-danger btn-sm" onclick="clearDraftRefPhoto(${idx})">✕</button>` : ""}
+              </div>
+            </div>
+
+            <div style="background:#f8fafc; border:1px solid var(--border); border-radius:10px; padding:10px;">
+              <div style="font-size:11.5px; font-weight:800; margin-bottom:6px;">🖼️ 2. Model PNG Sketch (Draw)</div>
+              <div class="sketch-box png-checkered" style="max-width:190px;">
+                <canvas id="abModelBg_${idx}" width="280" height="280"></canvas>
+                <canvas id="abModelFg_${idx}" width="280" height="280"></canvas>
+              </div>
+              <div class="flex gap-1">
+                <select class="select" onchange="setModelTool(${idx}, this.value)">
+                  <option value="red">🖍️ Red</option>
+                  <option value="black">✒️ Black</option>
+                  <option value="gold">✨ Gold</option>
+                  <option value="eraser">🧽 Erase</option>
+                </select>
+                <button type="button" class="btn btn-outline btn-sm" onclick="clearModelAnnotations(${idx})">Clear</button>
+              </div>
+            </div>
+
+            <div style="background: var(--amber-soft); border: 1px solid #fcd34d; border-radius: 10px; padding: 10px;">
+              <div style="font-size:11.5px; font-weight:800; color:#92400e; margin-bottom:6px;">✏️ 3. Extra Drawing Chart</div>
+              <div class="sketch-box" style="max-width:190px; border-color:#f59e0b;">
+                <canvas id="abExtraBg_${idx}" width="280" height="280"></canvas>
+                <canvas id="abExtraFg_${idx}" width="280" height="280"></canvas>
+              </div>
+              <div class="flex gap-1">
+                <select class="select" onchange="setExtraTool(${idx}, this.value)">
+                  <option value="black">✒️ Black</option>
+                  <option value="gold">✨ Gold</option>
+                  <option value="red">🖍️ Red</option>
+                  <option value="eraser">🧽 Erase</option>
+                </select>
+                <button type="button" class="btn btn-outline btn-sm" onclick="clearExtraChart(${idx})">Clear</button>
+              </div>
+            </div>
+          </div>
+        </div>`).join("");
+
+      requestAnimationFrame(() => {
+        bespokeDraftAbayas.forEach((_, idx) => { initModelCanvas(idx); initExtraCanvas(idx); });
+      });
+    }
+
+    function changeDraftTailor(idx, name) {
+      bespokeDraftAbayas[idx].assignedTailor = name;
+      const t = state.tailors.find(x => x.name === name);
+      if (t) bespokeDraftAbayas[idx].tailorPieceRate = t.rate;
+      syncCanvasesToDraft();
+      renderBespokeAbayaCards();
+    }
+
+    function uploadDraftRefPhoto(idx, e) {
+      const f = e.target.files[0]; if (!f) return;
+      syncCanvasesToDraft();
+      compressImageFile(f, 440, 0.75, (url) => { bespokeDraftAbayas[idx].photoData = url; renderBespokeAbayaCards(); });
+    }
+    function clearDraftRefPhoto(idx) { syncCanvasesToDraft(); bespokeDraftAbayas[idx].photoData = ""; renderBespokeAbayaCards(); }
+
+    function bindPointerCanvas(fg, eng) {
+      const pos = (e) => {
+        const r = fg.getBoundingClientRect();
+        return { x: (e.clientX - r.left) * (fg.width / r.width), y: (e.clientY - r.top) * (fg.height / r.height) };
+      };
+      fg.onpointerdown = (e) => { fg.setPointerCapture(e.pointerId); eng.drawing = true; eng.hasStrokes = true; const p = pos(e); eng.fgCtx.beginPath(); eng.fgCtx.moveTo(p.x, p.y); };
+      fg.onpointermove = (e) => {
+        if (!eng.drawing) return;
+        const p = pos(e);
+        if (eng.tool === "eraser") { eng.fgCtx.globalCompositeOperation = "destination-out"; eng.fgCtx.lineWidth = 14; }
+        else { eng.fgCtx.globalCompositeOperation = "source-over"; eng.fgCtx.lineWidth = 2.5; eng.fgCtx.strokeStyle = eng.tool === "gold" ? "#b45309" : (eng.tool === "red" ? "#dc2626" : "#0f172a"); }
+        eng.fgCtx.lineCap = "round"; eng.fgCtx.lineJoin = "round"; eng.fgCtx.lineTo(p.x, p.y); eng.fgCtx.stroke();
+      };
+      fg.onpointerup = () => { eng.drawing = false; };
+      fg.onpointercancel = () => { eng.drawing = false; };
+    }
+
+    function initModelCanvas(idx) {
+      const bg = document.getElementById(`abModelBg_${idx}`);
+      const fg = document.getElementById(`abModelFg_${idx}`);
+      if (!bg || !fg) return;
+      const bgCtx = bg.getContext("2d");
+      const fgCtx = fg.getContext("2d");
+      bgCtx.clearRect(0, 0, bg.width, bg.height);
+      const ab = bespokeDraftAbayas[idx];
+      const src = ab.modelSketchData || ab.modelSketchBase || "";
+      const eng = { bg, fg, fgCtx, drawing: false, tool: "red", hasBase: !!src, hasStrokes: false };
+      modelSketchEngines[idx] = eng;
+      if (src) {
+        const img = new Image();
+        img.onload = () => {
+          const s = Math.min((bg.width - 12) / img.width, (bg.height - 12) / img.height);
+          bgCtx.drawImage(img, (bg.width - img.width * s) / 2, (bg.height - img.height * s) / 2, img.width * s, img.height * s);
+        };
+        img.src = src;
+      }
+      bindPointerCanvas(fg, eng);
+    }
+    function setModelTool(idx, tool) { if (modelSketchEngines[idx]) modelSketchEngines[idx].tool = tool; }
+    function clearModelAnnotations(idx) {
+      const eng = modelSketchEngines[idx]; if (!eng) return;
+      eng.fgCtx.clearRect(0, 0, eng.fg.width, eng.fg.height); eng.hasStrokes = false;
+      bespokeDraftAbayas[idx].modelSketchData = bespokeDraftAbayas[idx].modelSketchBase || "";
+      initModelCanvas(idx);
+    }
+
+    function drawAbayaOutlineBg(ctx, w, h) {
+      ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = "#94a3b8"; ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(w * 0.41, h * 0.08); ctx.quadraticCurveTo(w * 0.50, h * 0.14, w * 0.59, h * 0.08);
+      ctx.lineTo(w * 0.72, h * 0.14); ctx.lineTo(w * 0.87, h * 0.54); ctx.lineTo(w * 0.76, h * 0.57);
+      ctx.lineTo(w * 0.69, h * 0.37); ctx.lineTo(w * 0.73, h * 0.92); ctx.lineTo(w * 0.27, h * 0.92);
+      ctx.lineTo(w * 0.31, h * 0.37); ctx.lineTo(w * 0.24, h * 0.57); ctx.lineTo(w * 0.13, h * 0.54);
+      ctx.lineTo(w * 0.28, h * 0.14); ctx.closePath(); ctx.stroke();
+      ctx.save(); ctx.strokeStyle = "#cbd5e1"; ctx.setLineDash([5, 5]);
+      ctx.beginPath(); ctx.moveTo(w * 0.50, h * 0.12); ctx.lineTo(w * 0.50, h * 0.92); ctx.stroke(); ctx.restore();
+    }
+
+    function initExtraCanvas(idx) {
+      const bg = document.getElementById(`abExtraBg_${idx}`);
+      const fg = document.getElementById(`abExtraFg_${idx}`);
+      if (!bg || !fg) return;
+      drawAbayaOutlineBg(bg.getContext("2d"), bg.width, bg.height);
+      const fgCtx = fg.getContext("2d");
+      const ab = bespokeDraftAbayas[idx];
+      const eng = { bg, fg, fgCtx, drawing: false, tool: "black", hasStrokes: !!ab.extraChartData };
+      extraChartEngines[idx] = eng;
+      if (ab.extraChartData) { const img = new Image(); img.onload = () => fgCtx.drawImage(img, 0, 0, fg.width, fg.height); img.src = ab.extraChartData; }
+      bindPointerCanvas(fg, eng);
+    }
+    function setExtraTool(idx, tool) { if (extraChartEngines[idx]) extraChartEngines[idx].tool = tool; }
+    function clearExtraChart(idx) {
+      const eng = extraChartEngines[idx]; if (!eng) return;
+      eng.fgCtx.clearRect(0, 0, eng.fg.width, eng.fg.height); eng.hasStrokes = false;
+      bespokeDraftAbayas[idx].extraChartData = "";
+    }
+
+    function addAbayaCardDirect(copyFromFirst) {
+      syncCanvasesToDraft();
+      const src = copyFromFirst ? bespokeDraftAbayas[0] : null;
+      bespokeDraftAbayas.push(createAbayaDraft(bespokeDraftAbayas.length, src));
+      renderBespokeAbayaCards();
+      recalcBespokeTotals();
+      showToast(copyFromFirst ? "Added Abaya with sizes copied from #1!" : "Added blank Abaya card", "success");
+    }
+
+    function removeAbayaDraft(idx) {
+      if (bespokeDraftAbayas.length <= 1) return;
+      syncCanvasesToDraft();
+      bespokeDraftAbayas.splice(idx, 1);
+      renderBespokeAbayaCards();
+      recalcBespokeTotals();
+    }
+
+    /* Centered Copy Sizes Popup Modal */
+    function openCopySizesModal(sourceIdx = 0) {
+      syncCanvasesToDraft();
+      const body = document.getElementById("copySizesBody");
+      const footer = document.getElementById("copySizesFooter");
+      if (bespokeDraftAbayas.length < 2) {
+        body.innerHTML = `<p style="font-size:13px; color:#334155;">You currently have 1 Abaya in this order. Would you like to add Abaya #2 and copy all 7 UAE measurements &amp; Sheila sizes from Abaya #1?</p>`;
+        footer.innerHTML = `
+          <button type="button" class="btn btn-ghost" onclick="closeModal('copySizesModal')">Cancel</button>
+          <button type="button" class="btn btn-outline" onclick="closeModal('copySizesModal'); addAbayaCardDirect(false);">Add Blank</button>
+          <button type="button" class="btn btn-primary" onclick="closeModal('copySizesModal'); addAbayaCardDirect(true);">📋 Add &amp; Copy Sizes</button>`;
+        openModal("copySizesModal");
+        return;
+      }
+
+      const src = bespokeDraftAbayas[sourceIdx] || bespokeDraftAbayas[0];
+      body.innerHTML = `
+        <div style="margin-bottom:10px; font-size:12.5px; color:#334155;">
+          Copy <b>7 UAE Measurements</b> (Len ${src.m.length}, Chest ${src.m.chest}, Waist ${src.m.waist}, Hip ${src.m.hip}, Sleeve ${src.m.sleeve}, Armhole ${src.m.armhole}, Neck/Shldr ${src.m.neckShoulder}) &amp; Sheila (${src.sheilaLength} × ${src.sheilaWidth}) from <b>Abaya #${sourceIdx + 1}</b> to:
+        </div>
+        <div style="display:flex; flex-direction:column; gap:8px;">
+          ${bespokeDraftAbayas.map((ab, i) => i === sourceIdx ? "" : `
+            <label style="display:flex; align-items:center; gap:8px; padding:9px 11px; border:1px solid var(--border); border-radius:9px; background:#f8fafc; cursor:pointer;">
+              <input type="checkbox" class="copy-size-target" value="${i}" checked style="width:17px; height:17px; accent-color:var(--blue);">
+              <span style="font-weight:700; font-size:12.5px;">Abaya #${i + 1} (${ab.modelNumber} — ${ab.fabric})</span>
+            </label>`).join("")}
+        </div>`;
+      footer.innerHTML = `
+        <button type="button" class="btn btn-ghost" onclick="closeModal('copySizesModal')">Cancel</button>
+        <button type="button" class="btn btn-primary" onclick="applyCopySizesFrom(${sourceIdx})">📋 Copy Sizes Now</button>`;
+      openModal("copySizesModal");
+    }
+
+    function applyCopySizesFrom(sourceIdx) {
+      const src = bespokeDraftAbayas[sourceIdx];
+      if (!src) return;
+      const targets = Array.from(document.querySelectorAll(".copy-size-target:checked")).map(cb => parseInt(cb.value, 10));
+      if (!targets.length) { showToast("Select at least one target Abaya", "error"); return; }
+      targets.forEach(tIdx => {
+        if (!bespokeDraftAbayas[tIdx]) return;
+        bespokeDraftAbayas[tIdx].m = JSON.parse(JSON.stringify(src.m));
+        bespokeDraftAbayas[tIdx].sheilaLength = src.sheilaLength;
+        bespokeDraftAbayas[tIdx].sheilaWidth = src.sheilaWidth;
+        bespokeDraftAbayas[tIdx].notes = src.notes;
+      });
+      closeModal("copySizesModal");
+      renderBespokeAbayaCards();
+      showToast(`Copied sizes to ${targets.length} Abaya(s)!`, "success");
+    }
+
+    function recalcBespokeTotals() {
+      const net = bespokeDraftAbayas.reduce((s, a) => s + (parseFloat(a.price) || 0), 0);
+      const vat = net * 0.05;
+      const gross = net + vat;
+      const adv = parseFloat(bespokeDraftMeta.advancePaid) || 0;
+      const elNet = document.getElementById("bspNetTotal");
+      if (elNet) elNet.value = net.toFixed(2);
+      const elVat = document.getElementById("bspVatTotal");
+      if (elVat) elVat.value = vat.toFixed(2);
+      const elGross = document.getElementById("bspGrossTotal");
+      if (elGross) elGross.value = gross.toFixed(2);
+      const elBal = document.getElementById("bspBalanceDue");
+      if (elBal) elBal.value = Math.max(0, gross - adv).toFixed(2);
+    }
+
+    /* Bulletproof Bespoke Order Save */
+    function submitBespokeOrder() {
+      const nameEl = document.getElementById("bspCustName");
+      const phoneEl = document.getElementById("bspCustPhone");
+      const name = (nameEl?.value || bespokeDraftMeta.customerName || "").trim();
+      const phone = (phoneEl?.value || bespokeDraftMeta.mobile || "").trim();
+
+      if (!name) {
+        showToast("Please enter Customer Name", "error");
+        if (nameEl) nameEl.focus();
+        return;
+      }
+      if (!phone) {
+        showToast("Please enter WhatsApp / Mobile Number", "error");
+        if (phoneEl) phoneEl.focus();
+        return;
+      }
+
+      syncCanvasesToDraft();
+      recalcBespokeTotals();
+
+      const net = bespokeDraftAbayas.reduce((s, a) => s + (parseFloat(a.price) || 0), 0);
+      const vat = net * 0.05;
+      const gross = net + vat;
+      const adv = parseFloat(document.getElementById("bspAdvancePaid")?.value || bespokeDraftMeta.advancePaid || 0) || 0;
+      const bal = Math.max(0, gross - adv);
+
+      const order = {
+        invoiceNo: bespokeDraftMeta.invoiceNo,
+        customerName: name,
+        mobile: phone,
+        staff: document.getElementById("bspStylist")?.value || bespokeDraftMeta.staff || getActiveStaff().name,
+        deliveryDate: document.getElementById("bspDueDate")?.value || bespokeDraftMeta.deliveryDate || "",
+        netTotal: net.toFixed(2),
+        vat: vat.toFixed(2),
+        grossTotal: gross.toFixed(2),
+        advancePaid: adv.toFixed(2),
+        balanceDue: bal.toFixed(2),
+        status: "In Cutting",
+        date: new Date().toISOString(),
+        deliveredDate: null,
+        deliveredPaymentMethod: null,
+        finalSettlementPaid: "0.00",
+        abayas: JSON.parse(JSON.stringify(bespokeDraftAbayas))
+      };
+
+      state.orders.unshift(order);
+      saveState();
+      syncToGoogleSheets({
+        type: "BESPOKE_ORDER", invoiceNo: order.invoiceNo, customerName: order.customerName, mobile: order.mobile,
+        staff: order.staff, deliveryDate: order.deliveryDate, grossTotal: order.grossTotal,
+        advancePaid: order.advancePaid, balanceDue: order.balanceDue, status: order.status,
+        models: order.abayas.map(a => a.modelNumber).join(", "), pieces: order.abayas.length
+      });
+
+      playKotBell();
+      kotBannerInfo = { invoiceNo: order.invoiceNo, customerName: order.customerName, pieces: order.abayas.length };
+      updateBadges();
+
+      /* Clear form immediately to prevent duplicate submissions */
+      resetBespokeDraft();
+      if (currentView === "bespoke") renderBespokeView(document.getElementById("mainViewContainer"));
+
+      showToast(`✅ Order #${order.invoiceNo} saved & sent to Cutting KOT!`, "success");
+      openDocPrintModal(order, "all");
+    }
+
+    /* =========================================================================
+       3-IN-1 PRINTABLE DOCUMENTS & DELIVERY SETTLEMENT
+       ========================================================================= */
+    function buildPaidSealHtml(o) {
+      const isPaid = parseFloat(o.balanceDue) <= 0 || o.status === "Delivered";
+      if (!isPaid) return "";
+      return `
+        <div class="luxury-paid-seal">
+          <div class="seal-en">PAID</div>
+          <div class="seal-ar">مدفوع بالكامل</div>
+          <div class="seal-date">${fmtDateTime(o.deliveredDate || o.date)}</div>
+        </div>`;
+    }
+
+    function buildCustomerCopyHtml(o) {
+      const sh = state.shop;
+      const isPaid = parseFloat(o.balanceDue) <= 0 || o.status === "Delivered";
+      return `
+        <div style="position:relative; padding:4px;">
+          ${buildPaidSealHtml(o)}
+          <div style="text-align:center; border-bottom:2px solid #000; padding-bottom:8px; margin-bottom:10px;">
+            ${sh.logo ? `<img src="${sh.logo}" style="max-height:46px; margin-bottom:4px;"><br>` : ""}
+            <h2 style="font-size:17px; font-weight:900; margin:0;">${sh.name} — ${sh.nameAr}</h2>
+            <div style="font-size:10px; color:#333;">${sh.address} | Tel: ${sh.phone} | TRN: ${sh.trn}</div>
+            <div style="font-size:12px; font-weight:900; margin-top:4px; background:#000; color:#fff; display:inline-block; padding:2px 10px; border-radius:4px;">CUSTOMER COPY — UAE 5% TAX INVOICE</div>
+          </div>
+          <div style="display:flex; justify-content:space-between; font-size:12px; margin-bottom:10px;">
+            <div><b>Customer:</b> ${o.customerName}<br><b>Mobile:</b> ${o.mobile}</div>
+            <div style="text-align:right;"><b>Invoice:</b> #${o.invoiceNo}<br><b>Due Date:</b> ${o.deliveryDate || "-"}<br>${o.deliveredDate ? `<b style="color:#047857;">Delivered: ${fmtDateTime(o.deliveredDate)}</b>` : ""}</div>
+          </div>
+          <table style="width:100%; border-collapse:collapse; font-size:12px; margin-bottom:10px; border:1px solid #cbd5e1;">
+            <thead><tr style="background:#f1f5f9;"><th style="padding:6px; text-align:left;">Model &amp; Description</th><th style="padding:6px; text-align:center;">Qty</th><th style="padding:6px; text-align:right;">Price (AED)</th></tr></thead>
+            <tbody>${(o.abayas || []).map((ab, i) => `<tr style="border-top:1px solid #cbd5e1;"><td style="padding:6px;"><b>[${ab.modelNumber || "-"}]</b> Abaya #${i + 1} — ${ab.fabric}</td><td style="padding:6px; text-align:center;">1</td><td style="padding:6px; text-align:right;">${parseFloat(ab.price || 0).toFixed(2)}</td></tr>`).join("")}</tbody>
+          </table>
+          <div style="text-align:right; font-size:12px; line-height:1.6;">
+            <div>Net Total: <b>${o.netTotal} AED</b></div>
+            <div>UAE 5% VAT: <b>${o.vat} AED</b></div>
+            <div style="font-size:14px; font-weight:900; border-top:1px solid #000; padding-top:4px;">Gross Total: ${o.grossTotal} AED</div>
+            <div>Advance Paid: <b>${o.advancePaid} AED</b></div>
+            <div style="font-size:14px; font-weight:900; color:${isPaid ? "#047857" : "#dc2626"};">Balance Due: ${isPaid ? "0.00 AED (FULLY PAID)" : o.balanceDue + " AED"}</div>
+          </div>
+        </div>`;
+    }
+
+    function buildCuttingGatePassHtml(o) {
+      const sh = state.shop;
+      return `
+        <div style="position:relative; padding:4px;">
+          <div style="display:flex; justify-content:space-between; border-bottom:2px solid #000; padding-bottom:8px; margin-bottom:10px;">
+            <div>
+              <h2 style="font-size:16px; font-weight:900; margin:0;">${sh.name} — CUTTING MASTER GATE PASS</h2>
+              <div style="font-size:11px; color:#333;">بطاقة الورشة والقص • ZERO CUSTOMER PRICES</div>
+            </div>
+            <div style="text-align:right; font-size:12px;">
+              <div><b>Invoice:</b> #${o.invoiceNo}</div>
+              <div><b>Due Date:</b> ${o.deliveryDate || "-"}</div>
+              <div><b>Stylist:</b> ${o.staff}</div>
+            </div>
+          </div>
+          <div style="background:#f1f5f9; padding:7px 10px; border-radius:6px; font-size:12px; font-weight:700; margin-bottom:10px;">
+            Customer: ${o.customerName} (${o.mobile}) • Total Pieces: ${(o.abayas || []).length}
+          </div>
+          ${(o.abayas || []).map((ab, i) => `
+            <div style="border:1.5px solid #334155; border-radius:8px; padding:10px; margin-bottom:10px; page-break-inside:avoid;">
+              <div style="display:flex; justify-content:space-between; font-size:12px; font-weight:900; background:#e2e8f0; padding:5px 8px; border-radius:4px; margin-bottom:8px;">
+                <span>Piece #${i + 1} • MODEL: ${ab.modelNumber || "-"} (${ab.fabric})</span>
+                <span>🧵 ${ab.assignedTailor || "Tailor"} | Wage: ${ab.tailorPieceRate || 0} AED</span>
+              </div>
+              <table style="width:100%; text-align:center; font-size:11px; border-collapse:collapse; border:1px solid #94a3b8; margin-bottom:8px;">
+                <thead><tr style="background:#f8fafc;"><th>Length</th><th>Chest</th><th>Waist</th><th>Hip</th><th>Sleeve</th><th>Armhole</th><th>Neck/Shldr</th></tr></thead>
+                <tbody><tr style="font-weight:900; font-size:13px;"><td>${ab.m?.length || "-"}</td><td>${ab.m?.chest || ab.m?.body || "-"}</td><td>${ab.m?.waist || ab.m?.belowBody || "-"}</td><td>${ab.m?.hip || ab.m?.bottom || "-"}</td><td>${ab.m?.sleeve || ab.m?.handLength || "-"}</td><td>${ab.m?.armhole || ab.m?.regal || "-"}</td><td>${ab.m?.neckShoulder || ab.m?.handOpen || "-"}</td></tr></tbody>
+              </table>
+              <div style="font-size:11px; margin-bottom:6px;"><b>Sheila:</b> ${ab.sheilaLength || "-"} × ${ab.sheilaWidth || "-"} ${ab.notes ? `| <b>Notes:</b> ${ab.notes}` : ""}</div>
+              <div style="display:flex; gap:10px; flex-wrap:wrap;">
+                ${ab.photoData ? `<div><div style="font-size:9px; font-weight:700;">1. Model Photo</div><img src="${ab.photoData}" style="height:95px; border:1px solid #cbd5e1; border-radius:4px;"></div>` : ""}
+                ${ab.modelSketchData ? `<div><div style="font-size:9px; font-weight:700;">2. PNG Sketch</div><img src="${ab.modelSketchData}" style="height:95px; border:1px solid #cbd5e1; border-radius:4px;"></div>` : ""}
+                ${ab.extraChartData ? `<div><div style="font-size:9px; font-weight:700;">3. Extra Chart</div><img src="${ab.extraChartData}" style="height:95px; border:1px solid #cbd5e1; border-radius:4px;"></div>` : ""}
+              </div>
+            </div>`).join("")}
+        </div>`;
+    }
+
+    function buildDeliveryTimeSlipHtml(o) {
+      const sh = state.shop;
+      const isPaid = parseFloat(o.balanceDue) <= 0 || o.status === "Delivered";
+      return `
+        <div style="position:relative; padding:4px;">
+          ${buildPaidSealHtml(o)}
+          <div style="text-align:center; border-bottom:2px solid #000; padding-bottom:8px; margin-bottom:10px;">
+            <h2 style="font-size:16px; font-weight:900; margin:0;">${sh.name} — DELIVERY TIME SLIP</h2>
+            <div style="font-size:11px; color:#333;">إيصال التسليم وتحصيل المتبقي</div>
+          </div>
+          <div style="display:flex; justify-content:space-between; font-size:12px; margin-bottom:12px;">
+            <div><b>Invoice:</b> #${o.invoiceNo}<br><b>Customer:</b> ${o.customerName}<br><b>Mobile:</b> ${o.mobile}</div>
+            <div style="text-align:right;"><b>Scheduled Due:</b> ${o.deliveryDate || "-"}<br><b>Status:</b> ${o.status}<br>${o.deliveredDate ? `<b style="color:#047857;">Delivered On: ${fmtDateTime(o.deliveredDate)}</b>` : ""}</div>
+          </div>
+          <div style="border:2px solid ${isPaid ? "#059669" : "#dc2626"}; border-radius:10px; padding:12px; background:${isPaid ? "#ecfdf5" : "#fef2f2"}; margin-bottom:16px;">
+            <div style="display:flex; justify-content:space-between; font-size:12px; margin-bottom:4px;"><span>Gross Total (Inc. 5% VAT):</span><b>${o.grossTotal} AED</b></div>
+            <div style="display:flex; justify-content:space-between; font-size:12px; margin-bottom:6px;"><span>Advance Collected:</span><b>${o.advancePaid} AED</b></div>
+            <div style="display:flex; justify-content:space-between; font-size:16px; font-weight:900; color:${isPaid ? "#047857" : "#dc2626"}; border-top:1px dashed #64748b; padding-top:6px;">
+              <span>BALANCE TO COLLECT:</span><span>${isPaid ? "0.00 AED (PAID)" : o.balanceDue + " AED"}</span>
+            </div>
+            ${o.deliveredPaymentMethod ? `<div style="font-size:11px; margin-top:4px;">Payment Mode: <b>${o.deliveredPaymentMethod}</b></div>` : ""}
+          </div>
+          <div style="display:flex; justify-content:space-between; margin-top:28px; font-size:11px;">
+            <div style="width:44%; border-top:1px solid #000; padding-top:4px; text-align:center;">Customer Signature / توقيع العميل</div>
+            <div style="width:44%; border-top:1px solid #000; padding-top:4px; text-align:center;">Staff Signature / توقيع الموظف</div>
+          </div>
+        </div>`;
+    }
+
+    function openDocPrintModal(order, tab = "all") {
+      if (!order) return;
+      activeDocOrder = order;
+      switchDocTab(tab);
+      openModal("docPrintModal");
+    }
+
+    function switchDocTab(tab) {
+      activeDocTab = tab;
+      ["all", "customer", "kot", "delivery"].forEach(t => {
+        const btn = document.getElementById("docTab" + t.charAt(0).toUpperCase() + t.slice(1));
+        if (btn) btn.className = "btn btn-sm " + (t === tab ? "btn-primary" : "btn-outline");
+      });
+      const o = activeDocOrder;
+      const area = document.getElementById("docPrintArea");
+      if (!o || !area) return;
+      if (tab === "all") {
+        area.innerHTML = `
+          <div class="print-page-preview"><span class="print-page-tag">Page 1 of 3 • Customer Copy</span>${buildCustomerCopyHtml(o)}</div>
+          <div class="print-page-preview"><span class="print-page-tag">Page 2 of 3 • Cutting Master Gate Pass</span>${buildCuttingGatePassHtml(o)}</div>
+          <div class="print-page-preview"><span class="print-page-tag">Page 3 of 3 • Delivery Time Slip</span>${buildDeliveryTimeSlipHtml(o)}</div>`;
+      } else if (tab === "customer") area.innerHTML = `<div class="print-page-preview">${buildCustomerCopyHtml(o)}</div>`;
+      else if (tab === "kot") area.innerHTML = `<div class="print-page-preview">${buildCuttingGatePassHtml(o)}</div>`;
+      else area.innerHTML = `<div class="print-page-preview">${buildDeliveryTimeSlipHtml(o)}</div>`;
+    }
+
+    function printBespokeDocuments(mode = "all", usePopup = false) {
+      const o = activeDocOrder;
+      if (!o) { showToast("No order selected", "error"); return; }
+      let html = "";
+      if (mode === "all") {
+        html = `<div class="print-page-break">${buildCustomerCopyHtml(o)}</div><div class="print-page-break">${buildCuttingGatePassHtml(o)}</div><div class="print-page-break">${buildDeliveryTimeSlipHtml(o)}</div>`;
+      } else if (mode === "customer") html = `<div class="print-page-break">${buildCustomerCopyHtml(o)}</div>`;
+      else if (mode === "kot") html = `<div class="print-page-break">${buildCuttingGatePassHtml(o)}</div>`;
+      else html = `<div class="print-page-break">${buildDeliveryTimeSlipHtml(o)}</div>`;
+      executeDirectMobileAndPcPrint(html, `${state.shop.name} - #${o.invoiceNo}`, "size: A4 portrait; margin: 8mm;", usePopup);
+    }
+
+    function shareDocWhatsApp() {
+      const o = activeDocOrder; if (!o) return;
+      const phone = sanitizeUaePhone(o.mobile);
+      const isPaid = parseFloat(o.balanceDue) <= 0 || o.status === "Delivered";
+      const text = isPaid
+        ? `عزيزتي ${o.customerName}، شكراً لاستلام طلبك (#${o.invoiceNo}) من ${state.shop.name} ✨\n• الإجمالي: ${o.grossTotal} درهم\n• المتبقي: 0.00 درهم (مدفوع بالكامل ✅)`
+        : `عزيزتي ${o.customerName}، تم تأكيد طلبك (#${o.invoiceNo}) في ${state.shop.name} ✨\n• الإجمالي مع الضريبة: ${o.grossTotal} درهم\n• المتبقي للدفع: ${o.balanceDue} درهم\n• موعد الاستلام: ${o.deliveryDate}`;
+      window.open(`https://wa.me/${phone}?text=${encodeURIComponent(text)}`, "_blank");
+    }
+
+    /* =========================================================================
+       MODEL INVENTORY & BARCODE TAG PRINTER
+       ========================================================================= */
+    function getNextModelNumber() {
+      let maxN = 100;
+      state.products.forEach(p => { const m = String(p.modelNumber || "").match(/(\d+)$/); if (m) maxN = Math.max(maxN, parseInt(m[1], 10)); });
+      return "KFF-" + (maxN + 1);
+    }
+    function getNextBarcodeNumber() {
+      let maxB = 890100100;
+      state.products.forEach(p => { const n = parseInt(String(p.barcode || "").replace(/\D/g, ""), 10); if (!isNaN(n) && n >= 890100100) maxB = Math.max(maxB, n); });
+      return String(maxB + 1);
+    }
+
+    function openProductModal(editId = null) {
+      const catSel = document.getElementById("prodCategory");
+      catSel.innerHTML = state.categories.map(c => `<option value="${c.id}">${c.name}</option>`).join("");
+      tempProductPhoto = ""; tempProductSketchPng = "";
+      document.getElementById("prodSketchThreshold").value = "50";
+      document.getElementById("prodSketchSliderVal").textContent = "50%";
+
+      if (editId) {
+        const p = state.products.find(x => x.id === editId); if (!p) return;
+        document.getElementById("productModalTitle").textContent = `✏️ Edit Model: ${p.modelNumber}`;
+        document.getElementById("prodEditId").value = p.id;
+        document.getElementById("prodModelNumber").value = p.modelNumber || "";
+        document.getElementById("prodBarcode").value = p.barcode || "";
+        document.getElementById("prodName").value = p.name || "";
+        catSel.value = p.categoryId || "cat_abayas";
+        document.getElementById("prodSellPrice").value = p.sellPrice || "";
+        document.getElementById("prodBuyCost").value = p.buyCost || "";
+        document.getElementById("prodStock").value = p.stock ?? 10;
+        document.getElementById("prodFabric").value = p.fabric || "";
+        tempProductPhoto = p.image || "";
+        tempProductSketchPng = p.sketchPng || "";
+      } else {
+        document.getElementById("productModalTitle").textContent = "➕ Add New Abaya Model / Product";
+        document.getElementById("prodEditId").value = "";
+        document.getElementById("prodModelNumber").value = getNextModelNumber();
+        document.getElementById("prodBarcode").value = getNextBarcodeNumber();
+        document.getElementById("prodName").value = "";
+        catSel.value = "cat_abayas";
+        document.getElementById("prodSellPrice").value = "";
+        document.getElementById("prodBuyCost").value = "";
+        document.getElementById("prodStock").value = "10";
+        document.getElementById("prodFabric").value = "";
+      }
+      renderProductModalPreviews();
+      openModal("productModal");
+    }
+
+    function renderProductModalPreviews() {
+      document.getElementById("prodImgBox").innerHTML = tempProductPhoto ? `<img src="${tempProductPhoto}" alt="Photo">` : `<span style="font-size:12px; color:var(--muted); padding:10px;">📷 Click to Upload Photo</span>`;
+      document.getElementById("prodSketchBox").innerHTML = tempProductSketchPng ? `<img src="${tempProductSketchPng}" alt="Sketch">` : `<span style="font-size:12px; color:var(--muted); padding:10px;">✨ Auto-converts from photo</span>`;
+    }
+
+    function handleProductPhotoUpload(e) {
+      const f = e.target.files[0]; if (!f) return;
+      compressImageFile(f, 360, 0.78, (url) => { tempProductPhoto = url; renderProductModalPreviews(); regenerateModelSketch(true); });
+      e.target.value = "";
+    }
+
+    function handleCustomPngUpload(e) {
+      const f = e.target.files[0]; if (!f) return;
+      const r = new FileReader();
+      r.onload = (ev) => { tempProductSketchPng = ev.target.result; renderProductModalPreviews(); showToast("Custom PNG sketch loaded!", "success"); };
+      r.readAsDataURL(f);
+      e.target.value = "";
+    }
+
+    function onSketchSliderInput(val) {
+      document.getElementById("prodSketchSliderVal").textContent = val + "%";
+      if (tempProductPhoto) regenerateModelSketch(false);
+    }
+
+    function regenerateModelSketch(notify) {
+      if (!tempProductPhoto) { if (notify) showToast("Upload a photo first", "error"); return; }
+      const lvl = parseInt(document.getElementById("prodSketchThreshold").value, 10) || 50;
+      convertPhotoToTransparentPngSketch(tempProductPhoto, lvl, (png) => {
+        tempProductSketchPng = png; renderProductModalPreviews();
+        if (notify) showToast("✨ PNG sketch generated!", "success");
+      });
+    }
+
+    function downloadModelSketchPng() {
+      if (!tempProductSketchPng) { showToast("No PNG sketch yet", "error"); return; }
+      const a = document.createElement("a");
+      a.href = tempProductSketchPng;
+      a.download = `${(document.getElementById("prodModelNumber").value || "model")}_sketch.png`;
+      a.click();
+    }
+
+    function saveProductModel() {
+      const modelNumber = document.getElementById("prodModelNumber").value.trim().toUpperCase();
+      const barcode = (document.getElementById("prodBarcode").value.trim() || getNextBarcodeNumber()).toUpperCase();
+      const name = document.getElementById("prodName").value.trim();
+      const sellPrice = parseFloat(document.getElementById("prodSellPrice").value);
+      if (!modelNumber || !name) { showToast("Enter Model Number and Name", "error"); return; }
+
+      const editId = document.getElementById("prodEditId").value;
+      const payload = {
+        id: editId || ("p_" + Date.now()),
+        modelNumber, barcode, name,
+        fabric: document.getElementById("prodFabric").value.trim(),
+        categoryId: document.getElementById("prodCategory").value,
+        sellPrice: isNaN(sellPrice) ? 0 : sellPrice,
+        buyCost: parseFloat(document.getElementById("prodBuyCost").value) || 0,
+        vat: 5,
+        stock: parseInt(document.getElementById("prodStock").value, 10) || 0,
+        active: true,
+        image: tempProductPhoto,
+        sketchPng: tempProductSketchPng
+      };
+      if (editId) {
+        const idx = state.products.findIndex(p => p.id === editId);
+        if (idx >= 0) state.products[idx] = payload;
+      } else state.products.unshift(payload);
+      saveState();
+      closeModal("productModal");
+      if (currentView === "pos") renderPosProductsGrid();
+      else if (currentView === "dashboard") navigateView("dashboard");
+      showToast(`Model ${modelNumber} saved!`, "success");
+    }
+
+    function buildBarcodeLabelHtml(product, sizeClass, inclVat) {
+      const base = parseFloat(product.sellPrice) || 0;
+      const price = inclVat ? base * 1.05 : base;
+      const code = (product.barcode || product.modelNumber || "890100101").toUpperCase();
+      const svgH = sizeClass === "size-50x30" ? 30 : 38;
+      return `
+        <div class="barcode-tag ${sizeClass}">
+          <div style="font-size:${sizeClass === "size-50x30" ? "8.5px" : "10px"}; font-weight:900; width:100%; border-bottom:1px solid #cbd5e1; padding-bottom:2px;">${state.shop.name} / ${state.shop.nameAr}</div>
+          <div style="width:100%; display:flex; justify-content:space-between; align-items:center; font-size:${sizeClass === "size-50x30" ? "9px" : "10px"}; margin-top:2px;">
+            <b style="background:#000; color:#fff; padding:1px 5px; border-radius:3px;">${product.modelNumber}</b>
+            <span style="font-weight:700; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:56%;">${product.name}</span>
+          </div>
+          <div style="width:100%; padding:2px 0;">
+            ${generateCode39Svg(code, svgH)}
+            <div style="font-family:monospace; font-size:9.5px; font-weight:800; letter-spacing:1.5px;">${code}</div>
+          </div>
+          <div style="font-size:${sizeClass === "size-50x30" ? "11px" : "13px"}; font-weight:900; width:100%; border-top:1px dashed #cbd5e1; padding-top:2px;">
+            AED ${price.toFixed(2)} <span style="font-size:8px; font-weight:600;">${inclVat ? "(Incl. VAT)" : "(Net)"}</span>
+          </div>
+        </div>`;
+    }
+
+    function openBarcodeModal(prodId = null) {
+      const sel = document.getElementById("bcModalModelSelect");
+      sel.innerHTML = state.products.map(p => `<option value="${p.id}">${p.modelNumber} — ${p.name} (AED ${parseFloat(p.sellPrice).toFixed(0)})</option>`).join("");
+      if (prodId && state.products.some(p => p.id === prodId)) sel.value = prodId;
+      renderBarcodeModalPreview();
+      openModal("barcodeModal");
+    }
+
+    function renderBarcodeModalPreview() {
+      const p = state.products.find(x => x.id === document.getElementById("bcModalModelSelect").value) || state.products[0];
+      if (!p) return;
+      const sizeClass = document.getElementById("bcModalSizeSelect").value;
+      const qty = Math.max(1, Math.min(24, parseInt(document.getElementById("bcModalQty").value, 10) || 1));
+      const inclVat = document.getElementById("bcModalInclVat").checked;
+      let html = "";
+      for (let i = 0; i < qty; i++) html += buildBarcodeLabelHtml(p, sizeClass, inclVat);
+      document.getElementById("barcodeLabelsSheet").innerHTML = html;
+    }
+
+    function printBarcodeTags(usePopup = false) {
+      const area = document.getElementById("barcodePrintArea"); if (!area) return;
+      const sizeClass = document.getElementById("bcModalSizeSelect")?.value || "size-50x30";
+      const pageCss = sizeClass === "size-50x30" ? "size: 54mm 34mm; margin: 2mm;" : "size: A4 portrait; margin: 8mm;";
+      executeDirectMobileAndPcPrint(area.innerHTML, `${state.shop.name} - Barcode Tags`, pageCss, usePopup);
+    }
+
+    /* =========================================================================
+       VIEW 3: ORDERS & DELIVERY SETTLEMENT
+       ========================================================================= */
+    function renderOrdersAndDeliveryView(box) {
+      const uncollected = state.orders.reduce((s, o) => s + (parseFloat(o.balanceDue) || 0), 0);
+      const ready = state.orders.filter(o => o.status === "Ready for Dispatch").length;
+      box.innerHTML = `
+        <div class="grid-3" style="margin-bottom: 14px;">
+          <div class="card text-center"><div style="font-size:22px; font-weight:900;">${state.orders.length}</div><div class="label">Total Bespoke Orders</div></div>
+          <div class="card text-center"><div style="font-size:22px; font-weight:900; color:var(--green);">${ready}</div><div class="label">Ready for Pickup</div></div>
+          <div class="card text-center"><div style="font-size:20px; font-weight:900; color:var(--red);">${fmtMoney(uncollected)}</div><div class="label">Total Uncollected Balance</div></div>
+        </div>
+        <div class="card">
+          <div class="flex justify-between items-center flex-wrap gap-2" style="margin-bottom: 12px;">
+            <h3 style="font-size:15px; font-weight:900;">📋 Bespoke Orders &amp; Delivery Desk (<span id="ordersCountLabel">${state.orders.length}</span>)</h3>
+            <div class="flex gap-2 flex-wrap">
+              <button type="button" class="btn btn-outline btn-sm" onclick="pullCloudOrdersAndMerge(false)">☁️ Sync Cloud Orders</button>
+              <button type="button" class="btn btn-gold btn-sm" onclick="navigateView('bespoke')">✂️ + New Order</button>
+            </div>
+          </div>
+          <div class="grid-2" style="margin-bottom: 12px;">
+            <input type="text" id="ordersSearchInput" class="input" placeholder="🔍 Search Customer, Mobile, Invoice #..." oninput="filterOrdersRegistry()">
+            <select id="ordersStatusFilter" class="select" onchange="filterOrdersRegistry()">
+              <option value="all">All Statuses</option>
+              <option value="In Cutting">In Cutting</option>
+              <option value="In Stitching">In Stitching</option>
+              <option value="Ready for Dispatch">Ready for Dispatch</option>
+              <option value="Delivered">Delivered</option>
+            </select>
+          </div>
+          <div id="ordersRegistryList">
+            ${state.orders.length ? state.orders.map(o => {
+              const bal = parseFloat(o.balanceDue) || 0;
+              const isDel = o.status === "Delivered";
+              const hay = `${o.invoiceNo} ${o.customerName} ${o.mobile} ${(o.abayas || []).map(a => a.modelNumber).join(" ")}`.toLowerCase();
+              return `
+                <div class="order-registry-row" data-search="${hay}" data-status="${o.status || "In Cutting"}" style="border:1.5px solid ${isDel ? "#10b981" : "var(--border)"}; border-radius:10px; padding:12px; margin-bottom:8px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                  <div>
+                    <div style="font-weight:900; font-size:13.5px;">#${o.invoiceNo} • ${o.customerName} (${o.mobile}) <span class="badge ${isDel ? "badge-green" : "badge-blue"}">${o.status}</span></div>
+                    <div style="font-size:11.5px; color:var(--muted); margin-top:3px;">Due: <b>${o.deliveryDate || "-"}</b> • Gross: <b>${fmtMoney(o.grossTotal)}</b> • Balance: <b style="color:${bal > 0 ? "var(--red)" : "var(--green)"};">${bal > 0 ? fmtMoney(bal) : "0.00 AED (PAID)"}</b></div>
+                    ${o.deliveredDate ? `<div style="font-size:11px; color:var(--green); font-weight:800; margin-top:2px;">📅 Delivered: ${fmtDateTime(o.deliveredDate)} (${o.deliveredPaymentMethod || "Settled"})</div>` : ""}
+                  </div>
+                  <div class="flex gap-1 flex-wrap">
+                    <button type="button" class="btn btn-outline btn-sm" onclick="openDocPrintModal(state.orders.find(x=>x.invoiceNo==='${o.invoiceNo}'), 'all')">🖨️ 3-in-1 Print</button>
+                    <button type="button" class="btn btn-outline btn-sm" onclick="sendDeliveryReadyWhatsApp('${o.invoiceNo}')">📲 WhatsApp</button>
+                    ${!isDel ? `<button type="button" class="btn btn-emerald btn-sm" onclick="openSettlementModal('${o.invoiceNo}')">✅ Settle &amp; Deliver</button>` : ""}
+                  </div>
+                </div>`;
+            }).join("") : `<div class="text-center" style="padding:32px; color:var(--muted);">No bespoke orders yet.</div>`}
+          </div>
+        </div>`;
+    }
+
+    function filterOrdersRegistry() {
+      const q = (document.getElementById("ordersSearchInput")?.value || "").trim().toLowerCase();
+      const status = document.getElementById("ordersStatusFilter")?.value || "all";
+      let vis = 0;
+      document.querySelectorAll("#ordersRegistryList .order-registry-row").forEach(row => {
+        const show = (!q || (row.getAttribute("data-search") || "").includes(q)) && (status === "all" || row.getAttribute("data-status") === status);
+        row.style.display = show ? "flex" : "none";
+        if (show) vis++;
+      });
+      const lbl = document.getElementById("ordersCountLabel"); if (lbl) lbl.textContent = vis;
+    }
+
+    function updateOrderStatus(invNo, targetStatus) {
+      if (targetStatus === "Delivered") { openSettlementModal(invNo); return; }
+      const o = state.orders.find(x => x.invoiceNo === invNo); if (!o) return;
+      o.status = targetStatus;
+      saveState();
+      syncToGoogleSheets({ type: "STATUS_UPDATE", invoiceNo: o.invoiceNo, status: o.status });
+      updateBadges();
+      navigateView(currentView);
+      showToast(`#${invNo} updated to ${targetStatus}`, "success");
+    }
+
+    function openSettlementModal(invNo) {
+      const o = state.orders.find(x => x.invoiceNo === invNo); if (!o) return;
+      if ((parseFloat(o.balanceDue) || 0) <= 0) { finalizeDelivery(o, "0.00", "Pre-settled"); return; }
+      document.getElementById("settleInvNo").value = invNo;
+      document.getElementById("settleInvLabel").textContent = "#" + o.invoiceNo;
+      document.getElementById("settleCustLabel").textContent = o.customerName;
+      document.getElementById("settleGrossVal").textContent = fmtMoney(o.grossTotal);
+      document.getElementById("settleAdvVal").textContent = fmtMoney(o.advancePaid);
+      document.getElementById("settleBalVal").textContent = fmtMoney(o.balanceDue);
+      openModal("settlementModal");
+    }
+
+    function confirmDeliverySettlement() {
+      const invNo = document.getElementById("settleInvNo").value;
+      const o = state.orders.find(x => x.invoiceNo === invNo); if (!o) return;
+      const mode = document.getElementById("settlePayMode").value;
+      const bal = o.balanceDue;
+      closeModal("settlementModal");
+      finalizeDelivery(o, bal, mode);
+    }
+
+    function finalizeDelivery(o, settledBal, payMode) {
+      o.status = "Delivered";
+      o.deliveredDate = new Date().toISOString();
+      o.finalSettlementPaid = settledBal;
+      o.deliveredPaymentMethod = payMode;
+      o.advancePaid = parseFloat(o.grossTotal || 0).toFixed(2);
+      o.balanceDue = "0.00";
+      saveState();
+      syncToGoogleSheets({ type: "DELIVERY_SETTLED", invoiceNo: o.invoiceNo, status: "Delivered", deliveredDate: o.deliveredDate, balanceDue: "0.00", paymentMode: payMode });
+      updateBadges();
+      navigateView(currentView);
+      showToast(`#${o.invoiceNo} delivered & balance cleared!`, "success");
+      openDocPrintModal(o, "all");
+    }
+
+    function sendDeliveryReadyWhatsApp(invNo) {
+      const o = state.orders.find(x => x.invoiceNo === invNo); if (!o) return;
+      const phone = sanitizeUaePhone(o.mobile);
+      const text = `عزيزتي ${o.customerName}، طلبك (#${o.invoiceNo}) جاهز للاستلام في ${state.shop.name} ✨\nالمتبقي للدفع: ${o.balanceDue} درهم.`;
+      window.open(`https://wa.me/${phone}?text=${encodeURIComponent(text)}`, "_blank");
+    }
+
+    /* =========================================================================
+       VIEW 4: CUTTING MASTER KOT (ZERO PRICES)
+       ========================================================================= */
+    function renderKotView(box) {
+      box.innerHTML = `
+        ${kotBannerInfo ? `<div class="kot-alert-banner"><div>🔔 NEW ORDER #${kotBannerInfo.invoiceNo} • ${kotBannerInfo.customerName} (${kotBannerInfo.pieces} pc)</div><button type="button" class="btn btn-sm" style="background:rgba(0,0,0,0.25); color:#fff;" onclick="kotBannerInfo=null; navigateView('kot');">✕</button></div>` : ""}
+        <div class="card flex justify-between items-center">
+          <h3 style="font-size:15px; font-weight:900;">✂️ Cutting Master KOT Desk (Zero Customer Prices)</h3>
+          <button type="button" class="btn btn-outline btn-sm" onclick="playKotBell()">🔔 Test Bell</button>
+        </div>
+        ${state.orders.length ? state.orders.map(o => {
+          let nextStatus = "In Stitching", nextLabel = "🧵 Start Stitching";
+          if (o.status === "In Stitching") { nextStatus = "Ready for Dispatch"; nextLabel = "✅ Mark Ready"; }
+          else if (o.status === "Ready for Dispatch") { nextStatus = "Delivered"; nextLabel = "🚚 Deliver"; }
+          return `
+            <div class="card" style="border:2px solid ${o.status === "Ready for Dispatch" ? "#10b981" : "#cbd5e1"};">
+              <div class="flex justify-between items-center flex-wrap gap-2" style="border-bottom:1px solid var(--border); padding-bottom:10px; margin-bottom:10px;">
+                <div>
+                  <div style="font-size:15px; font-weight:900;">TICKET #${o.invoiceNo} • ${o.customerName}</div>
+                  <div style="font-size:11px; color:var(--muted);">Due: <b>${o.deliveryDate || "-"}</b> • Stylist: ${o.staff}</div>
+                </div>
+                <div class="flex items-center gap-2 flex-wrap">
+                  <span class="badge ${o.status === "Delivered" ? "badge-green" : "badge-amber"}">${o.status}</span>
+                  ${o.status !== "Delivered" ? `<button type="button" class="btn btn-primary btn-sm" onclick="updateOrderStatus('${o.invoiceNo}', '${nextStatus}')">${nextLabel} ➔</button>` : ""}
+                  <button type="button" class="btn btn-outline btn-sm" onclick="openDocPrintModal(state.orders.find(x=>x.invoiceNo==='${o.invoiceNo}'), 'kot')">🖨️ Gate Pass</button>
+                </div>
+              </div>
+              ${(o.abayas || []).map((ab, idx) => `
+                <div style="background:#f8fafc; border:1px solid var(--border); border-radius:10px; padding:10px; margin-bottom:8px;">
+                  <div style="font-size:12px; font-weight:800; margin-bottom:6px;">Piece #${idx + 1} • ${ab.modelNumber || "-"} (${ab.fabric}) • 🧵 ${ab.assignedTailor} (${ab.tailorPieceRate || 0} AED)</div>
+                  <table class="data-table" style="text-align:center; background:#fff; border:1px solid var(--border); margin-bottom:6px;">
+                    <thead><tr><th style="text-align:center;">Len</th><th style="text-align:center;">Chest</th><th style="text-align:center;">Waist</th><th style="text-align:center;">Hip</th><th style="text-align:center;">Sleeve</th><th style="text-align:center;">Armhole</th><th style="text-align:center;">Neck/Sh</th></tr></thead>
+                    <tbody><tr style="font-weight:900;"><td>${ab.m?.length || "-"}</td><td>${ab.m?.chest || ab.m?.body || "-"}</td><td>${ab.m?.waist || ab.m?.belowBody || "-"}</td><td>${ab.m?.hip || ab.m?.bottom || "-"}</td><td>${ab.m?.sleeve || ab.m?.handLength || "-"}</td><td>${ab.m?.armhole || ab.m?.regal || "-"}</td><td>${ab.m?.neckShoulder || ab.m?.handOpen || "-"}</td></tr></tbody>
+                  </table>
+                  <div class="flex gap-2 flex-wrap">
+                    ${ab.photoData ? `<img src="${ab.photoData}" style="height:88px; border:1px solid #cbd5e1; border-radius:6px;">` : ""}
+                    ${ab.modelSketchData ? `<img src="${ab.modelSketchData}" style="height:88px; border:1px solid #cbd5e1; border-radius:6px;">` : ""}
+                    ${ab.extraChartData ? `<img src="${ab.extraChartData}" style="height:88px; border:1px solid #cbd5e1; border-radius:6px;">` : ""}
+                  </div>
+                </div>`).join("")}
+            </div>`;
+        }).join("") : `<div class="card text-center" style="padding:36px; color:var(--muted);">No cutting tickets yet.</div>`}`;
+    }
+
+    /* =========================================================================
+       VIEW 5: DASHBOARD & MODEL INVENTORY
+       ========================================================================= */
+    function renderDashboardView(box) {
+      const totalBespoke = state.orders.reduce((s, o) => s + (parseFloat(o.grossTotal) || 0), 0);
+      const totalRetail = state.retailSales.reduce((s, r) => s + (parseFloat(r.grossTotal) || 0), 0);
+      const uncollected = state.orders.reduce((s, o) => s + (parseFloat(o.balanceDue) || 0), 0);
+      box.innerHTML = `
+        <div class="grid-4" style="margin-bottom: 14px;">
+          <div class="card"><div class="label">Total Revenue</div><div style="font-size:22px; font-weight:900; color:var(--gold-dark);">${fmtMoney(totalBespoke + totalRetail)}</div></div>
+          <div class="card"><div class="label">Bespoke Orders</div><div style="font-size:22px; font-weight:900;">${state.orders.length}</div></div>
+          <div class="card"><div class="label">Retail Sales</div><div style="font-size:22px; font-weight:900; color:var(--blue);">${state.retailSales.length}</div></div>
+          <div class="card"><div class="label">Pending Balance</div><div style="font-size:22px; font-weight:900; color:var(--red);">${fmtMoney(uncollected)}</div></div>
+        </div>
+        <div class="card">
+          <div class="flex justify-between items-center flex-wrap gap-2" style="margin-bottom: 12px;">
+            <h3 style="font-size:15px; font-weight:900;">👘 Abaya Model Inventory (${state.products.length})</h3>
+            <button type="button" class="btn btn-primary btn-sm" onclick="openProductModal()">➕ Add Model</button>
+          </div>
+          <div class="grid-4">
+            ${state.products.map(p => `
+              <div class="card" style="margin-bottom:0; border:1px solid var(--border-strong);">
+                <div class="flex gap-2" style="margin-bottom:8px;">
+                  <div style="width:62px; height:68px; border:1px solid var(--border); border-radius:8px; overflow:hidden; display:flex; align-items:center; justify-content:center; background:#f8fafc;">${p.image ? `<img src="${p.image}" style="max-width:100%; max-height:100%;">` : "👘"}</div>
+                  <div style="flex:1; min-width:0;">
+                    <span class="badge badge-gold">${p.modelNumber}</span>
+                    <div style="font-weight:800; font-size:12.5px; margin-top:2px;">${p.name}</div>
+                    <div style="font-weight:900; color:var(--gold-dark); font-size:12.5px;">${fmtMoney(p.sellPrice)}</div>
+                  </div>
+                </div>
+                <div class="flex gap-1 flex-wrap">
+                  <button type="button" class="btn btn-primary btn-sm" onclick="openBarcodeModal('${p.id}')">🏷️ Barcode</button>
+                  <button type="button" class="btn btn-outline btn-sm" onclick="openProductModal('${p.id}')">✏️ Edit</button>
+                </div>
+              </div>`).join("")}
+          </div>
+        </div>`;
+    }
+
+    /* =========================================================================
+       VIEW 6: SETTINGS & STAFF PINS
+       ========================================================================= */
+    function renderSettingsView(box) {
+      const sh = state.shop;
+      box.innerHTML = `
+        <div class="grid-2">
+          <div class="card">
+            <h3 style="font-size:15px; font-weight:900; margin-bottom:12px;">⚙️ Shop Profile &amp; Google Sheets Cloud Sync</h3>
+            <div class="grid-2" style="margin-bottom:10px;">
+              <div><label class="label">Shop Name (EN)</label><input type="text" id="setShopName" class="input" value="${sh.name}"></div>
+              <div><label class="label">Shop Name (AR)</label><input type="text" id="setShopNameAr" class="input" value="${sh.nameAr}"></div>
+            </div>
+            <div class="grid-2" style="margin-bottom:10px;">
+              <div><label class="label">UAE VAT TRN</label><input type="text" id="setShopTrn" class="input" value="${sh.trn}"></div>
+              <div><label class="label">Phone</label><input type="text" id="setShopPhone" class="input" value="${sh.phone}"></div>
+            </div>
+            <div style="margin-bottom:10px;"><label class="label">Address</label><input type="text" id="setShopAddr" class="input" value="${sh.address}"></div>
+            <div style="margin-bottom:10px;"><label class="label">Google Sheets Webhook URL</label><input type="text" id="setWebhook" class="input" value="${sh.webhookUrl || DEFAULT_WEBHOOK}"></div>
+            <div style="margin-bottom:14px;">
+              <label class="label">Shop Logo</label>
+              <div class="flex items-center gap-2">
+                <input type="file" id="setLogoFile" accept="image/*" class="hidden" onchange="uploadShopLogo(event)">
+                <button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById('setLogoFile').click()">📁 Upload Logo</button>
+                ${sh.logo ? `<button type="button" class="btn btn-danger btn-sm" onclick="state.shop.logo=''; saveState(); syncHeaderBranding(); navigateView('settings');">Remove</button>` : ""}
+              </div>
+            </div>
+            <button type="button" class="btn btn-primary w-full" onclick="saveShopSettings()">💾 Save Shop Settings</button>
+          </div>
+
+          <div class="card">
+            <h3 style="font-size:15px; font-weight:900; margin-bottom:12px;">👥 Staff &amp; 4-Digit PINs</h3>
+            <div class="grid-3" style="margin-bottom:10px;">
+              <input type="text" id="stNewName" class="input" placeholder="Name">
+              <input type="text" id="stNewPin" maxlength="4" class="input" placeholder="4-Digit PIN">
+              <select id="stNewRole" class="select">
+                <option value="front_desk">Front Desk / Sales</option>
+                <option value="cutting_master">Cutting Master</option>
+                <option value="delivery">Tailor / POS</option>
+                <option value="admin">Admin</option>
+              </select>
+            </div>
+            <button type="button" class="btn btn-outline btn-sm w-full" style="margin-bottom:12px;" onclick="addStaffMember()">➕ Add Staff</button>
+            <table class="data-table">
+              <thead><tr><th>Staff</th><th>Role</th><th>PIN</th><th>Action</th></tr></thead>
+              <tbody>
+                ${state.staff.map(s => `
+                  <tr>
+                    <td><b>${s.name}</b></td>
+                    <td><span class="badge badge-blue">${s.roleLabel}</span></td>
+                    <td><input type="text" maxlength="4" value="${s.pin}" class="input" style="max-width:74px; min-height:30px;" onchange="updateStaffPin('${s.id}', this.value)"></td>
+                    <td>${s.id !== "st1" ? `<button type="button" class="btn btn-danger btn-sm" onclick="deleteStaff('${s.id}')">🗑️</button>` : `<span class="badge badge-gold">Owner</span>`}</td>
+                  </tr>`).join("")}
+              </tbody>
+            </table>
+          </div>
+        </div>`;
+    }
+
+    function uploadShopLogo(e) {
+      const f = e.target.files[0]; if (!f) return;
+      compressImageFile(f, 220, 0.85, (url) => { state.shop.logo = url; saveState(); syncHeaderBranding(); navigateView("settings"); showToast("Logo updated!", "success"); });
+    }
+    function saveShopSettings() {
+      state.shop.name = document.getElementById("setShopName").value.trim() || "KIFAF COUTURE";
+      state.shop.nameAr = document.getElementById("setShopNameAr").value.trim() || "كفاف كوتور";
+      state.shop.trn = document.getElementById("setShopTrn").value.trim();
+      state.shop.phone = document.getElementById("setShopPhone").value.trim();
+      state.shop.address = document.getElementById("setShopAddr").value.trim();
+      state.shop.webhookUrl = document.getElementById("setWebhook").value.trim() || DEFAULT_WEBHOOK;
+      saveState(); syncHeaderBranding(); showToast("Settings saved!", "success");
+    }
+    function addStaffMember() {
+      const name = document.getElementById("stNewName").value.trim();
+      const pin = document.getElementById("stNewPin").value.trim().replace(/\D/g, "");
+      const role = document.getElementById("stNewRole").value;
+      const labels = { admin: "Owner / Admin", front_desk: "Front Desk / Sales", cutting_master: "Cutting Master", delivery: "Tailor / POS" };
+      if (!name || pin.length !== 4) { showToast("Enter name & 4-digit PIN", "error"); return; }
+      state.staff.push({ id: "st_" + Date.now(), name, role, roleLabel: labels[role], pin, avatar: name.charAt(0).toUpperCase() });
+      saveState(); renderPinStaffGrid(); navigateView("settings"); showToast(`Staff ${name} added!`, "success");
+    }
+    function updateStaffPin(id, newPin) {
+      const clean = (newPin || "").replace(/\D/g, "");
+      if (clean.length !== 4) { showToast("PIN must be 4 digits", "error"); return; }
+      const st = state.staff.find(x => x.id === id);
+      if (st) { st.pin = clean; saveState(); renderPinStaffGrid(); showToast(`PIN updated for ${st.name}`, "success"); }
+    }
+    function deleteStaff(id) {
+      askConfirm("Remove Staff", "Remove this staff member?", () => {
+        state.staff = state.staff.filter(x => x.id !== id);
+        saveState(); renderPinStaffGrid(); navigateView("settings"); showToast("Staff removed", "success");
+      });
+    }
+
+    /* =========================================================================
+       GOOGLE SHEETS CLOUD SYNC & HYDRATION
+       ========================================================================= */
+    function syncToGoogleSheets(payload) {
+      const url = (state.shop.webhookUrl || DEFAULT_WEBHOOK).trim();
+      if (!url) return;
+      try {
+        fetch(url, { method: "POST", mode: "no-cors", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }).catch(() => {});
+      } catch (e) {}
+    }
+
+    async function pullCloudOrdersAndMerge(silent = true) {
+      const url = (state.shop.webhookUrl || DEFAULT_WEBHOOK).trim();
+      if (!url) return;
+      if (!silent) showToast("☁️ Syncing orders from Cloud...", "");
+      try {
+        const res = await fetch(url);
+        const data = await res.json();
+        const cloudOrders = Array.isArray(data) ? data : (data && Array.isArray(data.orders) ? data.orders : []);
+        if (cloudOrders.length) {
+          state.orders = mergeOrdersSafely(state.orders, cloudOrders);
+          saveState(); updateBadges();
+          if (currentView === "orders" || currentView === "kot" || currentView === "dashboard") navigateView(currentView);
+          if (!silent) showToast(`☁️ Synced ${state.orders.length} order(s)`, "success");
+        } else if (!silent) showToast(`☁️ Sync complete (${state.orders.length} local order(s))`, "success");
+      } catch (e) {
+        if (!silent) showToast("Offline — local orders preserved", "error");
+      }
+    }
+
+    async function hydratePersistenceAndCloud() {
+      try {
+        recoverLegacyLocalStorageOrders();
+        const idbState = await kifafIdbGet("kifaf_state");
+        const idbOrders = await kifafIdbGet("kifaf_orders");
+        if (idbState && typeof idbState === "object") {
+          const def = getDefaultState();
+          const mergedOrders = mergeOrdersSafely(mergeOrdersSafely(idbState.orders || [], idbOrders || []), state.orders || []);
+          state = Object.assign({}, def, state, idbState, {
+            shop: Object.assign({}, def.shop, state.shop || {}, idbState.shop || {}),
+            staff: sanitizeStaffList(idbState.staff || state.staff),
+            orders: mergedOrders
+          });
+        } else if (Array.isArray(idbOrders) && idbOrders.length) {
+          state.orders = mergeOrdersSafely(idbOrders, state.orders);
+        }
+        saveState(); syncHeaderBranding(); renderPinStaffGrid();
+        if (!document.getElementById("appRoot").classList.contains("hidden")) navigateView(currentView);
+      } catch (e) {}
+      try { pullCloudOrdersAndMerge(true); } catch (e) {}
+    }
+
+    document.addEventListener("click", (e) => {
+      if (!e.target.closest(".lookup-wrap")) document.querySelectorAll(".lookup-dropdown.open").forEach(d => d.classList.remove("open"));
+    });
+
+    function bootstrapApp() {
+      try { recoverLegacyLocalStorageOrders(); } catch (e) {}
+      try { syncHeaderBranding(); } catch (e) {}
+      try { renderPinStaffGrid(); } catch (e) {}
+      resetBespokeDraft();
+
+      const unlockedId = safeSsGet("kifaf_pin_unlocked");
+      if (unlockedId && state.staff.some(s => s.id === unlockedId)) {
+        state.activeStaffId = unlockedId;
+        closePinModal();
+        syncHeaderBranding();
+        navigateView("pos");
+      } else {
+        openPinModal(true);
+      }
+      hydratePersistenceAndCloud();
+    }
+
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bootstrapApp);
+    else bootstrapApp();
+  </script>
+</body>
+</html>

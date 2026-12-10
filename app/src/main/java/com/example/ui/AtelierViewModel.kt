@@ -137,9 +137,6 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
     private val _isPinOverlayVisible = MutableStateFlow(true)
     val isPinOverlayVisible: StateFlow<Boolean> = _isPinOverlayVisible.asStateFlow()
 
-    private val _isPinMandatory = MutableStateFlow(true)
-    val isPinMandatory: StateFlow<Boolean> = _isPinMandatory.asStateFlow()
-
     private val _pinSelectedStaffId = MutableStateFlow("st1")
     val pinSelectedStaffId: StateFlow<String> = _pinSelectedStaffId.asStateFlow()
 
@@ -205,8 +202,6 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
     private val _toastMessages = MutableSharedFlow<String>(extraBufferCapacity = 10)
     val toastMessages = _toastMessages.asSharedFlow()
 
-    private var sessionUnlockedStaffId: String? = null
-
     init {
         viewModelScope.launch {
             repo.ensureSeeded()
@@ -227,15 +222,8 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
     fun openSwitchStaffOverlay() {
         _pinBuffer.value = ""
         _pinError.value = null
-        _isPinMandatory.value = sessionUnlockedStaffId == null
         _pinSelectedStaffId.value = activeStaff.value?.id ?: "st1"
         _isPinOverlayVisible.value = true
-    }
-
-    fun dismissPinOverlayIfAllowed() {
-        if (!_isPinMandatory.value) {
-            _isPinOverlayVisible.value = false
-        }
     }
 
     fun selectPinStaff(staffId: String) {
@@ -280,15 +268,12 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
         val matched = list.firstOrNull { it.id == _pinSelectedStaffId.value && it.pin == code }
             ?: list.firstOrNull { it.pin == code }
         if (matched == null) {
-            _pinError.value = "Incorrect PIN. Try 9988, 1234, 4455, or 7788."
+            _pinError.value = "Incorrect PIN. Please try again."
             _pinBuffer.value = ""
             return
         }
         viewModelScope.launch {
             repo.setActiveStaff(matched.id)
-            if (_keepUnlockedSession.value) {
-                sessionUnlockedStaffId = matched.id
-            }
             _pinSelectedStaffId.value = matched.id
             _pinBuffer.value = ""
             _pinError.value = null

@@ -124,7 +124,6 @@ fun KifafAtelierApp(vm: AtelierViewModel = viewModel()) {
     val kotPendingCount by vm.kotPendingCount.collectAsStateWithLifecycle()
 
     val isPinVisible by vm.isPinOverlayVisible.collectAsStateWithLifecycle()
-    val isPinMandatory by vm.isPinMandatory.collectAsStateWithLifecycle()
     val pinStaffId by vm.pinSelectedStaffId.collectAsStateWithLifecycle()
     val pinBuffer by vm.pinBuffer.collectAsStateWithLifecycle()
     val pinError by vm.pinError.collectAsStateWithLifecycle()
@@ -168,14 +167,12 @@ fun KifafAtelierApp(vm: AtelierViewModel = viewModel()) {
             pinBuffer = pinBuffer,
             pinError = pinError,
             keepUnlocked = keepUnlocked,
-            isMandatory = isPinMandatory,
             onSelectStaff = vm::selectPinStaff,
             onDigit = vm::onPinDigit,
             onBackspace = vm::onPinBackspace,
             onClear = vm::onPinClear,
             onSubmit = vm::submitPin,
-            onToggleKeepUnlocked = vm::setKeepUnlocked,
-            onDismiss = vm::dismissPinOverlayIfAllowed
+            onToggleKeepUnlocked = vm::setKeepUnlocked
         )
         return
     }

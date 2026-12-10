@@ -29,18 +29,15 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Backspace
 import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -83,14 +80,12 @@ fun PinLoginScreen(
     pinBuffer: String,
     pinError: String?,
     keepUnlocked: Boolean,
-    isMandatory: Boolean,
     onSelectStaff: (String) -> Unit,
     onDigit: (Char) -> Unit,
     onBackspace: () -> Unit,
     onClear: () -> Unit,
     onSubmit: () -> Unit,
-    onToggleKeepUnlocked: (Boolean) -> Unit,
-    onDismiss: () -> Unit
+    onToggleKeepUnlocked: (Boolean) -> Unit
 ) {
     val selectedStaff = staffList.firstOrNull { it.id == selectedStaffId } ?: staffList.firstOrNull()
     val shakeOffset = remember { Animatable(0f) }
@@ -180,16 +175,6 @@ fun PinLoginScreen(
                             )
                         }
                     }
-                    if (!isMandatory) {
-                        IconButton(
-                            onClick = onDismiss,
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("pin_close_button")
-                        ) {
-                            Icon(Icons.Default.Close, contentDescription = "Close PIN screen", tint = NavyObsidian)
-                        }
-                    }
                 }
 
                 Spacer(modifier = Modifier.height(14.dp))
@@ -274,20 +259,6 @@ fun PinLoginScreen(
                     color = NavySlate,
                     fontWeight = FontWeight.Bold
                 )
-                Spacer(modifier = Modifier.height(6.dp))
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = AmberSoft,
-                    border = BorderStroke(1.dp, Color(0xFFFDE68A))
-                ) {
-                    Text(
-                        text = "Mubarak 9988 • Fatima 1234 • Raheem 4455 • Ahmed 7788",
-                        fontSize = 10.5.sp,
-                        color = Color(0xFF92400E),
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                    )
-                }
 
                 // 4 PIN Boxes
                 Spacer(modifier = Modifier.height(14.dp))

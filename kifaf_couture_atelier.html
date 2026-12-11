@@ -690,10 +690,13 @@
     const active = db.orders.filter(o => o.status !== 'Refunded');
     const completed = active.filter(o => o.status === 'Delivered').length;
     const pending = active.filter(o => o.status !== 'Delivered').length;
+    const inCutting = active.filter(o => o.status === 'In Cutting').length;
+    const inStitching = active.filter(o => o.status === 'In Stitching').length;
+    const ready = active.filter(o => o.status === 'Ready Pickup').length;
     const allPendingByDue = active.map(evaluateOrderDue).filter(Boolean).sort((a, b) => a.days - b.days);
     const urgent2Days = allPendingByDue.filter(x => x.days <= 2);
     const near3Days = allPendingByDue.filter(x => x.days <= 3);
-    return { total: active.length, completed, pending, urgent2Days, near3Days, allPendingByDue };
+    return { total: active.length, completed, pending, inCutting, inStitching, ready, urgent2Days, near3Days, allPendingByDue };
   }
 
   function checkAndToastDueAlerts() {
@@ -773,6 +776,80 @@
             <div style="min-width:0;">
               <div style="font-weight:800;font-size:12.5px;">#${esc(info.order.invoiceNo)} • ${esc(info.order.customerName)}</div>
               <div class="muted" style="font-size:11px;">${esc(info.order.status)} • ${esc(info.order.mobile)}</div>
+            </div>
+            <div style="text-align:right;flex-shrink:0;">
+              <div style="font-weight:800;font-size:11.5px;">${esc(info.formattedDate)}</div>
+              <span class="badge ${info.badgeClass}">${esc(info.badgeText)}</span>
+            </div>
+          </div>
+        `).join('')}
+      </div>
+    `;
+    return summaryHtml + bannerHtml + dueColHtml;
+  }
+
+  function renderWorkshopSummaryAndDueColumnHtml(stats) {
+    const summaryHtml = `
+      <div class="kpi-grid" style="grid-template-columns:repeat(auto-fit,minmax(130px,1fr));">
+        <div class="kpi-card" style="text-align:center;cursor:pointer;" onclick="app.setKotFilter('In Cutting')">
+          <div class="kpi-label">Pending (Cut)</div>
+          <div class="kpi-val" style="color:var(--blue);">${stats.inCutting}</div>
+        </div>
+        <div class="kpi-card" style="text-align:center;background:#FFFBEB;border-color:var(--gold);cursor:pointer;" onclick="app.setKotFilter('In Stitching')">
+          <div class="kpi-label">Processing</div>
+          <div class="kpi-val" style="color:var(--gold-dark);">${stats.inStitching}</div>
+        </div>
+        <div class="kpi-card" style="text-align:center;background:#ECFDF5;border-color:#86EFAC;cursor:pointer;" onclick="app.setKotFilter('Ready Pickup')">
+          <div class="kpi-label">Ready / Done</div>
+          <div class="kpi-val" style="color:var(--emerald);">${stats.ready + stats.completed}</div>
+        </div>
+        <div class="kpi-card" style="text-align:center;background:${stats.urgent2Days.length > 0 ? '#FEF2F2' : '#FFFBEB'};border-color:${stats.urgent2Days.length > 0 ? '#FCA5A5' : 'var(--gold)'};cursor:pointer;" onclick="app.setKotFilter('DueSoon')">
+          <div class="kpi-label">Due ≤3 Days</div>
+          <div class="kpi-val" style="color:${stats.urgent2Days.length > 0 ? 'var(--crimson)' : 'var(--gold-dark)'};">${stats.near3Days.length}</div>
+        </div>
+      </div>
+      <div style="font-size:11.5px;font-weight:800;color:var(--navy);padding:0 4px;">
+        Workshop Active: ${stats.inCutting + stats.inStitching} (Pending Cutting: ${stats.inCutting} • Processing Stitching: ${stats.inStitching} • Ready Pickup: ${stats.ready})
+      </div>
+    `;
+
+    const bannerHtml = stats.urgent2Days.length > 0 ? `
+      <div class="card" style="background:#FEF2F2;border:1.5px solid var(--crimson);display:flex;flex-direction:column;gap:6px;">
+        <div style="color:var(--crimson);font-weight:900;font-size:13px;">🔔 Due Date Alert! (${stats.urgent2Days.length} ticket${stats.urgent2Days.length === 1 ? '' : 's'} ≤2 Days / Date Reached)</div>
+        ${stats.urgent2Days.slice(0, 4).map(info => `
+          <div onclick="app.openDocPrintCenter('${info.order.id}', 'kot')" style="cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:8px;background:rgba(255,255,255,0.82);padding:7px 10px;border-radius:8px;">
+            <strong style="font-size:12px;">#${esc(info.order.invoiceNo)} • ${esc(info.order.customerName)}</strong>
+            <span style="font-size:11.5px;font-weight:900;color:var(--crimson);">${esc(info.formattedDate)} (${esc(info.badgeText)})</span>
+          </div>
+        `).join('')}
+      </div>
+    ` : '';
+
+    const rows = dueShowAll ? stats.allPendingByDue : stats.near3Days;
+    const dueColHtml = `
+      <div class="card gold-border" style="display:flex;flex-direction:column;gap:8px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+          <div>
+            <div style="font-weight:900;font-size:14px;color:var(--navy);">📅 Due Date (Near Delivery Tracker)</div>
+            <div class="muted" style="font-size:11px;">${stats.near3Days.length} due within 3 days • ${stats.inCutting} pending • ${stats.inStitching} processing</div>
+          </div>
+          ${(stats.allPendingByDue.length > stats.near3Days.length || dueShowAll) ? `
+            <button class="btn btn-sm btn-outline-blue" onclick="app.toggleDueShowAll()">${dueShowAll ? 'Near Only (≤3d)' : 'All Pending (' + stats.allPendingByDue.length + ')'}</button>
+          ` : ''}
+        </div>
+        <div style="display:flex;justify-content:space-between;background:var(--navy);color:#fff;padding:7px 10px;border-radius:8px;font-size:11px;font-weight:900;">
+          <span>TICKET / CLIENT</span>
+          <span style="color:var(--gold);">DUE DATE</span>
+        </div>
+        ${rows.length === 0 ? `
+          <div class="muted" style="background:var(--ivory);padding:12px;border-radius:8px;text-align:center;">
+            ${stats.pending === 0 ? 'All orders completed! No pending due dates.' : 'No pending tickets due within the next 3 days.'}
+          </div>
+        ` : rows.map(info => `
+          <div onclick="app.openDocPrintCenter('${info.order.id}', 'kot')" style="cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:8px;padding:7px 6px;border-bottom:1px solid var(--sand);">
+            <div style="min-width:0;">
+              <div style="font-weight:800;font-size:12.5px;">#${esc(info.order.invoiceNo)} • ${esc(info.order.customerName)}</div>
+              <div class="muted" style="font-size:11px;">${esc(info.order.status)} • ${(info.order.abayas||[]).length} pc(s)</div>
             </div>
             <div style="text-align:right;flex-shrink:0;">
               <div style="font-weight:800;font-size:11.5px;">${esc(info.formattedDate)}</div>
@@ -1980,26 +2057,19 @@
     const kotDueStats = computeOrderProgressStats();
     const list = db.orders.filter(o => {
       if (o.status === 'Refunded') return false;
-      const stOk = kotFilter === 'Active'
-        ? (o.status === 'In Cutting' || o.status === 'In Stitching' || o.status === 'Ready Pickup')
-        : kotFilter === 'All' ? true : o.status === kotFilter;
+      let stOk = true;
+      if (kotFilter === 'Active') stOk = (o.status === 'In Cutting' || o.status === 'In Stitching' || o.status === 'Ready Pickup');
+      else if (kotFilter === 'DueSoon') {
+        const dInfo = evaluateOrderDue(o);
+        stOk = !!(dInfo && dInfo.days <= 3);
+      } else if (kotFilter !== 'All') stOk = o.status === kotFilter;
       const qOk = !q || o.invoiceNo.toLowerCase().includes(q) || o.customerName.toLowerCase().includes(q);
       return stOk && qOk;
     });
 
     container.innerHTML = `
       <div style="display:flex;flex-direction:column;gap:12px;max-width:980px;margin:0 auto;">
-        ${kotDueStats.urgent2Days.length > 0 ? `
-          <div class="card" style="background:#FEF2F2;border:1.5px solid var(--crimson);display:flex;flex-direction:column;gap:6px;">
-            <div style="color:var(--crimson);font-weight:900;font-size:13px;">🔔 Due Date Alert! (${kotDueStats.urgent2Days.length} ticket${kotDueStats.urgent2Days.length === 1 ? '' : 's'} ≤2 Days / Date Reached)</div>
-            ${kotDueStats.urgent2Days.slice(0, 3).map(info => `
-              <div onclick="app.openDocPrintCenter('${info.order.id}', 'kot')" style="cursor:pointer;display:flex;justify-content:space-between;background:rgba(255,255,255,0.82);padding:6px 10px;border-radius:8px;">
-                <strong style="font-size:12px;">#${esc(info.order.invoiceNo)} • ${esc(info.order.customerName)}</strong>
-                <span style="font-size:11px;font-weight:900;color:var(--crimson);">${esc(info.formattedDate)} (${esc(info.badgeText)})</span>
-              </div>
-            `).join('')}
-          </div>
-        ` : ''}
+        ${renderWorkshopSummaryAndDueColumnHtml(kotDueStats)}
 
         <div class="card navy-hero" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
           <div>
@@ -2015,8 +2085,15 @@
         <div class="card">
           <input id="kot-search-inp" class="input" value="${esc(kotSearch)}" placeholder="Search Invoice # or Client Name..." />
           <div class="pill-row" style="margin-top:8px;">
-            ${['Active', 'In Cutting', 'In Stitching', 'Ready Pickup', 'All'].map(f => `
-              <button class="pill ${kotFilter === f ? 'active' : ''}" onclick="app.setKotFilter('${f}')">${f}</button>
+            ${[
+              ['Active', `All Active (${kotDueStats.pending})`],
+              ['DueSoon', `Due ≤3d (${kotDueStats.near3Days.length})`],
+              ['In Cutting', `Pending (${kotDueStats.inCutting})`],
+              ['In Stitching', `Processing (${kotDueStats.inStitching})`],
+              ['Ready Pickup', `Ready (${kotDueStats.ready})`],
+              ['All', `All (${db.orders.length})`]
+            ].map(([f, lbl]) => `
+              <button class="pill ${kotFilter === f ? 'active' : ''}" onclick="app.setKotFilter('${f}')">${lbl}</button>
             `).join('')}
           </div>
         </div>
@@ -2032,7 +2109,7 @@
                   <span class="badge badge-blue">${esc(o.status)}</span>
                   ${dInfo ? `<span class="badge ${dInfo.badgeClass}">Due ${esc(dInfo.formattedDate)} • ${esc(dInfo.badgeText)}</span>` : ''}
                 </div>
-                <div style="font-weight:800;">${esc(o.customerName)} • Due: ${esc(o.dueDate)}</div>
+                <div style="font-weight:800;">${esc(o.customerName)} • Due Date: ${esc(o.dueDate || '-')}</div>
               </div>
               <div style="display:flex;gap:6px;flex-wrap:wrap;">
                 ${o.status === 'In Cutting' ? `<button class="btn btn-sm btn-blue" onclick="app.advanceStatus('${o.id}', 'In Stitching')">Start Stitching</button>` : ''}

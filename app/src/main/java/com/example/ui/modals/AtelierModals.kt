@@ -89,6 +89,7 @@ import com.example.data.ProductEntity
 import com.example.data.ShopSettingsEntity
 import com.example.ui.BarcodePrinterState
 import com.example.ui.ProductEditorState
+import com.example.ui.components.DueDateStatusPill
 import com.example.ui.theme.AtelierBlue
 import com.example.ui.theme.AtelierBlueSoft
 import com.example.ui.theme.BurnishedGold
@@ -106,6 +107,7 @@ import com.example.util.AtelierPrintManager
 import com.example.util.Code39Barcode
 import com.example.util.Code39BarcodeView
 import com.example.util.DocPrintTab
+import com.example.util.DueDateUtils
 import java.io.File
 import java.util.Locale
 
@@ -284,10 +286,11 @@ fun DocPrintCenterDialog(
                         ) {
                             Text("${shop.name} — CUTTING MASTER GATE PASS", fontWeight = FontWeight.Black, fontSize = 14.sp)
                             Text(
-                                "Invoice #${order.invoiceNo} • Due: ${order.deliveryDate} • Customer: ${order.customerName}",
+                                "Invoice #${order.invoiceNo} • Due Date: ${DueDateUtils.formatShortDate(order.deliveryDate)} • Customer: ${order.customerName}",
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.Bold
                             )
+                            DueDateStatusPill(order = order)
                             Spacer(modifier = Modifier.height(6.dp))
                             if (abayas.isEmpty()) {
                                 Text(

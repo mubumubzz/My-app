@@ -109,6 +109,71 @@ fun OrderProgressSummaryRow(
 }
 
 @Composable
+fun WorkshopProgressSummaryRow(
+    stats: OrderProgressStats,
+    onClickPendingCutting: (() -> Unit)? = null,
+    onClickProcessing: (() -> Unit)? = null,
+    onClickReady: (() -> Unit)? = null,
+    onClickDueSoon: (() -> Unit)? = null
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("workshop_progress_summary_row"),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            SummaryStatBox(
+                label = "Pending (Cut)",
+                value = stats.inCuttingCount.toString(),
+                accentColor = AtelierBlue,
+                bgColor = PureWhite,
+                borderColor = SandBorder,
+                onClick = onClickPendingCutting,
+                modifier = Modifier.weight(1f).testTag("kot_summary_pending")
+            )
+            SummaryStatBox(
+                label = "Processing",
+                value = stats.inStitchingCount.toString(),
+                accentColor = AmberHighlight,
+                bgColor = AmberSoft,
+                borderColor = BurnishedGold,
+                onClick = onClickProcessing,
+                modifier = Modifier.weight(1f).testTag("kot_summary_processing")
+            )
+            SummaryStatBox(
+                label = "Ready / Done",
+                value = "${stats.readyCount + stats.completedOrders}",
+                accentColor = EmeraldSuccess,
+                bgColor = EmeraldSoft,
+                borderColor = EmeraldSuccess.copy(alpha = 0.45f),
+                onClick = onClickReady,
+                modifier = Modifier.weight(1f).testTag("kot_summary_ready")
+            )
+            SummaryStatBox(
+                label = "Due ≤3 Days",
+                value = stats.nearDueThreeDayOrders.size.toString(),
+                accentColor = if (stats.urgentTwoDayOrders.isNotEmpty()) CrimsonError else AmberHighlight,
+                bgColor = if (stats.urgentTwoDayOrders.isNotEmpty()) CrimsonSoft else AmberSoft,
+                borderColor = if (stats.urgentTwoDayOrders.isNotEmpty()) CrimsonError.copy(alpha = 0.5f) else BurnishedGold,
+                onClick = onClickDueSoon,
+                modifier = Modifier.weight(1f).testTag("kot_summary_due_soon")
+            )
+        }
+        Text(
+            text = "Workshop Active: ${stats.inCuttingCount + stats.inStitchingCount} (Pending Cutting: ${stats.inCuttingCount} • Processing Stitching: ${stats.inStitchingCount} • Ready Pickup: ${stats.readyCount})",
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            color = NavyObsidian,
+            modifier = Modifier.padding(horizontal = 4.dp)
+        )
+    }
+}
+
+@Composable
 private fun SummaryStatBox(
     label: String,
     value: String,

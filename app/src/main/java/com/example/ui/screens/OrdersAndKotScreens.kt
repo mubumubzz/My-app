@@ -83,6 +83,7 @@ import com.example.ui.components.DueDateColumnCard
 import com.example.ui.components.DueDateNotificationBanner
 import com.example.ui.components.DueDateStatusPill
 import com.example.ui.components.OrderProgressSummaryRow
+import com.example.ui.components.WorkshopProgressSummaryRow
 import com.example.ui.theme.AmberHighlight
 import com.example.ui.theme.AmberSoft
 import com.example.ui.theme.AtelierBlue
@@ -709,6 +710,10 @@ fun CuttingKotScreen(
         orders.filter { o ->
             val matchStatus = when (kotStatusFilter) {
                 "active" -> o.status != OrderStatus.DELIVERED && o.status != OrderStatus.REFUNDED
+                "due_soon" -> {
+                    val info = DueDateUtils.evaluateOrderDue(o)
+                    info != null && info.daysRemaining <= 3
+                }
                 "all" -> true
                 else -> o.status == kotStatusFilter
             }
@@ -760,6 +765,16 @@ fun CuttingKotScreen(
             }
         }
 
+        item {
+            WorkshopProgressSummaryRow(
+                stats = kotDueStats,
+                onClickPendingCutting = { kotStatusFilter = OrderStatus.IN_CUTTING },
+                onClickProcessing = { kotStatusFilter = OrderStatus.IN_STITCHING },
+                onClickReady = { kotStatusFilter = OrderStatus.READY_FOR_DISPATCH },
+                onClickDueSoon = { kotStatusFilter = "due_soon" }
+            )
+        }
+
         if (kotDueStats.urgentTwoDayOrders.isNotEmpty()) {
             item {
                 DueDateNotificationBanner(
@@ -767,6 +782,13 @@ fun CuttingKotScreen(
                     onOrderClick = onPrintGatePass
                 )
             }
+        }
+
+        item {
+            DueDateColumnCard(
+                stats = kotDueStats,
+                onOrderClick = onPrintGatePass
+            )
         }
 
         item {
@@ -832,10 +854,11 @@ fun CuttingKotScreen(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         listOf(
-                            "active" to "Pending",
-                            OrderStatus.IN_CUTTING to OrderStatus.IN_CUTTING,
-                            OrderStatus.IN_STITCHING to OrderStatus.IN_STITCHING,
-                            OrderStatus.READY_FOR_DISPATCH to "Ready",
+                            "active" to "All Active (${kotDueStats.pendingOrders})",
+                            "due_soon" to "Due ≤3d (${kotDueStats.nearDueThreeDayOrders.size})",
+                            OrderStatus.IN_CUTTING to "Pending (${kotDueStats.inCuttingCount})",
+                            OrderStatus.IN_STITCHING to "Processing (${kotDueStats.inStitchingCount})",
+                            OrderStatus.READY_FOR_DISPATCH to "Ready (${kotDueStats.readyCount})",
                             "all" to "All (${orders.size})"
                         ).forEach { (key, lbl) ->
                             val selected = kotStatusFilter == key
@@ -898,7 +921,7 @@ fun CuttingKotScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                 Text("TICKET #${o.invoiceNo} • ${o.customerName}", fontWeight = FontWeight.Black, fontSize = 14.sp)
-                                Text("Due: ${o.deliveryDate} • Stylist: ${o.staff}", fontSize = 11.sp, color = MutedSlate)
+                                Text("Due Date: ${DueDateUtils.formatShortDate(o.deliveryDate)} • Stylist: ${o.staff}", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = NavyObsidian)
                                 DueDateStatusPill(order = o)
                             }
                             Surface(

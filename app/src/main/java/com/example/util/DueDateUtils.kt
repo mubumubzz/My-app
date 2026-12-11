@@ -27,6 +27,9 @@ data class OrderProgressStats(
     val totalOrders: Int,
     val completedOrders: Int,
     val pendingOrders: Int,
+    val inCuttingCount: Int,
+    val inStitchingCount: Int,
+    val readyCount: Int,
     val urgentTwoDayOrders: List<OrderDueInfo>,
     val nearDueThreeDayOrders: List<OrderDueInfo>,
     val allPendingByDueDate: List<OrderDueInfo>
@@ -113,6 +116,9 @@ object DueDateUtils {
         val active = orders.filter { it.status != OrderStatus.REFUNDED }
         val completed = active.count { it.status == OrderStatus.DELIVERED }
         val pending = active.count { it.status != OrderStatus.DELIVERED }
+        val inCutting = active.count { it.status == OrderStatus.IN_CUTTING }
+        val inStitching = active.count { it.status == OrderStatus.IN_STITCHING }
+        val ready = active.count { it.status == OrderStatus.READY_FOR_DISPATCH }
 
         val pendingDueList = active
             .mapNotNull { evaluateOrderDue(it) }
@@ -125,6 +131,9 @@ object DueDateUtils {
             totalOrders = active.size,
             completedOrders = completed,
             pendingOrders = pending,
+            inCuttingCount = inCutting,
+            inStitchingCount = inStitching,
+            readyCount = ready,
             urgentTwoDayOrders = urgent2Days,
             nearDueThreeDayOrders = nearDue3Days,
             allPendingByDueDate = pendingDueList

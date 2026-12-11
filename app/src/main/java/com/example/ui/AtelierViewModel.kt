@@ -483,6 +483,10 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun refundRetailSale(sale: RetailSaleEntity, reason: String) {
+        if (activeStaff.value?.role != "admin") {
+            emitToast("Only Owner / Admin can process refunds")
+            return
+        }
         viewModelScope.launch {
             val updated = repo.refundRetailSale(
                 sale = sale,
@@ -498,6 +502,10 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun deleteRetailSale(sale: RetailSaleEntity) {
+        if (activeStaff.value?.role != "admin") {
+            emitToast("Only Owner / Admin can delete bills")
+            return
+        }
         viewModelScope.launch {
             repo.deleteRetailSale(sale, shopSettings.value.webhookUrl)
             if (_receiptModalSale.value?.first?.receiptNo == sale.receiptNo) {
@@ -1025,6 +1033,10 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun refundBespokeOrder(order: OrderEntity, refundAmount: Double, reason: String) {
+        if (activeStaff.value?.role != "admin") {
+            emitToast("Only Owner / Admin can process refunds")
+            return
+        }
         viewModelScope.launch {
             val updated = repo.refundBespokeOrder(
                 order = order,
@@ -1041,6 +1053,10 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun deleteBespokeOrder(order: OrderEntity) {
+        if (activeStaff.value?.role != "admin") {
+            emitToast("Only Owner / Admin can delete bills")
+            return
+        }
         viewModelScope.launch {
             repo.deleteBespokeOrder(order, shopSettings.value.webhookUrl)
             if (_docPrintOrder.value?.invoiceNo == order.invoiceNo) {
@@ -1399,6 +1415,10 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun deleteExpense(id: String) {
+        if (activeStaff.value?.role != "admin") {
+            emitToast("Only Owner / Admin can delete expenses")
+            return
+        }
         viewModelScope.launch {
             repo.deleteExpense(id, shopSettings.value.webhookUrl)
             emitToast("Expense removed")

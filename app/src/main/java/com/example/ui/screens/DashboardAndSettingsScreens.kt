@@ -1,8 +1,11 @@
 package com.example.ui.screens
 
+import android.content.Intent
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.FileProvider
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -68,7 +71,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
-import android.widget.Toast
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -1271,12 +1273,48 @@ fun SettingsScreen(
                     fontSize = 12.sp,
                     color = MutedSlate
                 )
-                Button(
-                    onClick = { htmlExportLauncher.launch("kifaf_couture_atelier.html") },
-                    colors = ButtonDefaults.buttonColors(containerColor = GoldDark, contentColor = PureWhite),
-                    modifier = Modifier.fillMaxWidth().height(46.dp).testTag("export_html_website_btn")
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text("Download Web Version (kifaf_couture_atelier.html)", fontWeight = FontWeight.Bold)
+                    Button(
+                        onClick = { htmlExportLauncher.launch("kifaf_couture_atelier.html") },
+                        colors = ButtonDefaults.buttonColors(containerColor = GoldDark, contentColor = PureWhite),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                        modifier = Modifier.weight(1f).height(46.dp).testTag("export_html_website_btn")
+                    ) {
+                        Text("Save .html File", fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1, softWrap = false)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            runCatching {
+                                val cacheDir = File(context.cacheDir, "shared_pdfs").apply { mkdirs() }
+                                val outFile = File(cacheDir, "kifaf_couture_atelier.html")
+                                context.assets.open("kifaf_couture_atelier.html").use { input ->
+                                    outFile.outputStream().use { output -> input.copyTo(output) }
+                                }
+                                val uri = FileProvider.getUriForFile(
+                                    context,
+                                    "${context.packageName}.fileprovider",
+                                    outFile
+                                )
+                                val intent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/html"
+                                    putExtra(Intent.EXTRA_STREAM, uri)
+                                    putExtra(Intent.EXTRA_SUBJECT, "${shop.name} Website (HTML)")
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                }
+                                context.startActivity(Intent.createChooser(intent, "Send Website HTML"))
+                            }.onFailure {
+                                Toast.makeText(context, "Could not share HTML file", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        border = BorderStroke(1.dp, AtelierBlue),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                        modifier = Modifier.weight(1f).height(46.dp).testTag("share_html_website_btn")
+                    ) {
+                        Text("Share / Send HTML", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = AtelierBlue, maxLines = 1, softWrap = false)
+                    }
                 }
             }
         }

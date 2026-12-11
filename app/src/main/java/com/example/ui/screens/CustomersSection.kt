@@ -64,6 +64,7 @@ import com.example.ui.theme.AtelierBlue
 import com.example.ui.theme.AtelierBlueSoft
 import com.example.ui.theme.BurnishedGold
 import com.example.ui.theme.CrimsonError
+import com.example.ui.theme.CrimsonSoft
 import com.example.ui.theme.EmeraldSoft
 import com.example.ui.theme.EmeraldSuccess
 import com.example.ui.theme.GoldDark
@@ -474,12 +475,14 @@ fun CustomerDetailsDialog(
                     customer.orders.forEach { o ->
                         val isDelivered = o.status == OrderStatus.DELIVERED
                         val isReady = o.status == OrderStatus.READY_FOR_DISPATCH
+                        val isRefunded = o.status == OrderStatus.REFUNDED
                         Surface(
                             shape = RoundedCornerShape(10.dp),
                             color = PureWhite,
                             border = BorderStroke(
-                                width = if (isReady) 1.5.dp else 1.dp,
+                                width = if (isReady || isRefunded) 1.5.dp else 1.dp,
                                 color = when {
+                                    isRefunded -> CrimsonError.copy(alpha = 0.6f)
                                     isReady -> EmeraldSuccess
                                     isDelivered -> SandBorder
                                     else -> SlateBorder
@@ -496,15 +499,21 @@ fun CustomerDetailsDialog(
                                     Surface(
                                         shape = RoundedCornerShape(999.dp),
                                         color = when {
+                                            isRefunded -> CrimsonSoft
                                             isReady || isDelivered -> EmeraldSoft
                                             else -> AmberSoft
                                         }
                                     ) {
                                         Text(
-                                            text = if (isReady) "READY FOR PICKUP" else o.status,
+                                            text = when {
+                                                isRefunded -> "REFUNDED"
+                                                isReady -> "READY FOR PICKUP"
+                                                else -> o.status
+                                            },
                                             fontSize = 10.sp,
                                             fontWeight = FontWeight.Black,
                                             color = when {
+                                                isRefunded -> CrimsonError
                                                 isReady || isDelivered -> EmeraldSuccess
                                                 else -> GoldDark
                                             },
@@ -513,9 +522,14 @@ fun CustomerDetailsDialog(
                                     }
                                 }
                                 Text(
-                                    text = "Total: ${AtelierPrintManager.formatMoney(o.grossTotal)} • Paid: ${AtelierPrintManager.formatMoney(o.advancePaid)} • Balance: ${AtelierPrintManager.formatMoney(o.balanceDue)}",
+                                    text = if (isRefunded) {
+                                        "Refunded: ${AtelierPrintManager.formatMoney(o.refundAmount)}" +
+                                            (o.refundReason?.takeIf { it.isNotBlank() }?.let { " • $it" } ?: "")
+                                    } else {
+                                        "Total: ${AtelierPrintManager.formatMoney(o.grossTotal)} • Paid: ${AtelierPrintManager.formatMoney(o.advancePaid)} • Balance: ${AtelierPrintManager.formatMoney(o.balanceDue)}"
+                                    },
                                     fontSize = 11.sp,
-                                    color = if (o.balanceDue > 0) CrimsonError else EmeraldSuccess,
+                                    color = if (isRefunded || o.balanceDue > 0) CrimsonError else EmeraldSuccess,
                                     fontWeight = FontWeight.SemiBold
                                 )
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -547,7 +561,7 @@ fun CustomerDetailsDialog(
                                         Spacer(modifier = Modifier.width(4.dp))
                                         Text("Master PDF", fontSize = 11.sp)
                                     }
-                                    if (!isDelivered) {
+                                    if (!isDelivered && !isRefunded) {
                                         Button(
                                             onClick = {
                                                 onDismiss()

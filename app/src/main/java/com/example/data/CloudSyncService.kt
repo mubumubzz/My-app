@@ -10,183 +10,41 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
-class CloudSyncService {
-    private val client = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(25, TimeUnit.SECONDS)
-        .writeTimeout(25, TimeUnit.SECONDS)
-        .followRedirects(true)
-        .followSslRedirects(true)
-        .build()
+data class CloudPullSnapshot(
+    val orders: List<CloudOrderDto>,
+    val retailSales: List<CloudRetailSaleDto>,
+    val expenses: List<CloudExpenseDto>,
+    val deletedOrderIds: Set<String>,
+    val deletedSaleIds: Set<String>,
+    val deletedExpenseIds: Set<String>
+)
 
-    suspend fun pushPayload(webhookUrl: String, payload: Map<String, Any?>): Boolean =
-        withContext(Dispatchers.IO) {
-            val cleanUrl = webhookUrl.trim()
-            if (cleanUrl.isEmpty()) return@withContext false
-            runCatching {
-                val json = JSONObject(payload).toString()
-                val body = json.toRequestBody("application/json; charset=utf-8".toMediaType())
-                val request = Request.Builder()
-                    .url(cleanUrl)
-                    .post(body)
-                    .build()
-                client.newCall(request).execute().use { resp ->
-                    resp.isSuccessful || resp.code in 200..399
-                }
-            }.getOrDefault(false)
-        }
+data class CloudRetailSaleDto(
+    val receiptNo: String,
+    val dateIso: String,
+    val staff: String,
+    val paymentMode: String,
+    val subtotal: Double,
+    val vat: Double,
+    val grossTotal: Double,
+    val status: String,
+    val refundAmount: Double,
+    val refundReason: String?,
+    val refundedDateIso: String?,
+    val items: List<RetailCartItem>
+)
 
-    suspend fun pullOrders(webhookUrl: String): Result<List<CloudOrderDto>> =
-        withContext(Dispatchers.IO) {
-            val cleanUrl = webhookUrl.trim()
-            if (cleanUrl.isEmpty()) return@withContext Result.success(emptyList())
-            runCatching {
-                val request = Request.Builder()
-                    .url(cleanUrl)
-                    .get()
-                    .build()
-                client.newCall(request).execute().use { resp ->
-                    if (!resp.isSuccessful) {
-                        throw IllegalStateException("HTTP ${resp.code}")
-                    }
-                    val raw = resp.body?.string().orEmpty().trim()
-                    if (raw.isEmpty()) return@use emptyList()
-                    val array: JSONArray = when {
-                        raw.startsWith("[") -> JSONArray(raw)
-                        raw.startsWith("{") -> {
-                            val obj = JSONObject(raw)
-                            obj.optJSONArray("orders") ?: JSONArray()
-                        }
-                        else -> JSONArray()
-                    }
-
-                    // Google Sheets webhook returns newest row first; fold oldest -> newest so status updates merge cleanly
-                    val byInvoice = linkedMapOf<String, CloudOrderDto>()
-                    for (i in array.length() - 1 downTo 0) {
-                        val obj = array.optJSONObject(i) ?: continue
-                        val rowType = obj.optString("type").trim().uppercase()
-                        if (rowType == "POS_SALE" || rowType == "EXPENSE" || rowType == "PING") continue
-
-                        val inv = obj.optString("invoiceNo")
-                            .ifEmpty { obj.optString("invoice") }
-                            .ifEmpty { obj.optString("id") }
-                            .removePrefix("#")
-                            .trim()
-                        if (inv.isEmpty()) continue
-                        val key = inv.uppercase()
-
-                        if (rowType == "STATUS_UPDATE") {
-                            val existing = byInvoice[key] ?: continue
-                            val nextStatus = obj.optString("status", existing.status).ifEmpty { existing.status }
-                            byInvoice[key] = existing.copy(
-                                status = nextStatus,
-                                balanceDue = if (nextStatus == OrderStatus.DELIVERED) 0.0 else existing.balanceDue
-                            )
-                            continue
-                        }
-
-                        if (rowType == "DELIVERY_SETTLED") {
-                            val existing = byInvoice[key] ?: continue
-                            byInvoice[key] = existing.copy(
-                                status = OrderStatus.DELIVERED,
-                                balanceDue = 0.0,
-                                advancePaid = existing.grossTotal,
-                                deliveredDateIso = obj.optString("deliveredDate").ifEmpty { existing.deliveredDateIso },
-                                deliveredPaymentMethod = obj.optString("paymentMode")
-                                    .ifEmpty { obj.optString("deliveredPaymentMethod") }
-                                    .ifEmpty { existing.deliveredPaymentMethod }
-                            )
-                            continue
-                        }
-
-                        val existing = byInvoice[key]
-                        val gross = obj.optDouble("grossTotal", obj.optDouble("totalAmount", existing?.grossTotal ?: 0.0))
-                        val net = obj.optDouble("netTotal", existing?.netTotal ?: (gross / 1.05))
-                        val vat = obj.optDouble("vat", existing?.vat ?: (gross - net))
-                        val adv = obj.optDouble("advancePaid", existing?.advancePaid ?: 0.0)
-                        val status = obj.optString("status", existing?.status ?: OrderStatus.IN_CUTTING)
-                            .ifEmpty { existing?.status ?: OrderStatus.IN_CUTTING }
-                        val bal = if (status == OrderStatus.DELIVERED) 0.0
-                        else if (obj.has("balanceDue")) obj.optDouble("balanceDue", (gross - adv).coerceAtLeast(0.0))
-                        else (gross - adv).coerceAtLeast(0.0)
-
-                        val parsedAbayas = parseAbayasFromObj(obj).ifEmpty { existing?.abayas.orEmpty() }
-                        val modelsSummary = obj.optString("models").ifEmpty { existing?.modelsSummary.orEmpty() }
-
-                        byInvoice[key] = CloudOrderDto(
-                            invoiceNo = inv,
-                            customerName = obj.optString("customerName")
-                                .ifEmpty { obj.optString("customer") }
-                                .ifEmpty { existing?.customerName ?: "Customer" },
-                            mobile = obj.optString("mobile")
-                                .ifEmpty { obj.optString("phone") }
-                                .ifEmpty { existing?.mobile.orEmpty() },
-                            staff = obj.optString("staff").ifEmpty { existing?.staff ?: "Staff" },
-                            deliveryDate = obj.optString("deliveryDate").ifEmpty { existing?.deliveryDate.orEmpty() },
-                            netTotal = net,
-                            vat = vat,
-                            grossTotal = gross,
-                            advancePaid = adv,
-                            balanceDue = bal,
-                            status = status,
-                            dateIso = obj.optString("date")
-                                .ifEmpty { obj.optString("createdAt") }
-                                .ifEmpty { existing?.dateIso.orEmpty() },
-                            deliveredDateIso = obj.optString("deliveredDate")
-                                .ifEmpty { existing?.deliveredDateIso },
-                            deliveredPaymentMethod = obj.optString("deliveredPaymentMethod")
-                                .ifEmpty { obj.optString("paymentMode") }
-                                .ifEmpty { existing?.deliveredPaymentMethod },
-                            modelsSummary = modelsSummary,
-                            abayas = parsedAbayas
-                        )
-                    }
-                    byInvoice.values.toList().reversed()
-                }
-            }
-        }
-
-    private fun parseAbayasFromObj(obj: JSONObject): List<CloudAbayaDto> {
-        val rawArr: JSONArray? = obj.optJSONArray("abayasData")
-            ?: obj.optJSONArray("abayas")
-            ?: run {
-                val str = obj.optString("abayasData").ifEmpty { obj.optString("abayasJson") }.trim()
-                if (str.startsWith("[")) runCatching { JSONArray(str) }.getOrNull() else null
-            }
-        if (rawArr == null || rawArr.length() == 0) return emptyList()
-
-        return buildList {
-            for (i in 0 until rawArr.length()) {
-                val item = rawArr.optJSONObject(i) ?: continue
-                val mObj = item.optJSONObject("m") ?: item
-                add(
-                    CloudAbayaDto(
-                        modelNumber = item.optString("modelNumber", item.optString("model", "KFF-101")),
-                        barcode = item.optString("barcode", ""),
-                        selectedModelLabel = item.optString("selectedModelLabel", ""),
-                        fabric = item.optString("fabric", "Japanese Royal Nada"),
-                        price = item.optDouble("price", 0.0),
-                        assignedTailor = item.optString("assignedTailor", "Master Raheem (معلم رحيم)"),
-                        tailorPieceRate = item.optDouble("tailorPieceRate", 45.0),
-                        sheilaLength = item.optString("sheilaLength", "2.5m"),
-                        sheilaWidth = item.optString("sheilaWidth", "28\""),
-                        notes = item.optString("notes", ""),
-                        length = mObj.optString("length", mObj.optString("len", "56")),
-                        chest = mObj.optString("chest", "22"),
-                        waist = mObj.optString("waist", "20"),
-                        hip = mObj.optString("hip", "24"),
-                        sleeve = mObj.optString("sleeve", "28"),
-                        armhole = mObj.optString("armhole", "9.5"),
-                        neckShoulder = mObj.optString("neckShoulder", "15.5"),
-                        photoB64 = item.optString("photoB64", ""),
-                        sketchB64 = item.optString("sketchB64", ""),
-                        extraB64 = item.optString("extraB64", "")
-                    )
-                )
-            }
-        }
-    }
-}
+data class CloudExpenseDto(
+    val id: String,
+    val title: String,
+    val category: String,
+    val amount: Double,
+    val vatAmount: Double,
+    val paymentMode: String,
+    val notes: String,
+    val staff: String,
+    val dateIso: String
+)
 
 data class CloudAbayaDto(
     val modelNumber: String,
@@ -226,6 +84,405 @@ data class CloudOrderDto(
     val dateIso: String,
     val deliveredDateIso: String?,
     val deliveredPaymentMethod: String?,
+    val refundAmount: Double = 0.0,
+    val refundReason: String? = null,
+    val refundedDateIso: String? = null,
     val modelsSummary: String = "",
     val abayas: List<CloudAbayaDto> = emptyList()
 )
+
+class CloudSyncService {
+    private val client = OkHttpClient.Builder()
+        .connectTimeout(18, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
+        .writeTimeout(30, TimeUnit.SECONDS)
+        .followRedirects(true)
+        .followSslRedirects(true)
+        .build()
+
+    suspend fun pushPayloadDetailed(webhookUrl: String, payload: Map<String, Any?>): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            val cleanUrl = webhookUrl.trim()
+            if (cleanUrl.isEmpty()) {
+                return@withContext Result.failure(IllegalArgumentException("Webhook URL is empty"))
+            }
+            if (!cleanUrl.startsWith("http://") && !cleanUrl.startsWith("https://")) {
+                return@withContext Result.failure(IllegalArgumentException("Invalid Webhook URL"))
+            }
+            runCatching {
+                val json = JSONObject(payload).toString()
+                val body = json.toRequestBody("application/json; charset=utf-8".toMediaType())
+                val request = Request.Builder()
+                    .url(cleanUrl)
+                    .post(body)
+                    .build()
+                client.newCall(request).execute().use { resp ->
+                    val respText = resp.body?.string().orEmpty()
+                    if (!resp.isSuccessful && resp.code !in 200..399) {
+                        throw IllegalStateException("HTTP ${resp.code}")
+                    }
+                    if (respText.contains("accounts.google.com", ignoreCase = true) ||
+                        respText.contains("ServiceLogin", ignoreCase = true)
+                    ) {
+                        throw IllegalStateException("Apps Script must allow 'Anyone' access")
+                    }
+                    Unit
+                }
+            }
+        }
+
+    suspend fun pushPayload(webhookUrl: String, payload: Map<String, Any?>): Boolean {
+        return pushPayloadDetailed(webhookUrl, payload).isSuccess
+    }
+
+    suspend fun pullSnapshot(webhookUrl: String): Result<CloudPullSnapshot> =
+        withContext(Dispatchers.IO) {
+            val cleanUrl = webhookUrl.trim()
+            if (cleanUrl.isEmpty()) {
+                return@withContext Result.failure(IllegalArgumentException("Google Sheets Webhook URL is empty"))
+            }
+            if (!cleanUrl.startsWith("http://") && !cleanUrl.startsWith("https://")) {
+                return@withContext Result.failure(IllegalArgumentException("Invalid Google Sheets Webhook URL"))
+            }
+            runCatching {
+                val request = Request.Builder()
+                    .url(cleanUrl)
+                    .get()
+                    .build()
+                client.newCall(request).execute().use { resp ->
+                    if (!resp.isSuccessful) {
+                        throw IllegalStateException("HTTP ${resp.code}")
+                    }
+                    val raw = resp.body?.string().orEmpty().trim()
+                    if (raw.contains("accounts.google.com", ignoreCase = true) ||
+                        raw.contains("ServiceLogin", ignoreCase = true)
+                    ) {
+                        throw IllegalStateException("Google Sheet Script access must be set to 'Anyone'")
+                    }
+                    if (raw.isEmpty()) {
+                        return@use CloudPullSnapshot(
+                            orders = emptyList(),
+                            retailSales = emptyList(),
+                            expenses = emptyList(),
+                            deletedOrderIds = emptySet(),
+                            deletedSaleIds = emptySet(),
+                            deletedExpenseIds = emptySet()
+                        )
+                    }
+                    val array: JSONArray = when {
+                        raw.startsWith("[") -> JSONArray(raw)
+                        raw.startsWith("{") -> {
+                            val obj = JSONObject(raw)
+                            obj.optJSONArray("orders")
+                                ?: obj.optJSONArray("rows")
+                                ?: obj.optJSONArray("data")
+                                ?: JSONArray()
+                        }
+                        else -> throw IllegalStateException("Webhook did not return JSON")
+                    }
+
+                    val byInvoice = linkedMapOf<String, CloudOrderDto>()
+                    val byReceipt = linkedMapOf<String, CloudRetailSaleDto>()
+                    val byExpense = linkedMapOf<String, CloudExpenseDto>()
+                    val deletedOrderIds = linkedSetOf<String>()
+                    val deletedSaleIds = linkedSetOf<String>()
+                    val deletedExpenseIds = linkedSetOf<String>()
+
+                    // Fold oldest -> newest so status updates, refunds, and deletions merge accurately
+                    for (i in array.length() - 1 downTo 0) {
+                        val obj = array.optJSONObject(i) ?: continue
+                        val rowType = obj.optString("type").trim().uppercase()
+                        if (rowType == "PING") continue
+
+                        if (rowType == "BILL_DELETED" || rowType == "EXPENSE_DELETED") {
+                            val billType = obj.optString("billType")
+                                .ifEmpty { if (rowType == "EXPENSE_DELETED") "EXPENSE" else "" }
+                                .trim().uppercase()
+                            val rawId = obj.optString("billId")
+                                .ifEmpty { obj.optString("invoiceNo") }
+                                .ifEmpty { obj.optString("receiptNo") }
+                                .ifEmpty { obj.optString("id") }
+                                .removePrefix("#")
+                                .trim()
+                            if (rawId.isEmpty()) continue
+                            val key = rawId.uppercase()
+                            when (billType) {
+                                "POS" -> {
+                                    byReceipt.remove(key)
+                                    deletedSaleIds.add(key)
+                                }
+                                "EXPENSE" -> {
+                                    byExpense.remove(key)
+                                    deletedExpenseIds.add(key)
+                                }
+                                "BESPOKE" -> {
+                                    byInvoice.remove(key)
+                                    deletedOrderIds.add(key)
+                                }
+                                else -> {
+                                    when {
+                                        key.startsWith("POS-") -> {
+                                            byReceipt.remove(key)
+                                            deletedSaleIds.add(key)
+                                        }
+                                        key.startsWith("EXP_") -> {
+                                            byExpense.remove(key)
+                                            deletedExpenseIds.add(key)
+                                        }
+                                        else -> {
+                                            byInvoice.remove(key)
+                                            deletedOrderIds.add(key)
+                                        }
+                                    }
+                                }
+                            }
+                            continue
+                        }
+
+                        if (rowType == "EXPENSE") {
+                            val expId = obj.optString("id").trim()
+                            if (expId.isEmpty()) continue
+                            val key = expId.uppercase()
+                            deletedExpenseIds.remove(key)
+                            byExpense[key] = CloudExpenseDto(
+                                id = expId,
+                                title = obj.optString("title", "Expense").ifEmpty { "Expense" },
+                                category = obj.optString("category", "General").ifEmpty { "General" },
+                                amount = optDoubleSafe(obj, "amount", 0.0),
+                                vatAmount = optDoubleSafe(obj, "vatAmount", 0.0),
+                                paymentMode = obj.optString("paymentMode", "Cash").ifEmpty { "Cash" },
+                                notes = obj.optString("notes", ""),
+                                staff = obj.optString("staff", "Admin").ifEmpty { "Admin" },
+                                dateIso = obj.optString("date").ifEmpty { obj.optString("createdAt") }
+                            )
+                            continue
+                        }
+
+                        if (rowType == "POS_REFUNDED") {
+                            val rec = obj.optString("receiptNo")
+                                .ifEmpty { obj.optString("billId") }
+                                .ifEmpty { obj.optString("id") }
+                                .trim()
+                            if (rec.isEmpty()) continue
+                            val key = rec.uppercase()
+                            val existingSale = byReceipt[key] ?: continue
+                            byReceipt[key] = existingSale.copy(
+                                status = "Refunded",
+                                refundAmount = optDoubleSafe(obj, "refundAmount", existingSale.grossTotal),
+                                refundReason = obj.optString("refundReason").ifEmpty { existingSale.refundReason },
+                                refundedDateIso = obj.optString("refundedDate").ifEmpty { existingSale.refundedDateIso }
+                            )
+                            continue
+                        }
+
+                        if (rowType == "POS_SALE" || (rowType.isEmpty() && obj.optString("receiptNo").isNotBlank())) {
+                            val rec = obj.optString("receiptNo").ifEmpty { obj.optString("id") }.trim()
+                            if (rec.isEmpty()) continue
+                            val key = rec.uppercase()
+                            deletedSaleIds.remove(key)
+                            val existingSale = byReceipt[key]
+                            val parsedItems = parseCartItemsFromObj(obj).ifEmpty { existingSale?.items.orEmpty() }
+                            val sub = optDoubleSafe(obj, "subtotal", existingSale?.subtotal ?: 0.0)
+                            val vat = optDoubleSafe(obj, "vat", existingSale?.vat ?: (sub * 0.05))
+                            val gross = optDoubleSafe(obj, "grossTotal", existingSale?.grossTotal ?: (sub + vat))
+                            val saleStatus = obj.optString("status", existingSale?.status ?: "Paid").ifEmpty { "Paid" }
+                            byReceipt[key] = CloudRetailSaleDto(
+                                receiptNo = rec,
+                                dateIso = obj.optString("date")
+                                    .ifEmpty { obj.optString("createdAt") }
+                                    .ifEmpty { existingSale?.dateIso.orEmpty() },
+                                staff = obj.optString("staff").ifEmpty { existingSale?.staff ?: "Staff" },
+                                paymentMode = obj.optString("paymentMode").ifEmpty { existingSale?.paymentMode ?: "Cash" },
+                                subtotal = sub,
+                                vat = vat,
+                                grossTotal = gross,
+                                status = saleStatus,
+                                refundAmount = optDoubleSafe(obj, "refundAmount", existingSale?.refundAmount ?: 0.0),
+                                refundReason = obj.optString("refundReason").ifEmpty { existingSale?.refundReason },
+                                refundedDateIso = obj.optString("refundedDate").ifEmpty { existingSale?.refundedDateIso },
+                                items = parsedItems
+                            )
+                            continue
+                        }
+
+                        val inv = obj.optString("invoiceNo")
+                            .ifEmpty { obj.optString("invoice") }
+                            .ifEmpty { obj.optString("id") }
+                            .removePrefix("#")
+                            .trim()
+                        if (inv.isEmpty()) continue
+                        val key = inv.uppercase()
+
+                        if (rowType == "STATUS_UPDATE") {
+                            val existing = byInvoice[key] ?: continue
+                            val nextStatus = obj.optString("status", existing.status).ifEmpty { existing.status }
+                            byInvoice[key] = existing.copy(
+                                status = nextStatus,
+                                balanceDue = if (nextStatus == OrderStatus.DELIVERED || nextStatus == OrderStatus.REFUNDED) 0.0 else existing.balanceDue
+                            )
+                            continue
+                        }
+
+                        if (rowType == "DELIVERY_SETTLED") {
+                            val existing = byInvoice[key] ?: continue
+                            byInvoice[key] = existing.copy(
+                                status = OrderStatus.DELIVERED,
+                                balanceDue = 0.0,
+                                advancePaid = existing.grossTotal,
+                                deliveredDateIso = obj.optString("deliveredDate").ifEmpty { existing.deliveredDateIso },
+                                deliveredPaymentMethod = obj.optString("paymentMode")
+                                    .ifEmpty { obj.optString("deliveredPaymentMethod") }
+                                    .ifEmpty { existing.deliveredPaymentMethod }
+                            )
+                            continue
+                        }
+
+                        if (rowType == "ORDER_REFUNDED") {
+                            val existing = byInvoice[key] ?: continue
+                            byInvoice[key] = existing.copy(
+                                status = OrderStatus.REFUNDED,
+                                balanceDue = 0.0,
+                                refundAmount = optDoubleSafe(obj, "refundAmount", existing.advancePaid),
+                                refundReason = obj.optString("refundReason").ifEmpty { existing.refundReason },
+                                refundedDateIso = obj.optString("refundedDate").ifEmpty { existing.refundedDateIso }
+                            )
+                            continue
+                        }
+
+                        deletedOrderIds.remove(key)
+                        val existing = byInvoice[key]
+                        val gross = optDoubleSafe(
+                            obj,
+                            "grossTotal",
+                            optDoubleSafe(obj, "totalAmount", existing?.grossTotal ?: 0.0)
+                        )
+                        val net = optDoubleSafe(obj, "netTotal", existing?.netTotal ?: (gross / 1.05))
+                        val vat = optDoubleSafe(obj, "vat", existing?.vat ?: (gross - net))
+                        val adv = optDoubleSafe(obj, "advancePaid", existing?.advancePaid ?: 0.0)
+                        val status = obj.optString("status", existing?.status ?: OrderStatus.IN_CUTTING)
+                            .ifEmpty { existing?.status ?: OrderStatus.IN_CUTTING }
+                        val bal = if (status == OrderStatus.DELIVERED || status == OrderStatus.REFUNDED) 0.0
+                        else if (obj.has("balanceDue")) optDoubleSafe(obj, "balanceDue", (gross - adv).coerceAtLeast(0.0))
+                        else (gross - adv).coerceAtLeast(0.0)
+
+                        val parsedAbayas = parseAbayasFromObj(obj).ifEmpty { existing?.abayas.orEmpty() }
+                        val modelsSummary = obj.optString("models").ifEmpty { existing?.modelsSummary.orEmpty() }
+
+                        byInvoice[key] = CloudOrderDto(
+                            invoiceNo = inv,
+                            customerName = obj.optString("customerName")
+                                .ifEmpty { obj.optString("customer") }
+                                .ifEmpty { existing?.customerName ?: "Customer" },
+                            mobile = obj.optString("mobile")
+                                .ifEmpty { obj.optString("phone") }
+                                .ifEmpty { existing?.mobile.orEmpty() },
+                            staff = obj.optString("staff").ifEmpty { existing?.staff ?: "Staff" },
+                            deliveryDate = obj.optString("deliveryDate").ifEmpty { existing?.deliveryDate.orEmpty() },
+                            netTotal = net,
+                            vat = vat,
+                            grossTotal = gross,
+                            advancePaid = adv,
+                            balanceDue = bal,
+                            status = status,
+                            dateIso = obj.optString("date")
+                                .ifEmpty { obj.optString("createdAt") }
+                                .ifEmpty { existing?.dateIso.orEmpty() },
+                            deliveredDateIso = obj.optString("deliveredDate")
+                                .ifEmpty { existing?.deliveredDateIso },
+                            deliveredPaymentMethod = obj.optString("deliveredPaymentMethod")
+                                .ifEmpty { obj.optString("paymentMode") }
+                                .ifEmpty { existing?.deliveredPaymentMethod },
+                            refundAmount = optDoubleSafe(obj, "refundAmount", existing?.refundAmount ?: 0.0),
+                            refundReason = obj.optString("refundReason").ifEmpty { existing?.refundReason },
+                            refundedDateIso = obj.optString("refundedDate").ifEmpty { existing?.refundedDateIso },
+                            modelsSummary = modelsSummary,
+                            abayas = parsedAbayas
+                        )
+                    }
+
+                    CloudPullSnapshot(
+                        orders = byInvoice.values.toList().reversed(),
+                        retailSales = byReceipt.values.toList().reversed(),
+                        expenses = byExpense.values.toList().reversed(),
+                        deletedOrderIds = deletedOrderIds,
+                        deletedSaleIds = deletedSaleIds,
+                        deletedExpenseIds = deletedExpenseIds
+                    )
+                }
+            }
+        }
+
+    private fun optDoubleSafe(obj: JSONObject, key: String, default: Double): Double {
+        if (!obj.has(key) || obj.isNull(key)) return default
+        val raw = obj.opt(key)
+        return when (raw) {
+            is Number -> raw.toDouble()
+            is String -> raw.replace(",", "").trim().toDoubleOrNull() ?: default
+            else -> default
+        }
+    }
+
+    private fun parseCartItemsFromObj(obj: JSONObject): List<RetailCartItem> {
+        val rawArr: JSONArray? = obj.optJSONArray("items")
+            ?: run {
+                val str = obj.optString("items").ifEmpty { obj.optString("itemsJson") }.trim()
+                if (str.startsWith("[")) runCatching { JSONArray(str) }.getOrNull() else null
+            }
+        if (rawArr == null || rawArr.length() == 0) return emptyList()
+        return buildList {
+            for (i in 0 until rawArr.length()) {
+                val item = rawArr.optJSONObject(i) ?: continue
+                add(
+                    RetailCartItem(
+                        productId = item.optString("productId", "cloud_${i}"),
+                        modelNumber = item.optString("modelNumber", item.optString("model", "")),
+                        name = item.optString("name", "Item"),
+                        price = optDoubleSafe(item, "price", 0.0),
+                        qty = item.optInt("qty", 1).coerceAtLeast(1)
+                    )
+                )
+            }
+        }
+    }
+
+    private fun parseAbayasFromObj(obj: JSONObject): List<CloudAbayaDto> {
+        val rawArr: JSONArray? = obj.optJSONArray("abayasData")
+            ?: obj.optJSONArray("abayas")
+            ?: run {
+                val str = obj.optString("abayasData").ifEmpty { obj.optString("abayasJson") }.trim()
+                if (str.startsWith("[")) runCatching { JSONArray(str) }.getOrNull() else null
+            }
+        if (rawArr == null || rawArr.length() == 0) return emptyList()
+
+        return buildList {
+            for (i in 0 until rawArr.length()) {
+                val item = rawArr.optJSONObject(i) ?: continue
+                val mObj = item.optJSONObject("m") ?: item
+                add(
+                    CloudAbayaDto(
+                        modelNumber = item.optString("modelNumber", item.optString("model", "KFF-101")),
+                        barcode = item.optString("barcode", ""),
+                        selectedModelLabel = item.optString("selectedModelLabel", ""),
+                        fabric = item.optString("fabric", "Japanese Royal Nada"),
+                        price = optDoubleSafe(item, "price", 0.0),
+                        assignedTailor = item.optString("assignedTailor", "Master Raheem (معلم رحيم)"),
+                        tailorPieceRate = optDoubleSafe(item, "tailorPieceRate", 45.0),
+                        sheilaLength = item.optString("sheilaLength", "2.5m"),
+                        sheilaWidth = item.optString("sheilaWidth", "28\""),
+                        notes = item.optString("notes", ""),
+                        length = mObj.optString("length", mObj.optString("len", "56")),
+                        chest = mObj.optString("chest", "22"),
+                        waist = mObj.optString("waist", "20"),
+                        hip = mObj.optString("hip", "24"),
+                        sleeve = mObj.optString("sleeve", "28"),
+                        armhole = mObj.optString("armhole", "9.5"),
+                        neckShoulder = mObj.optString("neckShoulder", "15.5"),
+                        photoB64 = item.optString("photoB64", ""),
+                        sketchB64 = item.optString("sketchB64", ""),
+                        extraB64 = item.optString("extraB64", "")
+                    )
+                )
+            }
+        }
+    }
+}

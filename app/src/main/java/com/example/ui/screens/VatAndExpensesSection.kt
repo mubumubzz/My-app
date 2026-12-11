@@ -65,6 +65,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.example.data.ExpenseEntity
 import com.example.data.OrderEntity
+import com.example.data.OrderStatus
 import com.example.data.RetailSaleEntity
 import com.example.data.ShopSettingsEntity
 import com.example.ui.theme.AmberSoft
@@ -115,10 +116,27 @@ fun LazyListScope.vatAndExpensesItems(
     item(key = "vat_report_card") {
         val context = LocalContext.current
         val monthOrders = remember(orders, selectedYearMonth) {
-            orders.filter { AtelierPrintManager.matchesYearMonth(it.dateIso, it.createdAtMillis, selectedYearMonth) }
+            orders.filter {
+                it.status != OrderStatus.REFUNDED &&
+                    AtelierPrintManager.matchesYearMonth(it.dateIso, it.createdAtMillis, selectedYearMonth)
+            }
         }
         val monthSales = remember(retailSales, selectedYearMonth) {
-            retailSales.filter { AtelierPrintManager.matchesYearMonth(it.dateIso, it.createdAtMillis, selectedYearMonth) }
+            retailSales.filter {
+                !it.status.equals("Refunded", ignoreCase = true) &&
+                    AtelierPrintManager.matchesYearMonth(it.dateIso, it.createdAtMillis, selectedYearMonth)
+            }
+        }
+        val refundedCount = remember(orders, retailSales, selectedYearMonth) {
+            val oRef = orders.count {
+                it.status == OrderStatus.REFUNDED &&
+                    AtelierPrintManager.matchesYearMonth(it.dateIso, it.createdAtMillis, selectedYearMonth)
+            }
+            val sRef = retailSales.count {
+                it.status.equals("Refunded", ignoreCase = true) &&
+                    AtelierPrintManager.matchesYearMonth(it.dateIso, it.createdAtMillis, selectedYearMonth)
+            }
+            oRef + sRef
         }
         val monthExpenses = remember(expenses, selectedYearMonth) {
             expenses.filter { AtelierPrintManager.matchesYearMonth(it.dateIso, it.createdAtMillis, selectedYearMonth) }
@@ -255,6 +273,14 @@ fun LazyListScope.vatAndExpensesItems(
                                 fontSize = 12.5.sp,
                                 fontWeight = FontWeight.Black,
                                 color = if (estimatedNetProfit >= 0) EmeraldSuccess else CrimsonError
+                            )
+                        }
+                        if (refundedCount > 0) {
+                            Text(
+                                text = "$refundedCount refunded bill(s) in this month excluded from Output VAT & sales.",
+                                fontSize = 10.5.sp,
+                                color = MutedSlate,
+                                fontWeight = FontWeight.SemiBold
                             )
                         }
                     }

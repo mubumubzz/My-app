@@ -31,12 +31,15 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.CloudSync
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Dialpad
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Undo
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
@@ -82,6 +85,7 @@ import com.example.ui.theme.AtelierBlue
 import com.example.ui.theme.AtelierBlueSoft
 import com.example.ui.theme.BurnishedGold
 import com.example.ui.theme.CrimsonError
+import com.example.ui.theme.CrimsonSoft
 import com.example.ui.theme.EmeraldSoft
 import com.example.ui.theme.EmeraldSuccess
 import com.example.ui.theme.GoldDark
@@ -94,6 +98,7 @@ import com.example.ui.theme.SlateBorder
 import com.example.util.AtelierPrintManager
 import com.example.util.DocPrintTab
 import java.io.File
+import java.util.Locale
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -103,6 +108,7 @@ fun OrdersAndDeliveryScreen(
     customers: List<CustomerSummary>,
     searchQuery: String,
     statusFilter: String,
+    canManageBills: Boolean,
     parseAbayas: (OrderEntity) -> List<BespokeAbayaItem>,
     onSearchChange: (String) -> Unit,
     onStatusFilterChange: (String) -> Unit,
@@ -110,15 +116,19 @@ fun OrdersAndDeliveryScreen(
     onNewOrderClick: () -> Unit,
     onStartOrderForCustomer: (CustomerSummary) -> Unit,
     onOpenPrint: (OrderEntity, DocPrintTab) -> Unit,
-    onOpenSettlement: (OrderEntity) -> Unit
+    onOpenSettlement: (OrderEntity) -> Unit,
+    onRefundOrder: (OrderEntity, Double, String) -> Unit,
+    onDeleteOrder: (OrderEntity) -> Unit
 ) {
     val context = LocalContext.current
     var activeTab by remember { mutableStateOf(0) } // 0 = Orders, 1 = VIP & Clients
     var customerFilter by remember { mutableStateOf(CustomerFilterMode.ALL) }
     var selectedCustomer by remember { mutableStateOf<CustomerSummary?>(null) }
     var phoneKeypadMode by remember { mutableStateOf(false) }
+    var orderToRefund by remember { mutableStateOf<OrderEntity?>(null) }
+    var orderToDelete by remember { mutableStateOf<OrderEntity?>(null) }
 
-    val uncollected = orders.sumOf { it.balanceDue }
+    val uncollected = orders.filter { it.status != OrderStatus.REFUNDED }.sumOf { it.balanceDue }
     val readyCount = orders.count { it.status == OrderStatus.READY_FOR_DISPATCH }
 
     val filtered = remember(orders, searchQuery, statusFilter) {
@@ -268,7 +278,14 @@ fun OrdersAndDeliveryScreen(
 
                     if (activeTab == 0) {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            listOf("all", OrderStatus.IN_CUTTING, OrderStatus.IN_STITCHING, OrderStatus.READY_FOR_DISPATCH, OrderStatus.DELIVERED).forEach { st ->
+                            listOf(
+                                "all",
+                                OrderStatus.IN_CUTTING,
+                                OrderStatus.IN_STITCHING,
+                                OrderStatus.READY_FOR_DISPATCH,
+                                OrderStatus.DELIVERED,
+                                OrderStatus.REFUNDED
+                            ).forEach { st ->
                                 val selected = statusFilter == st
                                 OutlinedButton(
                                     onClick = { onStatusFilterChange(st) },
@@ -362,13 +379,15 @@ fun OrdersAndDeliveryScreen(
             items(filtered, key = { it.invoiceNo }) { o ->
                 val isDel = o.status == OrderStatus.DELIVERED
                 val isReady = o.status == OrderStatus.READY_FOR_DISPATCH
+                val isRefunded = o.status == OrderStatus.REFUNDED
                 val matchedCustomer = customers.firstOrNull { c -> c.orders.any { it.invoiceNo == o.invoiceNo } }
                 Surface(
                     shape = RoundedCornerShape(12.dp),
                     color = PureWhite,
                     border = BorderStroke(
-                        width = if (isReady || isDel) 1.5.dp else 1.dp,
+                        width = if (isReady || isDel || isRefunded) 1.5.dp else 1.dp,
                         color = when {
+                            isRefunded -> CrimsonError.copy(alpha = 0.65f)
                             isReady -> EmeraldSuccess
                             isDel -> EmeraldSuccess.copy(alpha = 0.6f)
                             else -> SandBorder
@@ -410,11 +429,23 @@ fun OrdersAndDeliveryScreen(
                             }
                             Surface(
                                 shape = RoundedCornerShape(999.dp),
-                                color = if (isDel || isReady) EmeraldSoft else AtelierBlueSoft
+                                color = when {
+                                    isRefunded -> CrimsonSoft
+                                    isDel || isReady -> EmeraldSoft
+                                    else -> AtelierBlueSoft
+                                }
                             ) {
                                 Text(
-                                    text = if (isReady) "READY PICKUP" else o.status,
-                                    color = if (isDel || isReady) EmeraldSuccess else AtelierBlue,
+                                    text = when {
+                                        isRefunded -> "REFUNDED"
+                                        isReady -> "READY PICKUP"
+                                        else -> o.status
+                                    },
+                                    color = when {
+                                        isRefunded -> CrimsonError
+                                        isDel || isReady -> EmeraldSuccess
+                                        else -> AtelierBlue
+                                    },
                                     fontSize = 10.5.sp,
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
@@ -422,15 +453,25 @@ fun OrdersAndDeliveryScreen(
                             }
                         }
 
-                        Text(
-                            "Due: ${o.deliveryDate.ifBlank { "-" }} • Gross: ${AtelierPrintManager.formatMoney(o.grossTotal)} • " +
-                                "Balance: ${if (o.balanceDue > 0) AtelierPrintManager.formatMoney(o.balanceDue) else "0.00 AED (PAID)"}",
-                            fontSize = 11.5.sp,
-                            color = if (o.balanceDue > 0) CrimsonError else EmeraldSuccess,
-                            fontWeight = FontWeight.SemiBold
-                        )
+                        if (isRefunded) {
+                            Text(
+                                text = "Refunded: ${AtelierPrintManager.formatMoney(o.refundAmount)}" +
+                                    (o.refundReason?.takeIf { it.isNotBlank() }?.let { " • $it" } ?: ""),
+                                fontSize = 11.5.sp,
+                                color = CrimsonError,
+                                fontWeight = FontWeight.Bold
+                            )
+                        } else {
+                            Text(
+                                "Due: ${o.deliveryDate.ifBlank { "-" }} • Gross: ${AtelierPrintManager.formatMoney(o.grossTotal)} • " +
+                                    "Balance: ${if (o.balanceDue > 0) AtelierPrintManager.formatMoney(o.balanceDue) else "0.00 AED (PAID)"}",
+                                fontSize = 11.5.sp,
+                                color = if (o.balanceDue > 0) CrimsonError else EmeraldSuccess,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
 
-                        if (!o.deliveredDateIso.isNullOrBlank()) {
+                        if (!o.deliveredDateIso.isNullOrBlank() && !isRefunded) {
                             Text(
                                 "Delivered: ${AtelierPrintManager.formatDateTime(o.deliveredDateIso)} (${o.deliveredPaymentMethod ?: "Settled"})",
                                 fontSize = 11.sp,
@@ -478,7 +519,7 @@ fun OrdersAndDeliveryScreen(
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text("Master PDF", fontSize = 11.5.sp)
                             }
-                            if (!isDel) {
+                            if (!isDel && !isRefunded) {
                                 Button(
                                     onClick = { onOpenSettlement(o) },
                                     colors = ButtonDefaults.buttonColors(containerColor = AtelierBlue),
@@ -487,6 +528,30 @@ fun OrdersAndDeliveryScreen(
                                     Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(15.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Text("Settle & Deliver", fontSize = 11.5.sp)
+                                }
+                            }
+                            if (canManageBills) {
+                                if (!isRefunded) {
+                                    OutlinedButton(
+                                        onClick = { orderToRefund = o },
+                                        border = BorderStroke(1.dp, AmberHighlight),
+                                        colors = ButtonDefaults.outlinedButtonColors(contentColor = AmberHighlight),
+                                        modifier = Modifier.testTag("refund_order_${o.invoiceNo}")
+                                    ) {
+                                        Icon(Icons.Default.Undo, contentDescription = null, modifier = Modifier.size(15.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("Refund", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                                OutlinedButton(
+                                    onClick = { orderToDelete = o },
+                                    border = BorderStroke(1.dp, CrimsonError),
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = CrimsonError),
+                                    modifier = Modifier.testTag("delete_order_${o.invoiceNo}")
+                                ) {
+                                    Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(15.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Delete", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
@@ -513,6 +578,42 @@ fun OrdersAndDeliveryScreen(
                 )
             },
             onOpenSettlement = onOpenSettlement
+        )
+    }
+
+    orderToRefund?.let { target ->
+        RefundBespokeOrderDialog(
+            order = target,
+            onDismiss = { orderToRefund = null },
+            onConfirm = { amount, reason ->
+                orderToRefund = null
+                onRefundOrder(target, amount, reason)
+            }
+        )
+    }
+
+    orderToDelete?.let { target ->
+        AlertDialog(
+            onDismissRequest = { orderToDelete = null },
+            title = { Text("Delete Bill #${target.invoiceNo}?", fontWeight = FontWeight.Black) },
+            text = {
+                Text("This permanently deletes ${target.customerName}'s bill (${AtelierPrintManager.formatMoney(target.grossTotal)}) from this phone and Google Sheets sync. This cannot be undone.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        orderToDelete = null
+                        onDeleteOrder(target)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = CrimsonError),
+                    modifier = Modifier.testTag("confirm_delete_order_btn")
+                ) {
+                    Text("Delete Bill", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { orderToDelete = null }) { Text("Cancel") }
+            }
         )
     }
 }
@@ -556,7 +657,7 @@ fun CuttingKotScreen(
         val qDigits = q.filter { it.isDigit() }
         orders.filter { o ->
             val matchStatus = when (kotStatusFilter) {
-                "active" -> o.status != OrderStatus.DELIVERED
+                "active" -> o.status != OrderStatus.DELIVERED && o.status != OrderStatus.REFUNDED
                 "all" -> true
                 else -> o.status == kotStatusFilter
             }
@@ -739,11 +840,23 @@ fun CuttingKotScreen(
                             }
                             Surface(
                                 shape = RoundedCornerShape(999.dp),
-                                color = if (o.status == OrderStatus.DELIVERED || o.status == OrderStatus.READY_FOR_DISPATCH) EmeraldSoft else AmberSoft
+                                color = when {
+                                    o.status == OrderStatus.REFUNDED -> CrimsonSoft
+                                    o.status == OrderStatus.DELIVERED || o.status == OrderStatus.READY_FOR_DISPATCH -> EmeraldSoft
+                                    else -> AmberSoft
+                                }
                             ) {
                                 Text(
-                                    if (o.status == OrderStatus.READY_FOR_DISPATCH) "READY PICKUP" else o.status,
-                                    color = if (o.status == OrderStatus.DELIVERED || o.status == OrderStatus.READY_FOR_DISPATCH) EmeraldSuccess else AmberHighlight,
+                                    when (o.status) {
+                                        OrderStatus.READY_FOR_DISPATCH -> "READY PICKUP"
+                                        OrderStatus.REFUNDED -> "REFUNDED"
+                                        else -> o.status
+                                    },
+                                    color = when {
+                                        o.status == OrderStatus.REFUNDED -> CrimsonError
+                                        o.status == OrderStatus.DELIVERED || o.status == OrderStatus.READY_FOR_DISPATCH -> EmeraldSuccess
+                                        else -> AmberHighlight
+                                    },
                                     fontSize = 10.5.sp,
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
@@ -752,7 +865,7 @@ fun CuttingKotScreen(
                         }
 
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            if (o.status != OrderStatus.DELIVERED && nextStatus.isNotEmpty()) {
+                            if (o.status != OrderStatus.DELIVERED && o.status != OrderStatus.REFUNDED && nextStatus.isNotEmpty()) {
                                 Button(
                                     onClick = { onAdvanceStatus(o, nextStatus) },
                                     colors = ButtonDefaults.buttonColors(containerColor = AtelierBlue)
@@ -994,6 +1107,102 @@ fun DeliverySettlementDialog(
                         modifier = Modifier.testTag("confirm_settlement_button")
                     ) {
                         Text("Confirm & Deliver")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun RefundBespokeOrderDialog(
+    order: OrderEntity,
+    onDismiss: () -> Unit,
+    onConfirm: (Double, String) -> Unit
+) {
+    val defaultAmt = (if (order.advancePaid > 0.0) order.advancePaid else order.grossTotal)
+        .coerceAtLeast(0.0)
+    var amountInput by remember(order.invoiceNo) {
+        mutableStateOf(String.format(Locale.US, "%.2f", defaultAmt))
+    }
+    var reason by remember(order.invoiceNo) { mutableStateOf("") }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            modifier = Modifier.fillMaxWidth().widthIn(max = 420.dp),
+            shape = RoundedCornerShape(16.dp),
+            color = PureWhite
+        ) {
+            Column {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(AmberHighlight)
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("Refund Bespoke Order", color = PureWhite, fontWeight = FontWeight.Black, fontSize = 15.sp)
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Default.Clear, contentDescription = "Close", tint = PureWhite)
+                    }
+                }
+                Column(
+                    modifier = Modifier
+                        .verticalScroll(rememberScrollState())
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text("#${order.invoiceNo} • ${order.customerName}", fontWeight = FontWeight.Black, fontSize = 14.sp, color = NavyObsidian)
+                    Text(
+                        "Gross: ${AtelierPrintManager.formatMoney(order.grossTotal)} • Paid: ${AtelierPrintManager.formatMoney(order.advancePaid)}",
+                        fontSize = 12.sp,
+                        color = MutedSlate
+                    )
+                    OutlinedTextField(
+                        value = amountInput,
+                        onValueChange = { amountInput = it },
+                        label = { Text("Refund Amount (AED)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("refund_order_amount_input")
+                    )
+                    OutlinedTextField(
+                        value = reason,
+                        onValueChange = { reason = it },
+                        label = { Text("Reason (Optional)") },
+                        placeholder = { Text("e.g. Customer cancelled / Size change") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("refund_order_reason_input")
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = CrimsonSoft,
+                        border = BorderStroke(1.dp, CrimsonError.copy(alpha = 0.4f))
+                    ) {
+                        Text(
+                            "Marks bill as REFUNDED, clears pending balance to 0.00 AED, excludes it from active Revenue & VAT totals, and syncs to Google Sheets.",
+                            fontSize = 11.sp,
+                            color = CrimsonError,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
+                }
+                HorizontalDivider(color = SandBorder)
+                Row(
+                    modifier = Modifier.fillMaxWidth().background(IvoryPaper).padding(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
+                ) {
+                    TextButton(onClick = onDismiss) { Text("Cancel") }
+                    Button(
+                        onClick = {
+                            val parsed = amountInput.toDoubleOrNull()?.coerceAtLeast(0.0) ?: defaultAmt
+                            onConfirm(parsed, reason.trim())
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = CrimsonError),
+                        modifier = Modifier.testTag("confirm_refund_order_btn")
+                    ) {
+                        Text("Confirm Refund", fontWeight = FontWeight.Bold)
                     }
                 }
             }

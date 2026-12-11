@@ -74,18 +74,42 @@ interface AtelierDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAllOrders(list: List<OrderEntity>)
 
+    @Query("DELETE FROM orders WHERE invoiceNo = :invoiceNo")
+    suspend fun deleteOrderByInvoiceNo(invoiceNo: String)
+
     @Query("SELECT * FROM retail_sales ORDER BY createdAtMillis DESC")
     fun observeRetailSales(): Flow<List<RetailSaleEntity>>
+
+    @Query("SELECT * FROM retail_sales ORDER BY createdAtMillis DESC")
+    suspend fun getRetailSalesOnce(): List<RetailSaleEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertRetailSale(sale: RetailSaleEntity)
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAllRetailSales(list: List<RetailSaleEntity>)
+
+    @Query("DELETE FROM retail_sales WHERE receiptNo = :receiptNo")
+    suspend fun deleteRetailSaleByReceiptNo(receiptNo: String)
+
     @Query("SELECT * FROM expenses ORDER BY createdAtMillis DESC")
     fun observeExpenses(): Flow<List<ExpenseEntity>>
+
+    @Query("SELECT * FROM expenses ORDER BY createdAtMillis DESC")
+    suspend fun getExpensesOnce(): List<ExpenseEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertExpense(expense: ExpenseEntity)
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAllExpenses(list: List<ExpenseEntity>)
+
     @Query("DELETE FROM expenses WHERE id = :id")
     suspend fun deleteExpenseById(id: String)
+
+    @Query("SELECT * FROM deleted_bills")
+    suspend fun getDeletedBillsOnce(): List<DeletedBillEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertDeletedBill(entry: DeletedBillEntity)
 }

@@ -63,9 +63,9 @@ object SketchAndImageUtils {
 
     fun encodeForCloudSync(
         path: String,
-        maxDim: Int = 240,
-        jpegQuality: Int = 70,
-        maxBase64Chars: Int = 9500
+        maxDim: Int = 220,
+        jpegQuality: Int = 72,
+        maxBase64Chars: Int = 11000
     ): String {
         if (path.isBlank()) return ""
         val file = File(path)
@@ -75,7 +75,7 @@ object SketchAndImageUtils {
             var targetDim = maxDim
             var quality = jpegQuality
             var encoded = ""
-            repeat(3) {
+            repeat(7) {
                 val scale = min(1f, targetDim.toFloat() / maxOf(raw.width, raw.height).coerceAtLeast(1))
                 val w = (raw.width * scale).roundToInt().coerceAtLeast(1)
                 val h = (raw.height * scale).roundToInt().coerceAtLeast(1)
@@ -89,22 +89,27 @@ object SketchAndImageUtils {
                 whiteBg.recycle()
                 if (scaled !== raw) scaled.recycle()
                 encoded = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
-                if (encoded.length <= maxBase64Chars) return@repeat
-                targetDim = (targetDim * 0.72f).roundToInt().coerceAtLeast(110)
-                quality = (quality - 14).coerceAtLeast(42)
+                if (encoded.length <= maxBase64Chars) {
+                    raw.recycle()
+                    return@runCatching encoded
+                }
+                targetDim = (targetDim * 0.74f).roundToInt().coerceAtLeast(64)
+                quality = (quality - 9).coerceAtLeast(22)
             }
-            if (encoded.length <= maxBase64Chars) encoded else ""
+            raw.recycle()
+            if (encoded.length <= (maxBase64Chars * 1.35f).toInt()) encoded else ""
         }.getOrDefault("")
     }
 
     fun saveCloudBase64Image(
         context: Context,
         base64Data: String,
-        filename: String
+        filename: String,
+        overwrite: Boolean = false
     ): String {
         if (base64Data.isBlank()) return ""
         val out = File(mediaDir(context), filename)
-        if (out.exists() && out.length() > 0L) return out.absolutePath
+        if (!overwrite && out.exists() && out.length() > 0L) return out.absolutePath
         return runCatching {
             val clean = base64Data.substringAfter("base64,", base64Data).trim()
             val bytes = Base64.decode(clean, Base64.DEFAULT)

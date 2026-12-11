@@ -513,13 +513,15 @@ fun ProductEditorDialog(
     }
     var catMenuOpen by remember { mutableStateOf(false) }
 
+    val isAbayaCategory = state.categoryId == "cat_abayas"
     val previewPhotoBmp = remember(state.photoBitmap, state.photoPath) {
         state.photoBitmap ?: state.photoPath.takeIf { it.isNotBlank() && File(it).exists() }?.let {
             BitmapFactory.decodeFile(it)
         }
     }
-    val previewSketchBmp = remember(state.sketchBitmap, state.sketchPath) {
-        state.sketchBitmap ?: state.sketchPath.takeIf { it.isNotBlank() && File(it).exists() }?.let {
+    val previewSketchBmp = remember(state.sketchBitmap, state.sketchPath, isAbayaCategory) {
+        if (!isAbayaCategory) null
+        else state.sketchBitmap ?: state.sketchPath.takeIf { it.isNotBlank() && File(it).exists() }?.let {
             BitmapFactory.decodeFile(it)
         }
     }
@@ -546,7 +548,11 @@ fun ProductEditorDialog(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        if (state.editId == null) "Add Abaya Model / Product" else "Edit Model: ${state.modelNumber}",
+                        when {
+                            state.editId != null -> "Edit ${state.modelNumber}"
+                            isAbayaCategory -> "Add Abaya Model"
+                            else -> "Add Accessory / Product"
+                        },
                         fontWeight = FontWeight.Black,
                         fontSize = 15.sp,
                         color = NavyObsidian
@@ -562,9 +568,45 @@ fun ProductEditorDialog(
                         .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    // Prominent Category Selector (Abayas vs Clothing vs Accessories)
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Category *", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = NavyObsidian)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            categories.forEach { cat ->
+                                val selected = cat.id == state.categoryId
+                                Surface(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .clickable { onUpdateState { it.copy(categoryId = cat.id) } }
+                                        .testTag("product_cat_${cat.id}"),
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = if (selected) NavyObsidian else IvoryPaper,
+                                    border = BorderStroke(1.5.dp, if (selected) BurnishedGold else SlateBorder)
+                                ) {
+                                    Text(
+                                        text = cat.name,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (selected) PureWhite else NavyObsidian,
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("1. Abaya Photo", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Text(
+                                if (isAbayaCategory) "1. Abaya Photo" else "Product Photo",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -587,7 +629,11 @@ fun ProductEditorDialog(
                                 } else {
                                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                         Icon(Icons.Default.PhotoCamera, contentDescription = null, tint = MutedSlate)
-                                        Text("Upload Photo", fontSize = 11.sp, color = MutedSlate)
+                                        Text(
+                                            if (isAbayaCategory) "Upload Abaya Photo" else "Upload Accessory Photo",
+                                            fontSize = 11.sp,
+                                            color = MutedSlate
+                                        )
                                     }
                                 }
                             }
@@ -599,56 +645,60 @@ fun ProductEditorDialog(
                             }
                         }
 
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("2. PNG Line-Art Sketch", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(130.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(PureWhite)
-                                    .border(1.5.dp, SlateBorder, RoundedCornerShape(10.dp)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                if (previewSketchBmp != null) {
-                                    Image(
-                                        bitmap = previewSketchBmp.asImageBitmap(),
-                                        contentDescription = "PNG Sketch",
-                                        contentScale = ContentScale.Fit,
-                                        modifier = Modifier.fillMaxSize()
-                                    )
-                                } else {
-                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                        Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = BurnishedGold)
-                                        Text("Auto-converts", fontSize = 11.sp, color = MutedSlate)
+                        if (isAbayaCategory) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text("2. PNG Line-Art Sketch", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(130.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(PureWhite)
+                                        .border(1.5.dp, SlateBorder, RoundedCornerShape(10.dp)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (previewSketchBmp != null) {
+                                        Image(
+                                            bitmap = previewSketchBmp.asImageBitmap(),
+                                            contentDescription = "PNG Sketch",
+                                            contentScale = ContentScale.Fit,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    } else {
+                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                            Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = BurnishedGold)
+                                            Text("Auto-converts", fontSize = 11.sp, color = MutedSlate)
+                                        }
                                     }
                                 }
-                            }
-                            OutlinedButton(
-                                onClick = { pngPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text("Custom PNG", fontSize = 11.5.sp)
+                                OutlinedButton(
+                                    onClick = { pngPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text("Custom PNG", fontSize = 11.5.sp)
+                                }
                             }
                         }
                     }
 
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = AtelierBlueSoft,
-                        border = BorderStroke(1.dp, Color(0xFFBFDBFE))
-                    ) {
-                        Column(modifier = Modifier.padding(10.dp)) {
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("Sketch Darkness / Detail Slider", fontWeight = FontWeight.Bold, fontSize = 11.5.sp, color = AtelierBlue)
-                                Text("${state.detailLevel}%", fontWeight = FontWeight.Black, fontSize = 11.5.sp, color = AtelierBlue)
+                    if (isAbayaCategory) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = AtelierBlueSoft,
+                            border = BorderStroke(1.dp, Color(0xFFBFDBFE))
+                        ) {
+                            Column(modifier = Modifier.padding(10.dp)) {
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("Sketch Darkness / Detail Slider", fontWeight = FontWeight.Bold, fontSize = 11.5.sp, color = AtelierBlue)
+                                    Text("${state.detailLevel}%", fontWeight = FontWeight.Black, fontSize = 11.5.sp, color = AtelierBlue)
+                                }
+                                Slider(
+                                    value = state.detailLevel.toFloat(),
+                                    onValueChange = { onSliderChange(it.toInt()) },
+                                    valueRange = 15f..85f,
+                                    colors = SliderDefaults.colors(thumbColor = AtelierBlue, activeTrackColor = AtelierBlue)
+                                )
                             }
-                            Slider(
-                                value = state.detailLevel.toFloat(),
-                                onValueChange = { onSliderChange(it.toInt()) },
-                                valueRange = 15f..85f,
-                                colors = SliderDefaults.colors(thumbColor = AtelierBlue, activeTrackColor = AtelierBlue)
-                            )
                         }
                     }
 
@@ -682,7 +732,7 @@ fun ProductEditorDialog(
                     OutlinedTextField(
                         value = state.name,
                         onValueChange = { v -> onUpdateState { it.copy(name = v) } },
-                        label = { Text("Product / Abaya Name *") },
+                        label = { Text(if (isAbayaCategory) "Abaya Model Name *" else "Accessory / Product Name *") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth().testTag("product_name_input")
                     )
@@ -733,7 +783,7 @@ fun ProductEditorDialog(
                     OutlinedTextField(
                         value = state.fabric,
                         onValueChange = { v -> onUpdateState { it.copy(fabric = v) } },
-                        label = { Text("Fabric / Details") },
+                        label = { Text(if (isAbayaCategory) "Fabric / Details" else "Details / Material") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -755,7 +805,7 @@ fun ProductEditorDialog(
                     ) {
                         Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Save Model & Sketch")
+                        Text(if (isAbayaCategory) "Save Model & Sketch" else "Save Product")
                     }
                 }
             }

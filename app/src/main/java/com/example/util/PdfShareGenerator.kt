@@ -124,7 +124,14 @@ object PdfShareGenerator {
         return layout.height.toFloat()
     }
 
-    private fun drawPaidSeal(canvas: Canvas, stampDate: String, cx: Float, cy: Float) {
+    private fun drawPaidSeal(
+        canvas: Canvas,
+        stampDate: String,
+        cx: Float,
+        cy: Float,
+        titleEn: String = "PAID",
+        titleAr: String = "مدفوع بالكامل"
+    ) {
         canvas.save()
         canvas.translate(cx, cy)
         canvas.rotate(-15f)
@@ -147,11 +154,11 @@ object PdfShareGenerator {
         canvas.drawRoundRect(rect, 8f, 8f, border)
         canvas.drawRoundRect(RectF(-68f, -24f, 68f, 24f), 6f, 6f, innerBorder)
 
-        val enPaint = textPaint(16f, Color.parseColor("#DC2626"), bold = true, align = Paint.Align.CENTER)
+        val enPaint = textPaint(15f, Color.parseColor("#DC2626"), bold = true, align = Paint.Align.CENTER)
         val arPaint = textPaint(10.5f, Color.parseColor("#DC2626"), bold = true, align = Paint.Align.CENTER)
         val dtPaint = textPaint(7.5f, Color.parseColor("#991B1B"), bold = true, align = Paint.Align.CENTER)
-        canvas.drawText("PAID", 0f, -6f, enPaint)
-        canvas.drawText("مدفوع بالكامل", 0f, 8f, arPaint)
+        canvas.drawText(titleEn, 0f, -6f, enPaint)
+        canvas.drawText(titleAr, 0f, 8f, arPaint)
         canvas.drawText(stampDate, 0f, 19f, dtPaint)
         canvas.restore()
     }
@@ -424,7 +431,8 @@ object PdfShareGenerator {
     ) {
         cursor.startNewPage()
         drawShopHeader(cursor, logo, shop, "CUSTOMER COPY — UAE 5% TAX INVOICE")
-        val isPaid = order.balanceDue <= 0.0 || order.status == OrderStatus.DELIVERED
+        val isRefunded = order.status == OrderStatus.REFUNDED
+        val isPaid = !isRefunded && (order.balanceDue <= 0.0 || order.status == OrderStatus.DELIVERED)
 
         val c = cursor.canvas
         val leftText = "Customer: ${order.customerName}\nMobile: ${order.mobile}\nStylist: ${order.staff}"
@@ -523,7 +531,11 @@ object PdfShareGenerator {
         ) + 4f
         cursor.y += drawMultilineText(
             totCanvas,
-            "Balance Due: ${if (isPaid) "0.00 AED (FULLY PAID)" else AtelierPrintManager.formatMoney(order.balanceDue)}",
+            "Balance Due: ${when {
+                isRefunded -> "0.00 AED (REFUNDED)"
+                isPaid -> "0.00 AED (FULLY PAID)"
+                else -> AtelierPrintManager.formatMoney(order.balanceDue)
+            }}",
             rightColX,
             cursor.y,
             rightColW,
@@ -531,7 +543,16 @@ object PdfShareGenerator {
             Layout.Alignment.ALIGN_OPPOSITE
         ) + 12f
 
-        if (isPaid) {
+        if (isRefunded) {
+            drawPaidSeal(
+                totCanvas,
+                AtelierPrintManager.formatDateTime(order.refundedDateIso ?: order.dateIso),
+                MARGIN + 100f,
+                cursor.y - 45f,
+                titleEn = "REFUNDED",
+                titleAr = "تم الاسترجاع"
+            )
+        } else if (isPaid) {
             drawPaidSeal(
                 totCanvas,
                 AtelierPrintManager.formatDateTime(order.deliveredDateIso ?: order.dateIso),
@@ -753,7 +774,8 @@ object PdfShareGenerator {
     ) {
         cursor.startNewPage()
         drawShopHeader(cursor, logo, shop, "DELIVERY TIME SLIP • إيصال التسليم")
-        val isPaid = order.balanceDue <= 0.0 || order.status == OrderStatus.DELIVERED
+        val isRefunded = order.status == OrderStatus.REFUNDED
+        val isPaid = !isRefunded && (order.balanceDue <= 0.0 || order.status == OrderStatus.DELIVERED)
         val c = cursor.canvas
 
         val hL = drawMultilineText(
@@ -806,7 +828,11 @@ object PdfShareGenerator {
         drawMultilineText(c, "BALANCE TO COLLECT:", MARGIN + 14f, by, 240, balPaint)
         drawMultilineText(
             c,
-            if (isPaid) "0.00 AED (PAID)" else AtelierPrintManager.formatMoney(order.balanceDue),
+            when {
+                isRefunded -> "0.00 AED (REFUNDED)"
+                isPaid -> "0.00 AED (PAID)"
+                else -> AtelierPrintManager.formatMoney(order.balanceDue)
+            },
             MARGIN + 255f,
             by,
             (CONTENT_W - 270f).toInt(),
@@ -824,7 +850,16 @@ object PdfShareGenerator {
         drawMultilineText(c, "Customer Signature / توقيع العميل", MARGIN, cursor.y + 6f, (CONTENT_W * 0.42f).toInt(), textPaint(10f), Layout.Alignment.ALIGN_CENTER)
         drawMultilineText(c, "Staff Signature / توقيع الموظف", PAGE_W - MARGIN - CONTENT_W * 0.42f, cursor.y + 6f, (CONTENT_W * 0.42f).toInt(), textPaint(10f), Layout.Alignment.ALIGN_CENTER)
 
-        if (isPaid) {
+        if (isRefunded) {
+            drawPaidSeal(
+                c,
+                AtelierPrintManager.formatDateTime(order.refundedDateIso ?: order.dateIso),
+                PAGE_W - MARGIN - 95f,
+                cursor.y - 60f,
+                titleEn = "REFUNDED",
+                titleAr = "تم الاسترجاع"
+            )
+        } else if (isPaid) {
             drawPaidSeal(
                 c,
                 AtelierPrintManager.formatDateTime(order.deliveredDateIso ?: order.dateIso),
@@ -901,13 +936,15 @@ object PdfShareGenerator {
             textPaint(11f, Color.parseColor("#334155")),
             Layout.Alignment.ALIGN_OPPOSITE
         ) + 6f
+        val isSaleRefunded = sale.status.equals("Refunded", ignoreCase = true)
         cursor.y += drawMultilineText(
             rc,
-            "TOTAL (PAID): ${AtelierPrintManager.formatMoney(sale.grossTotal)}",
+            if (isSaleRefunded) "TOTAL (REFUNDED): ${AtelierPrintManager.formatMoney(sale.grossTotal)}"
+            else "TOTAL (PAID): ${AtelierPrintManager.formatMoney(sale.grossTotal)}",
             rightColX,
             cursor.y,
             rightColW,
-            textPaint(14f, Color.parseColor("#047857"), bold = true),
+            textPaint(14f, Color.parseColor(if (isSaleRefunded) "#DC2626" else "#047857"), bold = true),
             Layout.Alignment.ALIGN_OPPOSITE
         ) + 16f
         drawMultilineText(

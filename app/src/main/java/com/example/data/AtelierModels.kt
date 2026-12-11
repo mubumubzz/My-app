@@ -92,4 +92,5 @@ object OrderStatus {
     const val IN_STITCHING = "In Stitching"
     const val READY_FOR_DISPATCH = "Ready for Dispatch"
     const val DELIVERED = "Delivered"
+    const val REFUNDED = "Refunded"
 }

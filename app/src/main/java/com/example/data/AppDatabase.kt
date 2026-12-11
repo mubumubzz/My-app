@@ -16,9 +16,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ProductEntity::class,
         OrderEntity::class,
         RetailSaleEntity::class,
-        ExpenseEntity::class
+        ExpenseEntity::class,
+        DeletedBillEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -50,6 +51,29 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `orders` ADD COLUMN `refundAmount` REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE `orders` ADD COLUMN `refundReason` TEXT")
+                db.execSQL("ALTER TABLE `orders` ADD COLUMN `refundedDateIso` TEXT")
+                db.execSQL("ALTER TABLE `retail_sales` ADD COLUMN `status` TEXT NOT NULL DEFAULT 'Paid'")
+                db.execSQL("ALTER TABLE `retail_sales` ADD COLUMN `refundAmount` REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE `retail_sales` ADD COLUMN `refundReason` TEXT")
+                db.execSQL("ALTER TABLE `retail_sales` ADD COLUMN `refundedDateIso` TEXT")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `deleted_bills` (
+                        `billId` TEXT NOT NULL,
+                        `billType` TEXT NOT NULL,
+                        `deletedAtMillis` INTEGER NOT NULL,
+                        `syncedToCloud` INTEGER NOT NULL DEFAULT 0,
+                        PRIMARY KEY(`billId`)
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -57,7 +81,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "kifaf_couture_atelier.db"
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .build()
                     .also { INSTANCE = it }
             }

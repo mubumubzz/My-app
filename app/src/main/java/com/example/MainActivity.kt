@@ -158,6 +158,7 @@ fun KifafAtelierApp(vm: AtelierViewModel = viewModel()) {
     val barcodePrinter by vm.barcodePrinter.collectAsStateWithLifecycle()
     val ordersSearch by vm.ordersSearchQuery.collectAsStateWithLifecycle()
     val ordersFilter by vm.ordersStatusFilter.collectAsStateWithLifecycle()
+    val cloudSyncStatus by vm.cloudSyncStatus.collectAsStateWithLifecycle()
 
     val allowedWorkspaces by vm.allowedWorkspaces.collectAsStateWithLifecycle()
     val primaryTabs by vm.primaryNavTabs.collectAsStateWithLifecycle()
@@ -324,12 +325,16 @@ fun KifafAtelierApp(vm: AtelierViewModel = viewModel()) {
                     when (workspace) {
                         AtelierWorkspace.POS -> PosRegisterScreen(
                             isExpandedWidth = isExpanded,
+                            shop = shop,
                             products = products,
                             categories = categories,
+                            retailSales = retailSales,
                             searchQuery = posSearch,
                             selectedCategoryId = selectedCat,
                             cartItems = cartItems,
                             cartPayMode = cartPayMode,
+                            canManageBills = !isCuttingMaster,
+                            parseSaleItems = vm::parseSaleItems,
                             onSearchChange = vm::updatePosSearch,
                             onCategorySelect = vm::selectCategory,
                             onAddToCart = vm::addToCart,
@@ -340,7 +345,10 @@ fun KifafAtelierApp(vm: AtelierViewModel = viewModel()) {
                             onOpenAddModel = if (isAdmin) { { vm.openProductEditor(null) } } else null,
                             onOpenBarcodeForProduct = { id -> vm.openBarcodePrinter(id) },
                             onScanBarcodeToCart = vm::scanBarcodeToCart,
-                            onAddModelWithBarcode = if (isAdmin) { { code -> vm.openProductEditor(null, code) } } else null
+                            onAddModelWithBarcode = if (isAdmin) { { code -> vm.openProductEditor(null, code) } } else null,
+                            onViewSaleReceipt = vm::openPosSaleReceipt,
+                            onRefundSale = vm::refundRetailSale,
+                            onDeleteSale = vm::deleteRetailSale
                         )
                         AtelierWorkspace.BESPOKE -> BespokeOrderScreen(
                             draft = bespokeDraft,
@@ -372,6 +380,7 @@ fun KifafAtelierApp(vm: AtelierViewModel = viewModel()) {
                             customers = customerSummaries,
                             searchQuery = ordersSearch,
                             statusFilter = ordersFilter,
+                            canManageBills = !isCuttingMaster,
                             parseAbayas = vm::parseOrderAbayas,
                             onSearchChange = vm::updateOrdersSearch,
                             onStatusFilterChange = vm::updateOrdersStatusFilter,
@@ -379,7 +388,9 @@ fun KifafAtelierApp(vm: AtelierViewModel = viewModel()) {
                             onNewOrderClick = { vm.navigateTo(AtelierWorkspace.BESPOKE) },
                             onStartOrderForCustomer = vm::startNewOrderForCustomer,
                             onOpenPrint = vm::openDocPrintModal,
-                            onOpenSettlement = vm::openSettlementModal
+                            onOpenSettlement = vm::openSettlementModal,
+                            onRefundOrder = vm::refundBespokeOrder,
+                            onDeleteOrder = vm::deleteBespokeOrder
                         )
                         AtelierWorkspace.KOT -> CuttingKotScreen(
                             shop = shop,
@@ -414,7 +425,9 @@ fun KifafAtelierApp(vm: AtelierViewModel = viewModel()) {
                             SettingsScreen(
                                 shop = shop,
                                 staffList = staffList,
+                                cloudSyncStatus = cloudSyncStatus,
                                 onSaveShop = vm::saveShopSettings,
+                                onSyncNow = vm::syncCloudOrders,
                                 onUploadLogo = vm::uploadShopLogo,
                                 onRemoveLogo = vm::removeShopLogo,
                                 onAddStaff = vm::addStaffMember,

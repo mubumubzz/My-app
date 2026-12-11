@@ -10,7 +10,9 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -637,15 +639,25 @@ private fun BespokeAbayaCard(
                     }
                     Text("Pick ▾", fontWeight = FontWeight.Bold, color = AtelierBlue, fontSize = 12.sp)
                 }
+                val bespokeAbayaModels = remember(products) {
+                    products.filter { it.active && it.categoryId == "cat_abayas" }
+                }
                 DropdownMenu(expanded = modelMenuOpen, onDismissRequest = { modelMenuOpen = false }) {
-                    products.forEach { prod ->
+                    if (bespokeAbayaModels.isEmpty()) {
                         DropdownMenuItem(
-                            text = { Text("${prod.modelNumber} — ${prod.name} (${String.format(Locale.US, "%.0f", prod.sellPrice)} AED)") },
-                            onClick = {
-                                onApplyModel(prod)
-                                modelMenuOpen = false
-                            }
+                            text = { Text("No Abaya models in catalog", color = MutedSlate) },
+                            onClick = { modelMenuOpen = false }
                         )
+                    } else {
+                        bespokeAbayaModels.forEach { prod ->
+                            DropdownMenuItem(
+                                text = { Text("${prod.modelNumber} — ${prod.name} (${String.format(Locale.US, "%.0f", prod.sellPrice)} AED)") },
+                                onClick = {
+                                    onApplyModel(prod)
+                                    modelMenuOpen = false
+                                }
+                            )
+                        }
                     }
                 }
             }
@@ -1013,36 +1025,31 @@ private fun InteractiveSketchPad(
                     .background(PureWhite)
                     .border(1.dp, SlateBorder, RoundedCornerShape(8.dp))
                     .pointerInput(selectedTool, penWidth) {
-                        detectDragGestures(
-                            onDragStart = { offset ->
-                                activePoints.clear()
-                                val w = size.width.toFloat().coerceAtLeast(1f)
-                                val h = size.height.toFloat().coerceAtLeast(1f)
-                                activePoints.add((offset.x / w).coerceIn(0f, 1f) to (offset.y / h).coerceIn(0f, 1f))
-                            },
-                            onDrag = { change, _ ->
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            down.consume()
+                            activePoints.clear()
+                            val w = size.width.toFloat().coerceAtLeast(1f)
+                            val h = size.height.toFloat().coerceAtLeast(1f)
+                            activePoints.add((down.position.x / w).coerceIn(0f, 1f) to (down.position.y / h).coerceIn(0f, 1f))
+                            drag(down.id) { change ->
                                 change.consume()
-                                val w = size.width.toFloat().coerceAtLeast(1f)
-                                val h = size.height.toFloat().coerceAtLeast(1f)
                                 activePoints.add(
                                     (change.position.x / w).coerceIn(0f, 1f) to (change.position.y / h).coerceIn(0f, 1f)
                                 )
-                            },
-                            onDragEnd = {
-                                if (activePoints.isNotEmpty()) {
-                                    onAddStroke(
-                                        CanvasStroke(
-                                            points = activePoints.toList(),
-                                            colorArgb = activeColor,
-                                            strokeWidth = if (selectedTool == "eraser") 16f else penWidth,
-                                            isEraser = selectedTool == "eraser"
-                                        )
+                            }
+                            if (activePoints.isNotEmpty()) {
+                                onAddStroke(
+                                    CanvasStroke(
+                                        points = activePoints.toList(),
+                                        colorArgb = activeColor,
+                                        strokeWidth = if (selectedTool == "eraser") 16f else penWidth,
+                                        isEraser = selectedTool == "eraser"
                                     )
-                                    activePoints.clear()
-                                }
-                            },
-                            onDragCancel = { activePoints.clear() }
-                        )
+                                )
+                                activePoints.clear()
+                            }
+                        }
                     }
             ) {
                 SketchCanvasLayers(
@@ -1330,36 +1337,31 @@ private fun FullScreenSketchDialog(
                         modifier = Modifier
                             .size(sheetSize)
                             .pointerInput(selectedTool, penWidth) {
-                                detectDragGestures(
-                                    onDragStart = { offset ->
-                                        activePoints.clear()
-                                        val w = size.width.toFloat().coerceAtLeast(1f)
-                                        val h = size.height.toFloat().coerceAtLeast(1f)
-                                        activePoints.add((offset.x / w).coerceIn(0f, 1f) to (offset.y / h).coerceIn(0f, 1f))
-                                    },
-                                    onDrag = { change, _ ->
+                                awaitEachGesture {
+                                    val down = awaitFirstDown(requireUnconsumed = false)
+                                    down.consume()
+                                    activePoints.clear()
+                                    val w = size.width.toFloat().coerceAtLeast(1f)
+                                    val h = size.height.toFloat().coerceAtLeast(1f)
+                                    activePoints.add((down.position.x / w).coerceIn(0f, 1f) to (down.position.y / h).coerceIn(0f, 1f))
+                                    drag(down.id) { change ->
                                         change.consume()
-                                        val w = size.width.toFloat().coerceAtLeast(1f)
-                                        val h = size.height.toFloat().coerceAtLeast(1f)
                                         activePoints.add(
                                             (change.position.x / w).coerceIn(0f, 1f) to (change.position.y / h).coerceIn(0f, 1f)
                                         )
-                                    },
-                                    onDragEnd = {
-                                        if (activePoints.isNotEmpty()) {
-                                            onAddStroke(
-                                                CanvasStroke(
-                                                    points = activePoints.toList(),
-                                                    colorArgb = activeColor,
-                                                    strokeWidth = if (selectedTool == "eraser") 18f else penWidth,
-                                                    isEraser = selectedTool == "eraser"
-                                                )
+                                    }
+                                    if (activePoints.isNotEmpty()) {
+                                        onAddStroke(
+                                            CanvasStroke(
+                                                points = activePoints.toList(),
+                                                colorArgb = activeColor,
+                                                strokeWidth = if (selectedTool == "eraser") 18f else penWidth,
+                                                isEraser = selectedTool == "eraser"
                                             )
-                                            activePoints.clear()
-                                        }
-                                    },
-                                    onDragCancel = { activePoints.clear() }
-                                )
+                                        )
+                                        activePoints.clear()
+                                    }
+                                }
                             },
                         shape = RoundedCornerShape(14.dp),
                         color = PureWhite,

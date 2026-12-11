@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Checkroom
+import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.QrCode2
@@ -83,12 +84,14 @@ import com.example.data.RetailCartItem
 import com.example.data.RetailSaleEntity
 import com.example.data.ShopSettingsEntity
 import com.example.data.StaffEntity
+import com.example.ui.CloudSyncStatus
 import com.example.ui.theme.AmberHighlight
 import com.example.ui.theme.AmberSoft
 import com.example.ui.theme.AtelierBlue
 import com.example.ui.theme.AtelierBlueSoft
 import com.example.ui.theme.BurnishedGold
 import com.example.ui.theme.CrimsonError
+import com.example.ui.theme.CrimsonSoft
 import com.example.ui.theme.EmeraldSoft
 import com.example.ui.theme.EmeraldSuccess
 import com.example.ui.theme.GoldDark
@@ -165,10 +168,22 @@ fun DashboardScreen(
         }
     }
 
-    val filteredOrders = remember(orders, periodStartMillis) {
+    val activeOrders = remember(orders) {
+        orders.filter { it.status != OrderStatus.REFUNDED }
+    }
+    val activeRetail = remember(retailSales) {
+        retailSales.filter { !it.status.equals("Refunded", ignoreCase = true) }
+    }
+    val filteredOrders = remember(activeOrders, periodStartMillis) {
+        activeOrders.filter { it.createdAtMillis >= periodStartMillis }
+    }
+    val filteredRetail = remember(activeRetail, periodStartMillis) {
+        activeRetail.filter { it.createdAtMillis >= periodStartMillis }
+    }
+    val recentOrdersInPeriod = remember(orders, periodStartMillis) {
         orders.filter { it.createdAtMillis >= periodStartMillis }
     }
-    val filteredRetail = remember(retailSales, periodStartMillis) {
+    val recentRetailInPeriod = remember(retailSales, periodStartMillis) {
         retailSales.filter { it.createdAtMillis >= periodStartMillis }
     }
     val filteredExpenses = remember(expenses, periodStartMillis) {
@@ -191,7 +206,7 @@ fun DashboardScreen(
     }
 
     // Build Weekly (7-day) or Monthly (Week 1..4 / 6-month) buckets
-    val chartBuckets = remember(orders, retailSales, selectedPeriod) {
+    val chartBuckets = remember(activeOrders, activeRetail, selectedPeriod) {
         when (selectedPeriod) {
             DashboardPeriod.TODAY, DashboardPeriod.WEEKLY -> {
                 val dayFmt = SimpleDateFormat("EEE", Locale.US)
@@ -205,8 +220,8 @@ fun DashboardScreen(
                     }
                     val startMs = startCal.timeInMillis
                     val endMs = startMs + 86_400_000L
-                    val dayOrders = orders.filter { it.createdAtMillis in startMs until endMs }
-                    val dayRetail = retailSales.filter { it.createdAtMillis in startMs until endMs }
+                    val dayOrders = activeOrders.filter { it.createdAtMillis in startMs until endMs }
+                    val dayRetail = activeRetail.filter { it.createdAtMillis in startMs until endMs }
                     ChartBucket(
                         label = dayFmt.format(Date(startMs)),
                         bespokeSales = dayOrders.sumOf { it.grossTotal },
@@ -227,14 +242,14 @@ fun DashboardScreen(
                 val monthStart = monthCal.timeInMillis
                 val ranges = listOf(1..7, 8..14, 15..21, 22..31)
                 ranges.mapIndexed { idx, dayRange ->
-                    val weekOrders = orders.filter { o ->
+                    val weekOrders = activeOrders.filter { o ->
                         if (o.createdAtMillis < monthStart) return@filter false
                         val c = Calendar.getInstance().apply { timeInMillis = o.createdAtMillis }
                         c.get(Calendar.MONTH) == nowCal.get(Calendar.MONTH) &&
                             c.get(Calendar.YEAR) == nowCal.get(Calendar.YEAR) &&
                             c.get(Calendar.DAY_OF_MONTH) in dayRange
                     }
-                    val weekRetail = retailSales.filter { r ->
+                    val weekRetail = activeRetail.filter { r ->
                         if (r.createdAtMillis < monthStart) return@filter false
                         val c = Calendar.getInstance().apply { timeInMillis = r.createdAtMillis }
                         c.get(Calendar.MONTH) == nowCal.get(Calendar.MONTH) &&
@@ -263,11 +278,11 @@ fun DashboardScreen(
                     }
                     val targetMonth = mCal.get(Calendar.MONTH)
                     val targetYear = mCal.get(Calendar.YEAR)
-                    val mOrders = orders.filter { o ->
+                    val mOrders = activeOrders.filter { o ->
                         val c = Calendar.getInstance().apply { timeInMillis = o.createdAtMillis }
                         c.get(Calendar.MONTH) == targetMonth && c.get(Calendar.YEAR) == targetYear
                     }
-                    val mRetail = retailSales.filter { r ->
+                    val mRetail = activeRetail.filter { r ->
                         val c = Calendar.getInstance().apply { timeInMillis = r.createdAtMillis }
                         c.get(Calendar.MONTH) == targetMonth && c.get(Calendar.YEAR) == targetYear
                     }
@@ -628,7 +643,7 @@ fun DashboardScreen(
                             fontSize = 14.sp,
                             color = NavyObsidian
                         )
-                        val combinedCount = filteredOrders.size + filteredRetail.size
+                        val combinedCount = recentOrdersInPeriod.size + recentRetailInPeriod.size
                         if (combinedCount == 0) {
                             Text(
                                 "Create a POS sale or Bespoke order to populate live sales reports.",
@@ -636,31 +651,69 @@ fun DashboardScreen(
                                 color = MutedSlate
                             )
                         } else {
-                            filteredOrders.take(5).forEach { o ->
+                            recentOrdersInPeriod.take(5).forEach { o ->
+                                val isRefunded = o.status == OrderStatus.REFUNDED
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text("#${o.invoiceNo} • ${o.customerName}", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Text("#${o.invoiceNo} • ${o.customerName}", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                                            if (isRefunded) {
+                                                Surface(shape = RoundedCornerShape(999.dp), color = CrimsonSoft) {
+                                                    Text(
+                                                        "REFUNDED",
+                                                        fontSize = 9.sp,
+                                                        fontWeight = FontWeight.Black,
+                                                        color = CrimsonError,
+                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
                                         Text("Bespoke • ${o.status} • ${AtelierPrintManager.formatDateTime(o.dateIso)}", fontSize = 10.5.sp, color = MutedSlate)
                                     }
-                                    Text(AtelierPrintManager.formatMoney(o.grossTotal), fontWeight = FontWeight.Black, fontSize = 12.5.sp, color = GoldDark)
+                                    Text(
+                                        AtelierPrintManager.formatMoney(o.grossTotal),
+                                        fontWeight = FontWeight.Black,
+                                        fontSize = 12.5.sp,
+                                        color = if (isRefunded) CrimsonError else GoldDark
+                                    )
                                 }
                                 HorizontalDivider(color = SandBorder)
                             }
-                            filteredRetail.take(5).forEach { r ->
+                            recentRetailInPeriod.take(5).forEach { r ->
+                                val isRefunded = r.status.equals("Refunded", ignoreCase = true)
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text("${r.receiptNo} • POS (${r.paymentMode})", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Text("${r.receiptNo} • POS (${r.paymentMode})", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                                            if (isRefunded) {
+                                                Surface(shape = RoundedCornerShape(999.dp), color = CrimsonSoft) {
+                                                    Text(
+                                                        "REFUNDED",
+                                                        fontSize = 9.sp,
+                                                        fontWeight = FontWeight.Black,
+                                                        color = CrimsonError,
+                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
                                         Text("Cashier: ${r.staff} • ${AtelierPrintManager.formatDateTime(r.dateIso)}", fontSize = 10.5.sp, color = MutedSlate)
                                     }
-                                    Text(AtelierPrintManager.formatMoney(r.grossTotal), fontWeight = FontWeight.Black, fontSize = 12.5.sp, color = AtelierBlue)
+                                    Text(
+                                        AtelierPrintManager.formatMoney(r.grossTotal),
+                                        fontWeight = FontWeight.Black,
+                                        fontSize = 12.5.sp,
+                                        color = if (isRefunded) CrimsonError else AtelierBlue
+                                    )
                                 }
                                 HorizontalDivider(color = SandBorder)
                             }
@@ -932,7 +985,9 @@ private fun LegendDot(label: String, color: Color) {
 fun SettingsScreen(
     shop: ShopSettingsEntity,
     staffList: List<StaffEntity>,
+    cloudSyncStatus: CloudSyncStatus,
     onSaveShop: (name: String, nameAr: String, trn: String, phone: String, address: String, webhook: String) -> Unit,
+    onSyncNow: () -> Unit,
     onUploadLogo: (android.net.Uri) -> Unit,
     onRemoveLogo: () -> Unit,
     onAddStaff: (name: String, pin: String, role: String) -> Unit,
@@ -982,6 +1037,61 @@ fun SettingsScreen(
                 }
                 OutlinedTextField(value = address, onValueChange = { address = it }, label = { Text("Address") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = webhook, onValueChange = { webhook = it }, label = { Text("Google Sheets Webhook URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (cloudSyncStatus.isError) CrimsonSoft else EmeraldSoft,
+                    border = BorderStroke(
+                        1.dp,
+                        if (cloudSyncStatus.isError) CrimsonError.copy(alpha = 0.5f) else EmeraldSuccess.copy(alpha = 0.5f)
+                    )
+                ) {
+                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (cloudSyncStatus.isSyncing) "Syncing with Google Sheets..." else "Google Sheets Backup Status",
+                                    fontWeight = FontWeight.Black,
+                                    fontSize = 12.sp,
+                                    color = if (cloudSyncStatus.isError) CrimsonError else EmeraldSuccess
+                                )
+                                Text(
+                                    text = cloudSyncStatus.lastMessage,
+                                    fontSize = 11.sp,
+                                    color = NavyObsidian
+                                )
+                                if (cloudSyncStatus.lastSyncedAt.isNotBlank()) {
+                                    Text(
+                                        text = "Last sync: ${cloudSyncStatus.lastSyncedAt}",
+                                        fontSize = 10.sp,
+                                        color = MutedSlate
+                                    )
+                                }
+                            }
+                            Button(
+                                onClick = {
+                                    if (webhook != shop.webhookUrl) {
+                                        onSaveShop(name, nameAr, trn, phone, address, webhook)
+                                    } else {
+                                        onSyncNow()
+                                    }
+                                },
+                                enabled = !cloudSyncStatus.isSyncing,
+                                colors = ButtonDefaults.buttonColors(containerColor = GoldDark, contentColor = PureWhite),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                modifier = Modifier.testTag("settings_backup_sync_btn")
+                            ) {
+                                Icon(Icons.Default.CloudSync, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Backup & Sync All Now", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
 
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     val customLogoFile = shop.logoPath.takeIf { it.isNotBlank() }?.let { File(it) }?.takeIf { it.exists() }

@@ -64,6 +64,10 @@ object AtelierPrintManager {
     }
 
     fun buildBespokeWhatsAppMessage(shop: ShopSettingsEntity, order: OrderEntity): String {
+        if (order.status == OrderStatus.REFUNDED) {
+            return "عزيزتي ${order.customerName}، تم استرجاع الطلب (#${order.invoiceNo}) في ${shop.name}\n" +
+                "• مبلغ الاسترجاع: ${String.format(Locale.US, "%.2f", order.refundAmount)} درهم"
+        }
         val isPaid = order.balanceDue <= 0.0 || order.status == OrderStatus.DELIVERED
         return if (isPaid) {
             "عزيزتي ${order.customerName}، شكراً لاستلام طلبك (#${order.invoiceNo}) من ${shop.name} ✨\n" +
@@ -83,10 +87,11 @@ object AtelierPrintManager {
     }
 
     fun buildPosWhatsAppMessage(shop: ShopSettingsEntity, sale: RetailSaleEntity): String {
+        val statusNote = if (sale.status.equals("Refunded", ignoreCase = true)) "\nStatus: REFUNDED" else ""
         return "*${shop.name} - Tax Receipt*\n" +
             "Receipt: ${sale.receiptNo}\n" +
             "Date: ${formatDateTime(sale.dateIso)}\n" +
-            "Total (Inc. 5% VAT): ${String.format(Locale.US, "%.2f", sale.grossTotal)} AED"
+            "Total (Inc. 5% VAT): ${String.format(Locale.US, "%.2f", sale.grossTotal)} AED$statusNote"
     }
 
     fun shareBespokePdfToWhatsApp(
@@ -124,6 +129,11 @@ object AtelierPrintManager {
                 "<td style=\"text-align:center;\">${item.qty}</td>" +
                 "<td style=\"text-align:right;\">${String.format(Locale.US, "%.2f", item.price * item.qty)}</td></tr>"
         }
+        val statusFooter = if (sale.status.equals("Refunded", ignoreCase = true)) {
+            "<b style=\"color:#dc2626;\">REFUNDED BILL (${formatMoney(sale.refundAmount.takeIf { it > 0 } ?: sale.grossTotal)})</b>"
+        } else {
+            "<b>PAID (${escapeHtml(sale.paymentMode)})</b>"
+        }
         val html = wrapPrintHtml(
             title = "${shop.name} - 80mm Receipt",
             pageCss = "@page { size: 80mm auto; margin: 3mm; }",
@@ -150,7 +160,7 @@ object AtelierPrintManager {
                     <div style="display:flex; justify-content:space-between; font-size:13px; font-weight:900; border-top:1px dashed #000; padding-top:4px; margin-top:4px;"><span>TOTAL:</span><span>${String.format(Locale.US, "%.2f", sale.grossTotal)} AED</span></div>
                   </div>
                   <div style="text-align:center; margin-top:8px; border-top:1px dashed #000; padding-top:6px; font-size:9.5px;">
-                    <b>PAID (${escapeHtml(sale.paymentMode)})</b><br>Thank you for visiting ${escapeHtml(shop.name)}!
+                    $statusFooter<br>Thank you for visiting ${escapeHtml(shop.name)}!
                   </div>
                 </div>
             """.trimIndent()
@@ -224,6 +234,15 @@ object AtelierPrintManager {
     }
 
     private fun buildPaidSeal(order: OrderEntity): String {
+        if (order.status == OrderStatus.REFUNDED) {
+            return """
+                <div class="luxury-paid-seal">
+                  <div class="seal-en">REFUNDED</div>
+                  <div class="seal-ar">تم الاسترجاع</div>
+                  <div class="seal-date">${formatDateTime(order.refundedDateIso ?: order.dateIso)}</div>
+                </div>
+            """.trimIndent()
+        }
         val isPaid = order.balanceDue <= 0.0 || order.status == OrderStatus.DELIVERED
         if (!isPaid) return ""
         return """
@@ -241,7 +260,8 @@ object AtelierPrintManager {
         order: OrderEntity,
         abayas: List<BespokeAbayaItem>
     ): String {
-        val isPaid = order.balanceDue <= 0.0 || order.status == OrderStatus.DELIVERED
+        val isRefunded = order.status == OrderStatus.REFUNDED
+        val isPaid = !isRefunded && (order.balanceDue <= 0.0 || order.status == OrderStatus.DELIVERED)
         val logoTag = SketchAndImageUtils.shopLogoToDataUri(context, shop.logoPath)
             .takeIf { it.isNotEmpty() }
             ?.let { "<img src=\"$it\" style=\"max-height:48px; border-radius:6px; margin-bottom:4px;\"><br>" }
@@ -275,7 +295,11 @@ object AtelierPrintManager {
                 <div>UAE 5% VAT: <b>${formatMoney(order.vat)}</b></div>
                 <div style="font-size:14px; font-weight:900; border-top:1px solid #000; padding-top:4px;">Gross Total: ${formatMoney(order.grossTotal)}</div>
                 <div>Advance Paid: <b>${formatMoney(order.advancePaid)}</b></div>
-                <div style="font-size:14px; font-weight:900; color:${if (isPaid) "#047857" else "#dc2626"};">Balance Due: ${if (isPaid) "0.00 AED (FULLY PAID)" else formatMoney(order.balanceDue)}</div>
+                <div style="font-size:14px; font-weight:900; color:${if (isPaid) "#047857" else "#dc2626"};">Balance Due: ${when {
+                    isRefunded -> "0.00 AED (REFUNDED)"
+                    isPaid -> "0.00 AED (FULLY PAID)"
+                    else -> formatMoney(order.balanceDue)
+                }}</div>
               </div>
             </div>
         """.trimIndent()
@@ -335,7 +359,8 @@ object AtelierPrintManager {
     }
 
     private fun buildDeliverySlip(shop: ShopSettingsEntity, order: OrderEntity): String {
-        val isPaid = order.balanceDue <= 0.0 || order.status == OrderStatus.DELIVERED
+        val isRefunded = order.status == OrderStatus.REFUNDED
+        val isPaid = !isRefunded && (order.balanceDue <= 0.0 || order.status == OrderStatus.DELIVERED)
         return """
             <div style="position:relative; padding:4px;">
               ${buildPaidSeal(order)}
@@ -351,7 +376,11 @@ object AtelierPrintManager {
                 <div style="display:flex; justify-content:space-between; font-size:12px; margin-bottom:4px;"><span>Gross Total (Inc. 5% VAT):</span><b>${formatMoney(order.grossTotal)}</b></div>
                 <div style="display:flex; justify-content:space-between; font-size:12px; margin-bottom:6px;"><span>Advance Collected:</span><b>${formatMoney(order.advancePaid)}</b></div>
                 <div style="display:flex; justify-content:space-between; font-size:16px; font-weight:900; color:${if (isPaid) "#047857" else "#dc2626"}; border-top:1px dashed #64748b; padding-top:6px;">
-                  <span>BALANCE TO COLLECT:</span><span>${if (isPaid) "0.00 AED (PAID)" else formatMoney(order.balanceDue)}</span>
+                  <span>BALANCE TO COLLECT:</span><span>${when {
+                      isRefunded -> "0.00 AED (REFUNDED)"
+                      isPaid -> "0.00 AED (PAID)"
+                      else -> formatMoney(order.balanceDue)
+                  }}</span>
                 </div>
                 ${if (!order.deliveredPaymentMethod.isNullOrBlank()) "<div style=\"font-size:11px; margin-top:4px;\">Payment Mode: <b>${escapeHtml(order.deliveredPaymentMethod)}</b></div>" else ""}
               </div>

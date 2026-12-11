@@ -94,6 +94,13 @@ data class BarcodePrinterState(
     val inclVat: Boolean = true
 )
 
+data class CloudSyncStatus(
+    val isSyncing: Boolean = false,
+    val lastMessage: String = "Ready for Google Sheets Sync",
+    val lastSyncedAt: String = "",
+    val isError: Boolean = false
+)
+
 class AtelierViewModel(application: Application) : AndroidViewModel(application) {
     private val db = AppDatabase.getInstance(application)
     private val repo = AtelierRepository(application, db.atelierDao(), CloudSyncService())
@@ -128,13 +135,15 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     val pendingOrdersCount: StateFlow<Int> = orders
-        .map { list -> list.count { it.status != OrderStatus.DELIVERED } }
+        .map { list -> list.count { it.status != OrderStatus.DELIVERED && it.status != OrderStatus.REFUNDED } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
 
     val kotPendingCount: StateFlow<Int> = orders
         .map { list ->
             list.count {
-                it.status != OrderStatus.DELIVERED && it.status != OrderStatus.READY_FOR_DISPATCH
+                it.status != OrderStatus.DELIVERED &&
+                    it.status != OrderStatus.READY_FOR_DISPATCH &&
+                    it.status != OrderStatus.REFUNDED
             }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
@@ -222,6 +231,9 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
 
     private val _toastMessages = MutableSharedFlow<String>(extraBufferCapacity = 10)
     val toastMessages = _toastMessages.asSharedFlow()
+
+    private val _cloudSyncStatus = MutableStateFlow(CloudSyncStatus())
+    val cloudSyncStatus: StateFlow<CloudSyncStatus> = _cloudSyncStatus.asStateFlow()
 
     @Volatile
     private var isSyncingCloud = false
@@ -451,15 +463,48 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
             grossTotal = gross
         )
         viewModelScope.launch {
-            repo.recordRetailSale(sale, items, shopSettings.value.webhookUrl)
+            val cloudRes = repo.recordRetailSale(sale, items, shopSettings.value.webhookUrl)
             _cartItems.value = emptyList()
             _receiptModalSale.value = sale to items
-            emitToast("Sale ${sale.receiptNo} saved!")
+            if (cloudRes.isSuccess) {
+                emitToast("Sale ${sale.receiptNo} saved & backed up!")
+            } else {
+                emitToast("Sale ${sale.receiptNo} saved locally (cloud backup queued)")
+            }
         }
     }
 
     fun closePosReceiptModal() {
         _receiptModalSale.value = null
+    }
+
+    fun openPosSaleReceipt(sale: RetailSaleEntity) {
+        _receiptModalSale.value = sale to parseSaleItems(sale)
+    }
+
+    fun refundRetailSale(sale: RetailSaleEntity, reason: String) {
+        viewModelScope.launch {
+            val updated = repo.refundRetailSale(
+                sale = sale,
+                reason = reason,
+                refundedDateIso = AtelierPrintManager.currentIsoTimestamp(),
+                webhookUrl = shopSettings.value.webhookUrl
+            )
+            if (_receiptModalSale.value?.first?.receiptNo == sale.receiptNo) {
+                _receiptModalSale.value = updated to parseSaleItems(updated)
+            }
+            emitToast("Bill ${sale.receiptNo} refunded & stock restored!")
+        }
+    }
+
+    fun deleteRetailSale(sale: RetailSaleEntity) {
+        viewModelScope.launch {
+            repo.deleteRetailSale(sale, shopSettings.value.webhookUrl)
+            if (_receiptModalSale.value?.first?.receiptNo == sale.receiptNo) {
+                _receiptModalSale.value = null
+            }
+            emitToast("Bill ${sale.receiptNo} deleted!")
+        }
     }
 
     // ==================== BESPOKE ORDER WORKSPACE ====================
@@ -538,12 +583,13 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
         }
         return grouped.entries.map { (key, list) ->
             val sorted = list.sortedByDescending { it.createdAtMillis }
-            val latest = sorted.first()
+            val activeOrders = sorted.filter { it.status != OrderStatus.REFUNDED }
+            val latest = activeOrders.firstOrNull() ?: sorted.first()
             val latestAbaya = parseOrderAbayas(latest).firstOrNull()
-            val orderCount = sorted.size
-            val totalSpend = sorted.sumOf { it.grossTotal }
-            val totalPaid = sorted.sumOf { it.advancePaid }
-            val totalBalance = sorted.sumOf { it.balanceDue }
+            val orderCount = activeOrders.size
+            val totalSpend = activeOrders.sumOf { it.grossTotal }
+            val totalPaid = activeOrders.sumOf { it.advancePaid }
+            val totalBalance = activeOrders.sumOf { it.balanceDue }
             CustomerSummary(
                 key = key,
                 name = latest.customerName,
@@ -553,9 +599,9 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
                 totalSpend = totalSpend,
                 totalPaid = totalPaid,
                 totalBalanceDue = totalBalance,
-                readyCount = sorted.count { it.status == OrderStatus.READY_FOR_DISPATCH },
-                inProgressCount = sorted.count { it.status == OrderStatus.IN_CUTTING || it.status == OrderStatus.IN_STITCHING },
-                deliveredCount = sorted.count { it.status == OrderStatus.DELIVERED },
+                readyCount = activeOrders.count { it.status == OrderStatus.READY_FOR_DISPATCH },
+                inProgressCount = activeOrders.count { it.status == OrderStatus.IN_CUTTING || it.status == OrderStatus.IN_STITCHING },
+                deliveredCount = activeOrders.count { it.status == OrderStatus.DELIVERED },
                 lastInvoiceNo = latest.invoiceNo,
                 lastOrderDateIso = latest.dateIso,
                 lastMeasurements = latestAbaya?.m ?: UaeMeasurements(),
@@ -654,6 +700,10 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun applyModelToAbaya(idx: Int, product: ProductEntity) {
+        if (product.categoryId != "cat_abayas") {
+            emitToast("Accessories cannot be loaded as Bespoke Abaya models")
+            return
+        }
         updateAbayaItem(idx) { item ->
             item.copy(
                 modelNumber = product.modelNumber,
@@ -881,14 +931,18 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
 
             val tailorCount = tailors.value.size.coerceAtLeast(1)
             val nextPtr = (shopSettings.value.tailorPointer + finalizedItems.size) % tailorCount
-            repo.saveBespokeOrder(order, finalizedItems, nextPtr, shopSettings.value.webhookUrl)
+            val cloudRes = repo.saveBespokeOrder(order, finalizedItems, nextPtr, shopSettings.value.webhookUrl)
 
             SoundAlertHelper.playKotBell()
             _kotBanner.value = KotBannerState(order.invoiceNo, order.customerName, finalizedItems.size)
             resetBespokeDraft()
             _docPrintTab.value = DocPrintTab.ALL
             _docPrintOrder.value = order
-            emitToast("Order #${order.invoiceNo} saved & sent to Cutting KOT!")
+            if (cloudRes.isSuccess) {
+                emitToast("Order #${order.invoiceNo} saved & synced to Cloud!")
+            } else {
+                emitToast("Order #${order.invoiceNo} saved locally (sync when online)")
+            }
         }
     }
 
@@ -970,6 +1024,35 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
         _docPrintOrder.value = null
     }
 
+    fun refundBespokeOrder(order: OrderEntity, refundAmount: Double, reason: String) {
+        viewModelScope.launch {
+            val updated = repo.refundBespokeOrder(
+                order = order,
+                refundAmount = refundAmount,
+                reason = reason,
+                refundedDateIso = AtelierPrintManager.currentIsoTimestamp(),
+                webhookUrl = shopSettings.value.webhookUrl
+            )
+            if (_docPrintOrder.value?.invoiceNo == order.invoiceNo) {
+                _docPrintOrder.value = updated
+            }
+            emitToast("Order #${order.invoiceNo} marked as Refunded!")
+        }
+    }
+
+    fun deleteBespokeOrder(order: OrderEntity) {
+        viewModelScope.launch {
+            repo.deleteBespokeOrder(order, shopSettings.value.webhookUrl)
+            if (_docPrintOrder.value?.invoiceNo == order.invoiceNo) {
+                _docPrintOrder.value = null
+            }
+            if (_settlementOrder.value?.invoiceNo == order.invoiceNo) {
+                _settlementOrder.value = null
+            }
+            emitToast("Bill #${order.invoiceNo} permanently deleted!")
+        }
+    }
+
     fun syncCloudOrders() {
         viewModelScope.launch {
             syncCloudOrdersInternal(isManual = true)
@@ -979,17 +1062,36 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
     private suspend fun syncCloudOrdersInternal(isManual: Boolean) {
         if (isSyncingCloud) return
         isSyncingCloud = true
+        _cloudSyncStatus.update { it.copy(isSyncing = true) }
         try {
-            if (isManual) emitToast("Syncing orders from Cloud...")
-            val res = repo.syncCloudOrders(shopSettings.value.webhookUrl)
+            if (isManual) emitToast("Syncing & backing up with Google Sheets...")
+            val url = shopSettings.value.webhookUrl
+            val res = repo.syncCloudOrders(url, pushLocalBackup = true)
             res.onSuccess { outcome ->
                 val now = System.currentTimeMillis()
+                val timeLabel = AtelierPrintManager.formatDateTime(AtelierPrintManager.currentIsoTimestamp())
                 val ordersToAlert = if (hasCompletedInitialSync) {
                     outcome.newActiveOrders
                 } else {
                     outcome.newActiveOrders.filter { now - it.createdAtMillis <= 12L * 3600_000L }
                 }
                 hasCompletedInitialSync = true
+
+                val summaryMsg = buildString {
+                    append("${outcome.totalOrders} orders synced")
+                    if (outcome.pushedCount > 0) append(" • ${outcome.pushedCount} backed up to Sheet")
+                    if (outcome.pulledNewCount > 0) append(" • ${outcome.pulledNewCount} pulled")
+                    if (outcome.pushFailures > 0) {
+                        append(" • ${outcome.pushFailures} upload failed")
+                        outcome.lastPushError?.let { append(" ($it)") }
+                    }
+                }
+                _cloudSyncStatus.value = CloudSyncStatus(
+                    isSyncing = false,
+                    lastMessage = summaryMsg,
+                    lastSyncedAt = timeLabel,
+                    isError = outcome.pushFailures > 0
+                )
 
                 if (ordersToAlert.isNotEmpty()) {
                     val latest = ordersToAlert.first()
@@ -999,13 +1101,22 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
                     KotNotificationHelper.showNewOrderNotification(getApplication(), latest, pieces)
                     emitToast("New order #${latest.invoiceNo} (${latest.customerName}) synced!")
                 } else if (isManual) {
-                    emitToast("Cloud sync complete (${outcome.totalOrders} order(s))")
+                    emitToast("Google Sheets Sync: $summaryMsg")
                 }
-            }.onFailure {
-                if (isManual) emitToast("Offline — local orders preserved")
+            }.onFailure { err ->
+                val errMsg = err.message ?: "Offline / Unreachable"
+                _cloudSyncStatus.update {
+                    it.copy(
+                        isSyncing = false,
+                        lastMessage = "Sync error: $errMsg",
+                        isError = true
+                    )
+                }
+                if (isManual) emitToast("Google Sheets sync failed: $errMsg")
             }
         } finally {
             isSyncingCloud = false
+            _cloudSyncStatus.update { it.copy(isSyncing = false) }
         }
     }
 
@@ -1059,7 +1170,20 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun updateProductEditor(transform: (ProductEditorState) -> ProductEditorState) {
-        _productEditor.update(transform)
+        _productEditor.update { cur ->
+            val next = transform(cur)
+            if (next.categoryId != "cat_abayas") {
+                next.copy(sketchBitmap = null, sketchPath = "")
+            } else {
+                next
+            }
+        }
+        val after = _productEditor.value
+        if (after.categoryId == "cat_abayas" && after.sketchPath.isBlank() &&
+            (after.photoBitmap != null || after.photoPath.isNotBlank())
+        ) {
+            regenerateSketchFromDetail(after.detailLevel)
+        }
     }
 
     fun loadProductEditorPhoto(uri: Uri) {
@@ -1071,27 +1195,41 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
                 "prod_photo_${System.currentTimeMillis()}.jpg",
                 asPng = false
             )
-            val detail = _productEditor.value.detailLevel
-            val sketchBmp = SketchAndImageUtils.convertPhotoToTransparentPngSketch(bmp, detail)
-            val sketchPath = SketchAndImageUtils.saveBitmap(
-                getApplication(),
-                sketchBmp,
-                "prod_sketch_${System.currentTimeMillis()}.png",
-                asPng = true
-            )
-            _productEditor.update {
-                it.copy(
-                    photoBitmap = bmp,
-                    photoPath = path,
-                    sketchBitmap = sketchBmp,
-                    sketchPath = sketchPath
+            val isAbayaCategory = _productEditor.value.categoryId == "cat_abayas"
+            if (isAbayaCategory) {
+                val detail = _productEditor.value.detailLevel
+                val sketchBmp = SketchAndImageUtils.convertPhotoToTransparentPngSketch(bmp, detail)
+                val sketchPath = SketchAndImageUtils.saveBitmap(
+                    getApplication(),
+                    sketchBmp,
+                    "prod_sketch_${System.currentTimeMillis()}.png",
+                    asPng = true
                 )
+                _productEditor.update {
+                    it.copy(
+                        photoBitmap = bmp,
+                        photoPath = path,
+                        sketchBitmap = sketchBmp,
+                        sketchPath = sketchPath
+                    )
+                }
+                emitToast("Abaya photo & PNG sketch generated!")
+            } else {
+                _productEditor.update {
+                    it.copy(
+                        photoBitmap = bmp,
+                        photoPath = path,
+                        sketchBitmap = null,
+                        sketchPath = ""
+                    )
+                }
+                emitToast("Product photo uploaded!")
             }
-            emitToast("PNG line-art sketch generated!")
         }
     }
 
     fun loadCustomPngSketch(uri: Uri) {
+        if (_productEditor.value.categoryId != "cat_abayas") return
         viewModelScope.launch {
             val bmp = SketchAndImageUtils.decodeUriCompressed(getApplication(), uri, 400) ?: return@launch
             val path = SketchAndImageUtils.saveBitmap(
@@ -1106,6 +1244,7 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun regenerateSketchFromDetail(newLevel: Int) {
+        if (_productEditor.value.categoryId != "cat_abayas") return
         _productEditor.update { it.copy(detailLevel = newLevel) }
         val st = _productEditor.value
         val srcBmp = st.photoBitmap ?: run {
@@ -1132,6 +1271,7 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
             return
         }
         val barcode = st.barcode.trim().uppercase().ifEmpty { nextBarcodeNumber() }
+        val finalSketchPath = if (st.categoryId == "cat_abayas") st.sketchPath else ""
         val prod = ProductEntity(
             id = st.editId ?: "p_${System.currentTimeMillis()}",
             modelNumber = modelNum,
@@ -1145,7 +1285,7 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
             stock = st.stock.toIntOrNull() ?: 0,
             active = true,
             imagePath = st.photoPath,
-            sketchPath = st.sketchPath
+            sketchPath = finalSketchPath
         )
         viewModelScope.launch {
             repo.saveProduct(prod)
@@ -1182,6 +1322,7 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
     ) {
         viewModelScope.launch {
             val current = shopSettings.value
+            val cleanWebhook = webhookUrl.trim().ifEmpty { current.webhookUrl }
             repo.saveShopSettings(
                 current.copy(
                     name = name.trim().ifEmpty { "KIFAF COUTURE" },
@@ -1189,10 +1330,11 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
                     trn = trn.trim(),
                     phone = phone.trim(),
                     address = address.trim(),
-                    webhookUrl = webhookUrl.trim().ifEmpty { current.webhookUrl }
+                    webhookUrl = cleanWebhook
                 )
             )
-            emitToast("Shop settings saved!")
+            emitToast("Shop settings saved! Syncing Google Sheets...")
+            syncCloudOrdersInternal(isManual = true)
         }
     }
 
@@ -1258,7 +1400,7 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
 
     fun deleteExpense(id: String) {
         viewModelScope.launch {
-            repo.deleteExpense(id)
+            repo.deleteExpense(id, shopSettings.value.webhookUrl)
             emitToast("Expense removed")
         }
     }

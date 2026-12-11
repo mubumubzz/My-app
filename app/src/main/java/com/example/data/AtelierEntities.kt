@@ -76,7 +76,10 @@ data class OrderEntity(
     val deliveredDateIso: String? = null,
     val deliveredPaymentMethod: String? = null,
     val finalSettlementPaid: Double = 0.0,
-    val abayasJson: String = "[]"
+    val abayasJson: String = "[]",
+    val refundAmount: Double = 0.0,
+    val refundReason: String? = null,
+    val refundedDateIso: String? = null
 )
 
 @Entity(tableName = "retail_sales")
@@ -89,7 +92,11 @@ data class RetailSaleEntity(
     val itemsJson: String,
     val subtotal: Double,
     val vat: Double,
-    val grossTotal: Double
+    val grossTotal: Double,
+    val status: String = "Paid",
+    val refundAmount: Double = 0.0,
+    val refundReason: String? = null,
+    val refundedDateIso: String? = null
 )
 
 @Entity(tableName = "expenses")
@@ -104,6 +111,14 @@ data class ExpenseEntity(
     val staff: String = "",
     val dateIso: String,
     val createdAtMillis: Long
+)
+
+@Entity(tableName = "deleted_bills")
+data class DeletedBillEntity(
+    @PrimaryKey val billId: String,
+    val billType: String,
+    val deletedAtMillis: Long,
+    val syncedToCloud: Boolean = false
 )
 
 const val DEFAULT_WEBHOOK_URL =

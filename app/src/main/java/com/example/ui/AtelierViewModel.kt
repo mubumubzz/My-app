@@ -76,7 +76,9 @@ data class ProductEditorState(
     val name: String = "",
     val categoryId: String = "cat_abayas",
     val sellPrice: String = "",
+    val sellPriceIncludesVat: Boolean = false,
     val buyCost: String = "",
+    val buyCostIncludesVat: Boolean = false,
     val stock: String = "10",
     val fabric: String = "",
     val detailLevel: Int = 50,
@@ -1164,6 +1166,16 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
                 categoryId = categories.value.firstOrNull()?.id ?: "cat_abayas"
             )
         } else {
+            val fmtSell = if (product.sellPrice % 1.0 == 0.0) {
+                product.sellPrice.toLong().toString()
+            } else {
+                String.format(java.util.Locale.US, "%.2f", product.sellPrice)
+            }
+            val fmtBuy = if (product.buyCost % 1.0 == 0.0) {
+                product.buyCost.toLong().toString()
+            } else {
+                String.format(java.util.Locale.US, "%.2f", product.buyCost)
+            }
             _productEditor.value = ProductEditorState(
                 isOpen = true,
                 editId = product.id,
@@ -1171,8 +1183,10 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
                 barcode = product.barcode,
                 name = product.name,
                 categoryId = product.categoryId,
-                sellPrice = product.sellPrice.toString(),
-                buyCost = product.buyCost.toString(),
+                sellPrice = fmtSell,
+                sellPriceIncludesVat = false,
+                buyCost = fmtBuy,
+                buyCostIncludesVat = false,
                 stock = product.stock.toString(),
                 fabric = product.fabric,
                 photoPath = product.imagePath,
@@ -1288,6 +1302,18 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
         }
         val barcode = st.barcode.trim().uppercase().ifEmpty { nextBarcodeNumber() }
         val finalSketchPath = if (st.categoryId == "cat_abayas") st.sketchPath else ""
+        val rawSell = st.sellPrice.toDoubleOrNull() ?: 0.0
+        val rawBuy = st.buyCost.toDoubleOrNull() ?: 0.0
+        val netSellPrice = if (st.sellPriceIncludesVat) {
+            kotlin.math.round((rawSell / 1.05) * 10000.0) / 10000.0
+        } else {
+            rawSell
+        }
+        val netBuyCost = if (st.buyCostIncludesVat) {
+            kotlin.math.round((rawBuy / 1.05) * 10000.0) / 10000.0
+        } else {
+            rawBuy
+        }
         val prod = ProductEntity(
             id = st.editId ?: "p_${System.currentTimeMillis()}",
             modelNumber = modelNum,
@@ -1295,8 +1321,8 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
             name = name,
             fabric = st.fabric.trim(),
             categoryId = st.categoryId,
-            sellPrice = st.sellPrice.toDoubleOrNull() ?: 0.0,
-            buyCost = st.buyCost.toDoubleOrNull() ?: 0.0,
+            sellPrice = netSellPrice,
+            buyCost = netBuyCost,
             vat = 5.0,
             stock = st.stock.toIntOrNull() ?: 0,
             active = true,

@@ -737,6 +737,77 @@ fun ProductEditorDialog(
                         modifier = Modifier.fillMaxWidth().testTag("product_name_input")
                     )
 
+                    // Price VAT Mode Selector (Without VAT vs With 5% VAT)
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            "Price VAT Mode * (With or Without 5% UAE VAT)",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = NavyObsidian
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            val exclSelected = !state.sellPriceIncludesVat
+                            Surface(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { onUpdateState { it.copy(sellPriceIncludesVat = false) } }
+                                    .testTag("prod_price_excl_vat"),
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (exclSelected) NavyObsidian else IvoryPaper,
+                                border = BorderStroke(1.5.dp, if (exclSelected) BurnishedGold else SlateBorder)
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Text(
+                                        "Without VAT (Excl.)",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (exclSelected) PureWhite else NavyObsidian
+                                    )
+                                    Text(
+                                        "+5% VAT added at bill",
+                                        fontSize = 10.sp,
+                                        color = if (exclSelected) Color(0xFFCBD5E1) else MutedSlate
+                                    )
+                                }
+                            }
+                            val inclSelected = state.sellPriceIncludesVat
+                            Surface(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { onUpdateState { it.copy(sellPriceIncludesVat = true) } }
+                                    .testTag("prod_price_incl_vat"),
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (inclSelected) EmeraldSuccess else IvoryPaper,
+                                border = BorderStroke(1.5.dp, if (inclSelected) EmeraldSuccess else SlateBorder)
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Text(
+                                        "With 5% VAT (Incl.)",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (inclSelected) PureWhite else NavyObsidian
+                                    )
+                                    Text(
+                                        "5% VAT already inside",
+                                        fontSize = 10.sp,
+                                        color = if (inclSelected) Color(0xFFDCFCE7) else MutedSlate
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Box(modifier = Modifier.weight(1f)) {
                             val catName = categories.firstOrNull { it.id == state.categoryId }?.name ?: "Abayas"
@@ -754,21 +825,79 @@ fun ProductEditorDialog(
                         OutlinedTextField(
                             value = state.sellPrice,
                             onValueChange = { v -> onUpdateState { it.copy(sellPrice = v) } },
-                            label = { Text("Sell Price (AED)") },
+                            label = {
+                                Text(
+                                    if (state.sellPriceIncludesVat) "Sell Price (AED • Incl. 5% VAT)"
+                                    else "Sell Price (AED • Excl. VAT)"
+                                )
+                            },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             singleLine = true,
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(1f).testTag("product_sell_price_input")
                         )
+                    }
+
+                    val rawSellVal = state.sellPrice.toDoubleOrNull() ?: 0.0
+                    if (rawSellVal > 0.0) {
+                        val netPreview = if (state.sellPriceIncludesVat) rawSellVal / 1.05 else rawSellVal
+                        val vatPreview = if (state.sellPriceIncludesVat) rawSellVal - netPreview else rawSellVal * 0.05
+                        val grossPreview = if (state.sellPriceIncludesVat) rawSellVal else rawSellVal + vatPreview
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (state.sellPriceIncludesVat) EmeraldSoft else IvoryPaper,
+                            border = BorderStroke(1.dp, if (state.sellPriceIncludesVat) EmeraldSuccess else SandBorder)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column {
+                                    Text("Base Net (Excl. VAT)", fontSize = 10.sp, color = MutedSlate)
+                                    Text(
+                                        String.format(Locale.US, "AED %.2f", netPreview),
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = NavyObsidian
+                                    )
+                                }
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text("5% UAE VAT", fontSize = 10.sp, color = MutedSlate)
+                                    Text(
+                                        String.format(Locale.US, "AED %.2f", vatPreview),
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = NavyObsidian
+                                    )
+                                }
+                                Column(horizontalAlignment = Alignment.End) {
+                                    Text("Final Bill Total", fontSize = 10.sp, color = MutedSlate)
+                                    Text(
+                                        String.format(Locale.US, "AED %.2f", grossPreview),
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.Black,
+                                        color = if (state.sellPriceIncludesVat) EmeraldSuccess else AtelierBlue
+                                    )
+                                }
+                            }
+                        }
                     }
 
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
                             value = state.buyCost,
                             onValueChange = { v -> onUpdateState { it.copy(buyCost = v) } },
-                            label = { Text("Buy Cost (AED)") },
+                            label = {
+                                Text(
+                                    if (state.buyCostIncludesVat) "Buy Cost (AED • Incl. 5% VAT)"
+                                    else "Buy Cost (AED • Excl. VAT)"
+                                )
+                            },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             singleLine = true,
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(1f).testTag("product_buy_cost_input")
                         )
                         OutlinedTextField(
                             value = state.stock,
@@ -777,6 +906,35 @@ fun ProductEditorDialog(
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             singleLine = true,
                             modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { onUpdateState { it.copy(buyCostIncludesVat = !it.buyCostIncludesVat) } }
+                            .padding(vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Checkbox(
+                            checked = state.buyCostIncludesVat,
+                            onCheckedChange = { checked -> onUpdateState { it.copy(buyCostIncludesVat = checked) } },
+                            modifier = Modifier.testTag("product_buy_cost_vat_checkbox")
+                        )
+                        val rawBuyVal = state.buyCost.toDoubleOrNull() ?: 0.0
+                        Text(
+                            text = if (state.buyCostIncludesVat && rawBuyVal > 0.0) {
+                                String.format(
+                                    Locale.US,
+                                    "Buy Cost includes 5% VAT (Net Cost saved: AED %.2f)",
+                                    rawBuyVal / 1.05
+                                )
+                            } else {
+                                "Buy Cost already includes 5% VAT"
+                            },
+                            fontSize = 11.5.sp,
+                            color = NavyObsidian
                         )
                     }
 

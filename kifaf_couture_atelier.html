@@ -2929,15 +2929,42 @@
     openProductEditor(prodId, prefillBarcode = '') {
       if (!isAdmin()) { toast('Owner PIN required'); return; }
       const existing = prodId ? db.products.find(p => p.id === prodId) : null;
-      window._editingProd = existing ? { ...existing } : {
+      window._editingProd = existing ? {
+        ...existing,
+        sellPrice: Number(Number(existing.sellPrice || 0).toFixed(2)),
+        costPrice: Number(Number(existing.costPrice || 0).toFixed(2)),
+        sellPriceInclVat: false,
+        costPriceInclVat: false
+      } : {
         id: 'p_' + Date.now(),
         modelNumber: 'KFF-' + (101 + db.products.length),
         barcode: prefillBarcode || String(890100101 + db.products.length),
         name: '', fabric: 'Japanese Royal Nada', categoryId: 'cat_abayas',
         sellPrice: 680, costPrice: 300, stock: 5, sketchThreshold: 40,
+        sellPriceInclVat: false, costPriceInclVat: false,
         imageDataUri: '', sketchDataUri: ''
       };
       renderProductEditorModal();
+    },
+    setEditorSellVatMode(inclVat) {
+      const p = window._editingProd;
+      if (!p) return;
+      p.modelNumber = document.getElementById('ed-model')?.value ?? p.modelNumber;
+      p.barcode = document.getElementById('ed-barcode')?.value ?? p.barcode;
+      p.name = document.getElementById('ed-name')?.value ?? p.name;
+      p.fabric = document.getElementById('ed-fabric')?.value ?? p.fabric;
+      p.sellPrice = document.getElementById('ed-sell')?.value ?? p.sellPrice;
+      p.costPrice = document.getElementById('ed-cost')?.value ?? p.costPrice;
+      p.stock = document.getElementById('ed-stock')?.value ?? p.stock;
+      p.sellPriceInclVat = !!inclVat;
+      renderProductEditorModal();
+    },
+    setEditorCostVatMode(inclVat) {
+      const p = window._editingProd;
+      if (!p) return;
+      p.costPrice = document.getElementById('ed-cost')?.value ?? p.costPrice;
+      p.costPriceInclVat = !!inclVat;
+      updateEditorVatPreview();
     },
     async editorPhotoPicked(input) {
       const f = input.files?.[0];
@@ -2959,8 +2986,16 @@
       }
     },
     editorCatChanged(cid) {
-      window._editingProd.categoryId = cid;
-      if (cid !== 'cat_abayas') window._editingProd.sketchDataUri = '';
+      const p = window._editingProd;
+      p.modelNumber = document.getElementById('ed-model')?.value ?? p.modelNumber;
+      p.barcode = document.getElementById('ed-barcode')?.value ?? p.barcode;
+      p.name = document.getElementById('ed-name')?.value ?? p.name;
+      p.fabric = document.getElementById('ed-fabric')?.value ?? p.fabric;
+      p.sellPrice = document.getElementById('ed-sell')?.value ?? p.sellPrice;
+      p.costPrice = document.getElementById('ed-cost')?.value ?? p.costPrice;
+      p.stock = document.getElementById('ed-stock')?.value ?? p.stock;
+      p.categoryId = cid;
+      if (cid !== 'cat_abayas') p.sketchDataUri = '';
       renderProductEditorModal();
     },
     saveProductModal() {
@@ -2969,11 +3004,15 @@
       p.barcode = document.getElementById('ed-barcode').value.trim();
       p.name = document.getElementById('ed-name').value.trim();
       p.fabric = document.getElementById('ed-fabric').value.trim();
-      p.sellPrice = Number(document.getElementById('ed-sell').value) || 0;
-      p.costPrice = Number(document.getElementById('ed-cost').value) || 0;
+      const rawSell = Number(document.getElementById('ed-sell').value) || 0;
+      const rawCost = Number(document.getElementById('ed-cost').value) || 0;
+      p.sellPrice = p.sellPriceInclVat ? Math.round((rawSell / 1.05) * 10000) / 10000 : rawSell;
+      p.costPrice = p.costPriceInclVat ? Math.round((rawCost / 1.05) * 10000) / 10000 : rawCost;
       p.stock = parseInt(document.getElementById('ed-stock').value, 10) || 0;
       if (!p.name || !p.modelNumber) { toast('Model # and Name are required'); return; }
       if (p.categoryId !== 'cat_abayas') p.sketchDataUri = '';
+      delete p.sellPriceInclVat;
+      delete p.costPriceInclVat;
       const i = db.products.findIndex(x => x.id === p.id);
       if (i >= 0) db.products[i] = p; else db.products.unshift(p);
       saveState(); closeModal(); renderApp();
@@ -3086,6 +3125,36 @@
     }
   };
 
+  function updateEditorVatPreview() {
+    const p = window._editingProd;
+    if (!p) return;
+    const rawSell = Number(document.getElementById('ed-sell')?.value ?? p.sellPrice) || 0;
+    const rawCost = Number(document.getElementById('ed-cost')?.value ?? p.costPrice) || 0;
+    const box = document.getElementById('ed-vat-preview');
+    if (box) {
+      if (rawSell > 0) {
+        const net = p.sellPriceInclVat ? rawSell / 1.05 : rawSell;
+        const vat = p.sellPriceInclVat ? rawSell - net : rawSell * 0.05;
+        const gross = p.sellPriceInclVat ? rawSell : rawSell + vat;
+        box.style.display = 'flex';
+        box.innerHTML = `
+          <div><div class="muted" style="font-size:10px;">Base Net (Excl. VAT)</div><strong>AED ${net.toFixed(2)}</strong></div>
+          <div style="text-align:center;"><div class="muted" style="font-size:10px;">5% UAE VAT</div><strong>AED ${vat.toFixed(2)}</strong></div>
+          <div style="text-align:right;"><div class="muted" style="font-size:10px;">Final Bill Total</div><strong style="color:${p.sellPriceInclVat ? 'var(--emerald)' : 'var(--blue)'};">AED ${gross.toFixed(2)}</strong></div>
+        `;
+      } else {
+        box.style.display = 'none';
+      }
+    }
+    const costHint = document.getElementById('ed-cost-vat-hint');
+    if (costHint) {
+      costHint.textContent = p.costPriceInclVat && rawCost > 0
+        ? `Buy Cost includes 5% VAT (Net Cost saved: AED ${(rawCost / 1.05).toFixed(2)})`
+        : 'Buy Cost already includes 5% VAT';
+    }
+  }
+  window.updateEditorVatPreview = updateEditorVatPreview;
+
   function renderProductEditorModal() {
     const p = window._editingProd;
     const isAbaya = p.categoryId === 'cat_abayas';
@@ -3101,12 +3170,30 @@
               ${db.categories.map(c => `<option value="${c.id}" ${p.categoryId === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}
             </select>
           </div>
+          <div class="field" style="grid-column:1 / -1;">
+            <label>Price VAT Mode * (With or Without 5% UAE VAT)</label>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:4px;">
+              <button type="button" onclick="app.setEditorSellVatMode(false)" style="padding:8px 10px;border-radius:10px;cursor:pointer;border:1.5px solid ${!p.sellPriceInclVat ? 'var(--gold)' : 'var(--slate-border)'};background:${!p.sellPriceInclVat ? 'var(--navy)' : 'var(--ivory)'};color:${!p.sellPriceInclVat ? '#fff' : 'var(--navy)'};text-align:center;">
+                <div style="font-weight:800;font-size:12px;">Without VAT (Excl.)</div>
+                <div style="font-size:10px;opacity:0.8;">+5% VAT added at bill</div>
+              </button>
+              <button type="button" onclick="app.setEditorSellVatMode(true)" style="padding:8px 10px;border-radius:10px;cursor:pointer;border:1.5px solid ${p.sellPriceInclVat ? 'var(--emerald)' : 'var(--slate-border)'};background:${p.sellPriceInclVat ? 'var(--emerald)' : 'var(--ivory)'};color:${p.sellPriceInclVat ? '#fff' : 'var(--navy)'};text-align:center;">
+                <div style="font-weight:800;font-size:12px;">With 5% VAT (Incl.)</div>
+                <div style="font-size:10px;opacity:0.85;">5% VAT already inside</div>
+              </button>
+            </div>
+          </div>
           <div class="field"><label>Fabric</label><input id="ed-fabric" class="input" value="${esc(p.fabric)}"/></div>
-          <div class="field"><label>Sell Price (AED)</label><input id="ed-sell" type="number" class="input" value="${p.sellPrice}"/></div>
-          <div class="field"><label>Cost Price</label><input id="ed-cost" type="number" class="input" value="${p.costPrice}"/></div>
+          <div class="field"><label>Sell Price (AED • ${p.sellPriceInclVat ? 'Incl. 5% VAT' : 'Excl. VAT'})</label><input id="ed-sell" type="number" step="0.01" class="input" value="${p.sellPrice}" oninput="window.updateEditorVatPreview()"/></div>
+          <div id="ed-vat-preview" style="grid-column:1 / -1;display:flex;justify-content:space-between;align-items:center;padding:8px 12px;border-radius:10px;background:${p.sellPriceInclVat ? '#ECFDF5' : 'var(--ivory)'};border:1px solid ${p.sellPriceInclVat ? 'var(--emerald)' : 'var(--sand)'};font-size:12px;"></div>
+          <div class="field"><label>Cost Price (AED • ${p.costPriceInclVat ? 'Incl. 5% VAT' : 'Excl. VAT'})</label><input id="ed-cost" type="number" step="0.01" class="input" value="${p.costPrice}" oninput="window.updateEditorVatPreview()"/></div>
           <div class="field"><label>Stock Qty</label><input id="ed-stock" type="number" class="input" value="${p.stock}"/></div>
+          <label style="grid-column:1 / -1;display:flex;align-items:center;gap:8px;font-size:12px;cursor:pointer;padding:2px 0;">
+            <input type="checkbox" ${p.costPriceInclVat ? 'checked' : ''} onchange="app.setEditorCostVatMode(this.checked)"/>
+            <span id="ed-cost-vat-hint">Buy Cost already includes 5% VAT</span>
+          </label>
         </div>
-        <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;background:var(--ivory);padding:10px;border-radius:10px;">
+        <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;background:var(--ivory);padding:10px;border-radius:10px;margin-top:8px;">
           <div style="text-align:center;">
             <img src="${p.imageDataUri || ''}" style="width:90px;height:90px;object-fit:contain;background:#fff;border:1px solid var(--sand);border-radius:8px;display:${p.imageDataUri?'block':'none'};"/>
             <label class="btn btn-sm btn-outline-blue" style="margin-top:6px;cursor:pointer;">
@@ -3132,6 +3219,7 @@
         <button class="btn btn-emerald" onclick="app.saveProductModal()">Save Catalog Item</button>
       </div>
     `);
+    updateEditorVatPreview();
   }
 
   async function startCameraBarcodeLoop() {

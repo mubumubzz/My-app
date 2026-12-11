@@ -65,8 +65,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import android.widget.Toast
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -512,7 +514,7 @@ fun DashboardScreen(
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text("Monthly VAT Report", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = AtelierBlue, maxLines = 1, softWrap = false)
+                            Text("Monthly Report (PDF / Print)", fontWeight = FontWeight.Bold, fontSize = 11.5.sp, color = AtelierBlue, maxLines = 1, softWrap = false)
                         }
                     }
                 }
@@ -1008,9 +1010,29 @@ fun SettingsScreen(
 
     var staffToDelete by remember { mutableStateOf<StaffEntity?>(null) }
 
+    val context = LocalContext.current
     val logoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri -> if (uri != null) onUploadLogo(uri) }
+
+    val htmlExportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/html")
+    ) { uri ->
+        if (uri != null) {
+            val ok = runCatching {
+                context.assets.open("kifaf_couture_atelier.html").use { input ->
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        input.copyTo(out)
+                    }
+                }
+            }.isSuccess
+            Toast.makeText(
+                context,
+                if (ok) "Website HTML saved! Open it in any browser." else "Could not export HTML website.",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -1234,6 +1256,27 @@ fun SettingsScreen(
                         }
                     }
                     HorizontalDivider(color = SandBorder)
+                }
+            }
+        }
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = PureWhite,
+            border = BorderStroke(1.5.dp, BurnishedGold)
+        ) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Standalone Website (.html)", fontWeight = FontWeight.Black, fontSize = 15.sp, color = NavyObsidian)
+                Text(
+                    text = "Save a complete single-file HTML replica of this app (POS, Bespoke Drawing, VIP Clients, Cutting KOT, Monthly PDF Reports & Google Sheets 2-way Sync) to open on any PC or browser.",
+                    fontSize = 12.sp,
+                    color = MutedSlate
+                )
+                Button(
+                    onClick = { htmlExportLauncher.launch("kifaf_couture_atelier.html") },
+                    colors = ButtonDefaults.buttonColors(containerColor = GoldDark, contentColor = PureWhite),
+                    modifier = Modifier.fillMaxWidth().height(46.dp).testTag("export_html_website_btn")
+                ) {
+                    Text("Download Web Version (kifaf_couture_atelier.html)", fontWeight = FontWeight.Bold)
                 }
             }
         }

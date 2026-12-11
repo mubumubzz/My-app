@@ -113,6 +113,33 @@ object AtelierPrintManager {
         PdfShareGenerator.sharePosReceiptPdfToWhatsApp(context, shop, sale, items)
     }
 
+    suspend fun exportMonthlyVatPdfToUri(
+        context: Context,
+        shop: ShopSettingsEntity,
+        yearMonth: String,
+        monthOrders: List<OrderEntity>,
+        monthSales: List<RetailSaleEntity>,
+        monthExpenses: List<ExpenseEntity>,
+        outputUri: Uri
+    ): Result<Unit> {
+        return PdfShareGenerator.exportMonthlyReportPdfToUri(
+            context, shop, yearMonth, monthOrders, monthSales, monthExpenses, outputUri
+        )
+    }
+
+    fun openSavedPdfUri(context: Context, uri: Uri) {
+        runCatching {
+            val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/pdf")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                if (context !is android.app.Activity) {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            }
+            context.startActivity(Intent.createChooser(viewIntent, "Open Monthly Report PDF"))
+        }
+    }
+
     fun printPosReceipt(
         context: Context,
         shop: ShopSettingsEntity,

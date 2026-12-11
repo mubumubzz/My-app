@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.Receipt
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -50,6 +51,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,6 +65,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import android.net.Uri
+import kotlinx.coroutines.launch
 import com.example.data.ExpenseEntity
 import com.example.data.OrderEntity
 import com.example.data.OrderStatus
@@ -115,6 +119,9 @@ fun LazyListScope.vatAndExpensesItems(
 ) {
     item(key = "vat_report_card") {
         val context = LocalContext.current
+        val scope = rememberCoroutineScope()
+        var savedPdfUri by remember { mutableStateOf<Uri?>(null) }
+
         val monthOrders = remember(orders, selectedYearMonth) {
             orders.filter {
                 it.status != OrderStatus.REFUNDED &&
@@ -158,6 +165,30 @@ fun LazyListScope.vatAndExpensesItems(
                     if (ok) "VAT Report CSV saved (${AtelierPrintManager.formatMonthLabel(selectedYearMonth)})"
                     else "Could not save CSV file"
                 )
+            }
+        }
+
+        val pdfLauncher = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.CreateDocument("application/pdf")
+        ) { uri ->
+            if (uri != null) {
+                scope.launch {
+                    val res = AtelierPrintManager.exportMonthlyVatPdfToUri(
+                        context = context,
+                        shop = shop,
+                        yearMonth = selectedYearMonth,
+                        monthOrders = monthOrders,
+                        monthSales = monthSales,
+                        monthExpenses = monthExpenses,
+                        outputUri = uri
+                    )
+                    if (res.isSuccess) {
+                        savedPdfUri = uri
+                        onToast("Monthly Report PDF saved! Tap Open PDF or Print Report.")
+                    } else {
+                        onToast("Could not save PDF: ${res.exceptionOrNull()?.message ?: "Error"}")
+                    }
+                }
             }
         }
 
@@ -286,44 +317,106 @@ fun LazyListScope.vatAndExpensesItems(
                     }
                 }
 
-                // Download Buttons (CSV + PDF/Print)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Button(
+                // Download Buttons (PDF + CSV + Direct Print)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = {
+                                pdfLauncher.launch("KIFAF_Monthly_Report_${selectedYearMonth}.pdf")
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = GoldDark, contentColor = PureWhite),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.weight(1f).testTag("download_vat_pdf_btn")
+                        ) {
+                            Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(17.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Download PDF", fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1, softWrap = false)
+                        }
+
+                        Button(
+                            onClick = {
+                                AtelierPrintManager.printMonthlyVatReport(
+                                    context = context,
+                                    shop = shop,
+                                    yearMonth = selectedYearMonth,
+                                    monthOrders = monthOrders,
+                                    monthSales = monthSales,
+                                    monthExpenses = monthExpenses
+                                )
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = AtelierBlue, contentColor = PureWhite),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.weight(1f).testTag("print_vat_report_btn")
+                        ) {
+                            Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(17.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Print Report", fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1, softWrap = false)
+                        }
+                    }
+
+                    OutlinedButton(
                         onClick = {
                             csvLauncher.launch("KIFAF_VAT_Report_${selectedYearMonth}.csv")
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = EmeraldSuccess, contentColor = PureWhite),
+                        border = BorderStroke(1.dp, EmeraldSuccess),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = EmeraldSuccess),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                         shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.weight(1f).testTag("download_vat_csv_btn")
+                        modifier = Modifier.fillMaxWidth().testTag("download_vat_csv_btn")
                     ) {
                         Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(17.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Download CSV", fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1, softWrap = false)
+                        Text("Download Excel / CSV (${AtelierPrintManager.formatMonthLabel(selectedYearMonth)})", fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1, softWrap = false)
                     }
 
-                    Button(
-                        onClick = {
-                            AtelierPrintManager.printMonthlyVatReport(
-                                context = context,
-                                shop = shop,
-                                yearMonth = selectedYearMonth,
-                                monthOrders = monthOrders,
-                                monthSales = monthSales,
-                                monthExpenses = monthExpenses
-                            )
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = AtelierBlue, contentColor = PureWhite),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.weight(1f).testTag("download_vat_pdf_btn")
-                    ) {
-                        Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(17.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Save PDF / Print", fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1, softWrap = false)
+                    savedPdfUri?.let { uri ->
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = EmeraldSoft,
+                            border = BorderStroke(1.dp, EmeraldSuccess)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    "PDF Downloaded!",
+                                    fontWeight = FontWeight.Black,
+                                    fontSize = 12.sp,
+                                    color = EmeraldSuccess
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    TextButton(onClick = { AtelierPrintManager.openSavedPdfUri(context, uri) }) {
+                                        Text("Open PDF", fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
+                                    }
+                                    Button(
+                                        onClick = {
+                                            AtelierPrintManager.printMonthlyVatReport(
+                                                context = context,
+                                                shop = shop,
+                                                yearMonth = selectedYearMonth,
+                                                monthOrders = monthOrders,
+                                                monthSales = monthSales,
+                                                monthExpenses = monthExpenses
+                                            )
+                                        },
+                                        colors = ButtonDefaults.buttonColors(containerColor = AtelierBlue),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                        modifier = Modifier.height(32.dp)
+                                    ) {
+                                        Text("Print Now", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }

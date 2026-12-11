@@ -22,6 +22,7 @@ import android.widget.Toast
 import androidx.core.content.FileProvider
 import com.example.R
 import com.example.data.BespokeAbayaItem
+import com.example.data.ExpenseEntity
 import com.example.data.OrderEntity
 import com.example.data.OrderStatus
 import com.example.data.RetailCartItem
@@ -956,5 +957,222 @@ object PdfShareGenerator {
             textPaint(10f, Color.parseColor("#64748B"), bold = true),
             Layout.Alignment.ALIGN_CENTER
         )
+    }
+
+    suspend fun exportMonthlyReportPdfToUri(
+        context: Context,
+        shop: ShopSettingsEntity,
+        yearMonth: String,
+        monthOrders: List<OrderEntity>,
+        monthSales: List<RetailSaleEntity>,
+        monthExpenses: List<ExpenseEntity>,
+        outputUri: Uri
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val doc = PdfDocument()
+            val cursor = PdfPageCursor(doc)
+            val logo = loadLogoBitmap(context.applicationContext, shop.logoPath)
+            renderMonthlyReport(cursor, logo, shop, yearMonth, monthOrders, monthSales, monthExpenses)
+            cursor.finishCurrent()
+            context.contentResolver.openOutputStream(outputUri)?.use { out ->
+                doc.writeTo(out)
+                out.flush()
+            } ?: throw IllegalStateException("Could not open file output stream")
+            doc.close()
+            logo?.recycle()
+            Unit
+        }
+    }
+
+    private fun renderMonthlyReport(
+        cursor: PdfPageCursor,
+        logo: Bitmap?,
+        shop: ShopSettingsEntity,
+        yearMonth: String,
+        monthOrders: List<OrderEntity>,
+        monthSales: List<RetailSaleEntity>,
+        monthExpenses: List<ExpenseEntity>
+    ) {
+        val monthLabel = AtelierPrintManager.formatMonthLabel(yearMonth).uppercase(Locale.US)
+        cursor.startNewPage()
+        drawShopHeader(cursor, logo, shop, "MONTHLY VAT & SALES REPORT — $monthLabel")
+
+        val bespokeNet = monthOrders.sumOf { it.netTotal }
+        val bespokeVat = monthOrders.sumOf { it.vat }
+        val bespokeGross = monthOrders.sumOf { it.grossTotal }
+        val posNet = monthSales.sumOf { it.subtotal }
+        val posVat = monthSales.sumOf { it.vat }
+        val posGross = monthSales.sumOf { it.grossTotal }
+        val totalOutputNet = bespokeNet + posNet
+        val totalOutputVat = bespokeVat + posVat
+        val totalOutputGross = bespokeGross + posGross
+        val totalExpenses = monthExpenses.sumOf { it.amount }
+        val inputVat = monthExpenses.sumOf { it.vatAmount }
+        val expensesNet = totalExpenses - inputVat
+        val netVatPayable = totalOutputVat - inputVat
+        val netProfit = totalOutputNet - expensesNet
+
+        val borderPaint = Paint().apply {
+            color = Color.parseColor("#CBD5E1")
+            style = Paint.Style.STROKE
+            strokeWidth = 1f
+        }
+        val headerBg = Paint().apply { color = Color.parseColor("#F1F5F9") }
+        val greenBg = Paint().apply { color = Color.parseColor("#ECFDF5") }
+        val redBg = Paint().apply { color = Color.parseColor("#FEF2F2") }
+        val goldBg = Paint().apply { color = Color.parseColor("#FFFBEB") }
+
+        fun drawSummaryRow(
+            title: String,
+            countText: String,
+            netText: String,
+            vatText: String,
+            totText: String,
+            bgPaint: Paint? = null,
+            bold: Boolean = false,
+            textColor: Int = Color.parseColor("#0F172A")
+        ) {
+            cursor.ensureSpace(24f) {
+                drawShopHeader(cursor, logo, shop, "MONTHLY REPORT — $monthLabel (CONT.)")
+            }
+            val c = cursor.canvas
+            if (bgPaint != null) {
+                c.drawRect(MARGIN, cursor.y, PAGE_W - MARGIN, cursor.y + 22f, bgPaint)
+            }
+            c.drawRect(MARGIN, cursor.y, PAGE_W - MARGIN, cursor.y + 22f, borderPaint)
+            val p = textPaint(9.5f, textColor, bold = bold)
+            drawMultilineText(c, title, MARGIN + 6f, cursor.y + 5f, 200, p)
+            drawMultilineText(c, countText, MARGIN + 208f, cursor.y + 5f, 52, p, Layout.Alignment.ALIGN_CENTER)
+            drawMultilineText(c, netText, MARGIN + 264f, cursor.y + 5f, 84, p, Layout.Alignment.ALIGN_OPPOSITE)
+            drawMultilineText(c, vatText, MARGIN + 352f, cursor.y + 5f, 80, p, Layout.Alignment.ALIGN_OPPOSITE)
+            drawMultilineText(c, totText, MARGIN + 436f, cursor.y + 5f, 89, p, Layout.Alignment.ALIGN_OPPOSITE)
+            cursor.y += 22f
+        }
+
+        drawSummaryRow("Summary Category", "Count", "Net (AED)", "5% VAT", "Total (AED)", headerBg, bold = true)
+        drawSummaryRow(
+            "Bespoke Tailoring Orders",
+            monthOrders.size.toString(),
+            String.format(Locale.US, "%.2f", bespokeNet),
+            String.format(Locale.US, "%.2f", bespokeVat),
+            String.format(Locale.US, "%.2f", bespokeGross)
+        )
+        drawSummaryRow(
+            "POS Retail Sales",
+            monthSales.size.toString(),
+            String.format(Locale.US, "%.2f", posNet),
+            String.format(Locale.US, "%.2f", posVat),
+            String.format(Locale.US, "%.2f", posGross)
+        )
+        drawSummaryRow(
+            "Total Output Sales & VAT",
+            (monthOrders.size + monthSales.size).toString(),
+            String.format(Locale.US, "%.2f", totalOutputNet),
+            String.format(Locale.US, "%.2f", totalOutputVat),
+            String.format(Locale.US, "%.2f", totalOutputGross),
+            greenBg,
+            bold = true,
+            textColor = Color.parseColor("#047857")
+        )
+        drawSummaryRow(
+            "Expenses & Input VAT",
+            monthExpenses.size.toString(),
+            String.format(Locale.US, "%.2f", expensesNet),
+            "-${String.format(Locale.US, "%.2f", inputVat)}",
+            String.format(Locale.US, "%.2f", totalExpenses),
+            redBg,
+            bold = true,
+            textColor = Color.parseColor("#DC2626")
+        )
+        drawSummaryRow(
+            "NET VAT PAYABLE TO FTA",
+            "",
+            "",
+            "",
+            AtelierPrintManager.formatMoney(netVatPayable),
+            goldBg,
+            bold = true,
+            textColor = Color.parseColor("#9A742E")
+        )
+        drawSummaryRow(
+            "ESTIMATED NET PROFIT (Excl. VAT)",
+            "",
+            "",
+            "",
+            AtelierPrintManager.formatMoney(netProfit),
+            headerBg,
+            bold = true,
+            textColor = Color.parseColor(if (netProfit >= 0) "#047857" else "#DC2626")
+        )
+
+        cursor.y += 14f
+
+        fun drawSectionTitle(label: String) {
+            cursor.ensureSpace(44f) {
+                drawShopHeader(cursor, logo, shop, "MONTHLY REPORT — $monthLabel (CONT.)")
+            }
+            drawMultilineText(
+                cursor.canvas,
+                label,
+                MARGIN,
+                cursor.y,
+                CONTENT_W.toInt(),
+                textPaint(12f, Color.parseColor("#0F172A"), bold = true)
+            )
+            cursor.y += 18f
+        }
+
+        // Bespoke Orders Section
+        drawSectionTitle("Bespoke Orders (${monthOrders.size})")
+        drawSummaryRow("Invoice # • Customer", "Status", "Net (AED)", "5% VAT", "Gross (AED)", headerBg, bold = true)
+        if (monthOrders.isEmpty()) {
+            drawSummaryRow("No bespoke orders in this month", "-", "-", "-", "-")
+        } else {
+            monthOrders.forEach { o ->
+                drawSummaryRow(
+                    "#${o.invoiceNo} • ${o.customerName}",
+                    o.status.take(10),
+                    String.format(Locale.US, "%.2f", o.netTotal),
+                    String.format(Locale.US, "%.2f", o.vat),
+                    String.format(Locale.US, "%.2f", o.grossTotal)
+                )
+            }
+        }
+        cursor.y += 12f
+
+        // POS Retail Sales Section
+        drawSectionTitle("POS Retail Sales (${monthSales.size})")
+        drawSummaryRow("Receipt # • Cashier", "Pay", "Net (AED)", "5% VAT", "Gross (AED)", headerBg, bold = true)
+        if (monthSales.isEmpty()) {
+            drawSummaryRow("No POS retail sales in this month", "-", "-", "-", "-")
+        } else {
+            monthSales.forEach { r ->
+                drawSummaryRow(
+                    "${r.receiptNo} • ${r.staff}",
+                    r.paymentMode.take(10),
+                    String.format(Locale.US, "%.2f", r.subtotal),
+                    String.format(Locale.US, "%.2f", r.vat),
+                    String.format(Locale.US, "%.2f", r.grossTotal)
+                )
+            }
+        }
+        cursor.y += 12f
+
+        // Expenses Section
+        drawSectionTitle("Recorded Expenses (${monthExpenses.size})")
+        drawSummaryRow("Title • Category", "Pay", "Net (AED)", "In VAT", "Total (AED)", headerBg, bold = true)
+        if (monthExpenses.isEmpty()) {
+            drawSummaryRow("No expenses recorded in this month", "-", "-", "-", "-")
+        } else {
+            monthExpenses.forEach { e ->
+                drawSummaryRow(
+                    "${e.title} (${e.category})",
+                    e.paymentMode.take(10),
+                    String.format(Locale.US, "%.2f", e.amount - e.vatAmount),
+                    String.format(Locale.US, "%.2f", e.vatAmount),
+                    String.format(Locale.US, "%.2f", e.amount)
+                )
+            }
+        }
     }
 }

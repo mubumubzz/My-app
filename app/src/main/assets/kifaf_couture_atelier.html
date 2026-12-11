@@ -645,6 +645,146 @@
     return ym === targetYm;
   }
 
+  let dueShowAll = false;
+  const alertedDueKeys = new Set();
+
+  function parseDueMidnight(dueStr) {
+    const raw = String(dueStr || '').trim();
+    if (!raw || raw === '-') return null;
+    const part = raw.split('T')[0].trim();
+    let y, m, d;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(part)) {
+      [y, m, d] = part.split('-').map(Number);
+    } else if (/^\d{2}\/\d{2}\/\d{4}$/.test(part)) {
+      [d, m, y] = part.split('/').map(Number);
+    } else if (/^\d{2}-\d{2}-\d{4}$/.test(part)) {
+      [d, m, y] = part.split('-').map(Number);
+    } else {
+      const parsed = new Date(part);
+      if (isNaN(parsed.getTime())) return null;
+      return new Date(parsed.getFullYear(), parsed.getMonth(), parsed.getDate()).getTime();
+    }
+    return new Date(y, m - 1, d).getTime();
+  }
+
+  function evaluateOrderDue(o) {
+    if (!o || o.status === 'Delivered' || o.status === 'Refunded') return null;
+    const targetMs = parseDueMidnight(o.dueDate);
+    if (targetMs === null) return null;
+    const now = new Date();
+    const todayMs = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const days = Math.round((targetMs - todayMs) / 86400000);
+    const formattedDate = new Date(targetMs).toLocaleDateString('en-US', { day: '2-digit', month: 'short', year: 'numeric' });
+    let badgeText = `In ${days} days`;
+    let badgeClass = 'badge-blue';
+    if (days < -1) { badgeText = `OVERDUE ${-days}d • Due!`; badgeClass = 'badge-crimson'; }
+    else if (days === -1) { badgeText = 'OVERDUE 1d • Due!'; badgeClass = 'badge-crimson'; }
+    else if (days === 0) { badgeText = 'DUE TODAY • Date Reached!'; badgeClass = 'badge-crimson'; }
+    else if (days === 1) { badgeText = '1 Day Left • Alert!'; badgeClass = 'badge-crimson'; }
+    else if (days === 2) { badgeText = '2 Days Left • Alert!'; badgeClass = 'badge-crimson'; }
+    else if (days === 3) { badgeText = '3 Days Left • Near Due'; badgeClass = 'badge-gold'; }
+    return { order: o, days, formattedDate, badgeText, badgeClass };
+  }
+
+  function computeOrderProgressStats() {
+    const active = db.orders.filter(o => o.status !== 'Refunded');
+    const completed = active.filter(o => o.status === 'Delivered').length;
+    const pending = active.filter(o => o.status !== 'Delivered').length;
+    const allPendingByDue = active.map(evaluateOrderDue).filter(Boolean).sort((a, b) => a.days - b.days);
+    const urgent2Days = allPendingByDue.filter(x => x.days <= 2);
+    const near3Days = allPendingByDue.filter(x => x.days <= 3);
+    return { total: active.length, completed, pending, urgent2Days, near3Days, allPendingByDue };
+  }
+
+  function checkAndToastDueAlerts() {
+    const stats = computeOrderProgressStats();
+    let count = 0;
+    for (const info of stats.urgent2Days) {
+      const key = info.order.invoiceNo + '_' + info.days;
+      if (!alertedDueKeys.has(key)) {
+        alertedDueKeys.add(key);
+        count++;
+      }
+    }
+    if (count > 0 && stats.urgent2Days.length > 0) {
+      const f = stats.urgent2Days[0];
+      toast(`Due Date Alert! #${f.order.invoiceNo} (${f.order.customerName}) — ${f.badgeText}`);
+    }
+  }
+
+  function renderOrderSummaryAndDueColumnHtml(stats, showColumn = true) {
+    const summaryHtml = `
+      <div class="kpi-grid" style="grid-template-columns:repeat(auto-fit,minmax(130px,1fr));">
+        <div class="kpi-card" style="text-align:center;cursor:pointer;" onclick="app.go('orders');app.setOrdersFilter('All')">
+          <div class="kpi-label">Total Orders</div>
+          <div class="kpi-val" style="color:var(--navy);">${stats.total}</div>
+        </div>
+        <div class="kpi-card" style="text-align:center;background:#ECFDF5;border-color:#86EFAC;cursor:pointer;" onclick="app.go('orders');app.setOrdersFilter('Delivered')">
+          <div class="kpi-label">Completed</div>
+          <div class="kpi-val" style="color:var(--emerald);">${stats.completed}</div>
+        </div>
+        <div class="kpi-card" style="text-align:center;cursor:pointer;" onclick="app.go('orders');app.setOrdersFilter('Pending')">
+          <div class="kpi-label">Pending</div>
+          <div class="kpi-val" style="color:var(--blue);">${stats.pending}</div>
+        </div>
+        <div class="kpi-card" style="text-align:center;background:${stats.urgent2Days.length > 0 ? '#FEF2F2' : '#FFFBEB'};border-color:${stats.urgent2Days.length > 0 ? '#FCA5A5' : 'var(--gold)'};cursor:pointer;" onclick="app.go('orders');app.setOrdersFilter('DueSoon')">
+          <div class="kpi-label">Due ≤3 Days</div>
+          <div class="kpi-val" style="color:${stats.urgent2Days.length > 0 ? 'var(--crimson)' : 'var(--gold-dark)'};">${stats.near3Days.length}</div>
+        </div>
+      </div>
+    `;
+
+    const bannerHtml = stats.urgent2Days.length > 0 ? `
+      <div class="card" style="background:#FEF2F2;border:1.5px solid var(--crimson);display:flex;flex-direction:column;gap:6px;">
+        <div style="color:var(--crimson);font-weight:900;font-size:13px;">🔔 Due Date Alert! (${stats.urgent2Days.length} order${stats.urgent2Days.length === 1 ? '' : 's'} ≤2 Days / Date Reached)</div>
+        ${stats.urgent2Days.slice(0, 4).map(info => `
+          <div onclick="app.openDocPrintCenter('${info.order.id}', 'customer')" style="cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:8px;background:rgba(255,255,255,0.82);padding:7px 10px;border-radius:8px;">
+            <strong style="font-size:12px;">#${esc(info.order.invoiceNo)} • ${esc(info.order.customerName)}</strong>
+            <span style="font-size:11.5px;font-weight:900;color:var(--crimson);">${esc(info.formattedDate)} (${esc(info.badgeText)})</span>
+          </div>
+        `).join('')}
+      </div>
+    ` : '';
+
+    if (!showColumn) return summaryHtml + bannerHtml;
+
+    const rows = dueShowAll ? stats.allPendingByDue : stats.near3Days;
+    const dueColHtml = `
+      <div class="card gold-border" style="display:flex;flex-direction:column;gap:8px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+          <div>
+            <div style="font-weight:900;font-size:14px;color:var(--navy);">📅 Due Date (Near Delivery Tracker)</div>
+            <div class="muted" style="font-size:11px;">${stats.near3Days.length} due within 3 days • ${stats.pending} pending • ${stats.completed} completed</div>
+          </div>
+          ${(stats.allPendingByDue.length > stats.near3Days.length || dueShowAll) ? `
+            <button class="btn btn-sm btn-outline-blue" onclick="app.toggleDueShowAll()">${dueShowAll ? 'Near Only (≤3d)' : 'All Pending (' + stats.allPendingByDue.length + ')'}</button>
+          ` : ''}
+        </div>
+        <div style="display:flex;justify-content:space-between;background:var(--navy);color:#fff;padding:7px 10px;border-radius:8px;font-size:11px;font-weight:900;">
+          <span>ORDER / CLIENT</span>
+          <span style="color:var(--gold);">DUE DATE</span>
+        </div>
+        ${rows.length === 0 ? `
+          <div class="muted" style="background:var(--ivory);padding:12px;border-radius:8px;text-align:center;">
+            ${stats.pending === 0 ? 'All orders completed! No pending due dates.' : 'No pending orders due within the next 3 days.'}
+          </div>
+        ` : rows.map(info => `
+          <div onclick="app.openDocPrintCenter('${info.order.id}', 'customer')" style="cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:8px;padding:7px 6px;border-bottom:1px solid var(--sand);">
+            <div style="min-width:0;">
+              <div style="font-weight:800;font-size:12.5px;">#${esc(info.order.invoiceNo)} • ${esc(info.order.customerName)}</div>
+              <div class="muted" style="font-size:11px;">${esc(info.order.status)} • ${esc(info.order.mobile)}</div>
+            </div>
+            <div style="text-align:right;flex-shrink:0;">
+              <div style="font-weight:800;font-size:11.5px;">${esc(info.formattedDate)}</div>
+              <span class="badge ${info.badgeClass}">${esc(info.badgeText)}</span>
+            </div>
+          </div>
+        `).join('')}
+      </div>
+    `;
+    return summaryHtml + bannerHtml + dueColHtml;
+  }
+
   function formatDateTime(iso) {
     if (!iso) return '-';
     const d = new Date(iso);
@@ -1139,6 +1279,7 @@
     document.getElementById('pin-screen').classList.add('hidden');
     document.getElementById('app-shell').classList.remove('hidden');
     renderApp();
+    checkAndToastDueAlerts();
   }
 
   // TOP HEADER & NAVIGATION
@@ -1712,9 +1853,15 @@
   function renderOrders(container) {
     const q = ordersSearch.trim().toLowerCase();
     const customers = buildCustomerSummaries();
+    const orderStats = computeOrderProgressStats();
 
     const filteredOrders = db.orders.filter(o => {
-      const statusOk = ordersFilter === 'All' || o.status === ordersFilter;
+      let statusOk = true;
+      if (ordersFilter === 'Pending') statusOk = o.status !== 'Delivered' && o.status !== 'Refunded';
+      else if (ordersFilter === 'DueSoon') {
+        const dInfo = evaluateOrderDue(o);
+        statusOk = !!(dInfo && dInfo.days <= 3);
+      } else if (ordersFilter !== 'All') statusOk = o.status === ordersFilter;
       const qOk = !q || o.invoiceNo.toLowerCase().includes(q) || o.customerName.toLowerCase().includes(q) || o.mobile.toLowerCase().includes(q);
       return statusOk && qOk;
     });
@@ -1725,6 +1872,8 @@
 
     container.innerHTML = `
       <div style="display:flex;flex-direction:column;gap:12px;max-width:980px;margin:0 auto;">
+        ${renderOrderSummaryAndDueColumnHtml(orderStats, ordersSubTab === 'orders')}
+
         <div class="card">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
             <div class="pill-row">
@@ -1743,8 +1892,17 @@
 
           ${ordersSubTab === 'orders' ? `
             <div class="pill-row" style="margin-top:10px;">
-              ${['All', 'In Cutting', 'In Stitching', 'Ready Pickup', 'Delivered', 'Refunded'].map(st => `
-                <button class="pill ${ordersFilter === st ? 'active' : ''}" onclick="app.setOrdersFilter('${st}')">${st}</button>
+              ${[
+                ['All', 'All'],
+                ['Pending', `Pending (${orderStats.pending})`],
+                ['DueSoon', `Due ≤3d (${orderStats.near3Days.length})`],
+                ['In Cutting', 'In Cutting'],
+                ['In Stitching', 'In Stitching'],
+                ['Ready Pickup', 'Ready Pickup'],
+                ['Delivered', `Completed (${orderStats.completed})`],
+                ['Refunded', 'Refunded']
+              ].map(([st, lbl]) => `
+                <button class="pill ${ordersFilter === st ? 'active' : ''}" onclick="app.setOrdersFilter('${st}')">${lbl}</button>
               `).join('')}
             </div>
           ` : ''}
@@ -1754,6 +1912,7 @@
           filteredOrders.map(o => {
             const tier = getVipTierFor(o.customerName, o.mobile);
             const isRef = o.status === 'Refunded';
+            const dInfo = evaluateOrderDue(o);
             const stBadge = o.status === 'Delivered' ? 'badge-emerald' : o.status === 'Ready Pickup' ? 'badge-gold' : isRef ? 'badge-crimson' : 'badge-blue';
             return `
               <div class="card ${isRef ? '' : 'gold-border'}" style="display:flex;flex-direction:column;gap:8px;">
@@ -1762,6 +1921,7 @@
                     <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
                       <strong style="font-size:15px;">#${esc(o.invoiceNo)}</strong>
                       <span class="badge ${stBadge}">${esc(o.status)}</span>
+                      ${dInfo ? `<span class="badge ${dInfo.badgeClass}">Due ${esc(dInfo.formattedDate)} • ${esc(dInfo.badgeText)}</span>` : ''}
                       ${vipBadgeHtml(tier)}
                     </div>
                     <div style="font-weight:800;margin-top:2px;">${esc(o.customerName)} • <span class="muted">${esc(o.mobile)}</span></div>
@@ -1817,6 +1977,7 @@
   // ==================== 4. CUTTING MASTER KOT (ZERO PRICES) ====================
   function renderKot(container) {
     const q = kotSearch.trim().toLowerCase();
+    const kotDueStats = computeOrderProgressStats();
     const list = db.orders.filter(o => {
       if (o.status === 'Refunded') return false;
       const stOk = kotFilter === 'Active'
@@ -1828,6 +1989,18 @@
 
     container.innerHTML = `
       <div style="display:flex;flex-direction:column;gap:12px;max-width:980px;margin:0 auto;">
+        ${kotDueStats.urgent2Days.length > 0 ? `
+          <div class="card" style="background:#FEF2F2;border:1.5px solid var(--crimson);display:flex;flex-direction:column;gap:6px;">
+            <div style="color:var(--crimson);font-weight:900;font-size:13px;">🔔 Due Date Alert! (${kotDueStats.urgent2Days.length} ticket${kotDueStats.urgent2Days.length === 1 ? '' : 's'} ≤2 Days / Date Reached)</div>
+            ${kotDueStats.urgent2Days.slice(0, 3).map(info => `
+              <div onclick="app.openDocPrintCenter('${info.order.id}', 'kot')" style="cursor:pointer;display:flex;justify-content:space-between;background:rgba(255,255,255,0.82);padding:6px 10px;border-radius:8px;">
+                <strong style="font-size:12px;">#${esc(info.order.invoiceNo)} • ${esc(info.order.customerName)}</strong>
+                <span style="font-size:11px;font-weight:900;color:var(--crimson);">${esc(info.formattedDate)} (${esc(info.badgeText)})</span>
+              </div>
+            `).join('')}
+          </div>
+        ` : ''}
+
         <div class="card navy-hero" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
           <div>
             <div style="font-size:16px;font-weight:900;color:var(--gold);">Cutting Master KOT Queue (Zero Prices)</div>
@@ -1848,13 +2021,16 @@
           </div>
         </div>
 
-        ${list.map(o => `
+        ${list.map(o => {
+          const dInfo = evaluateOrderDue(o);
+          return `
           <div class="card gold-border" style="display:flex;flex-direction:column;gap:10px;">
             <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
               <div>
-                <div style="display:flex;align-items:center;gap:6px;">
+                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
                   <strong style="font-size:15px;">#${esc(o.invoiceNo)}</strong>
                   <span class="badge badge-blue">${esc(o.status)}</span>
+                  ${dInfo ? `<span class="badge ${dInfo.badgeClass}">Due ${esc(dInfo.formattedDate)} • ${esc(dInfo.badgeText)}</span>` : ''}
                 </div>
                 <div style="font-weight:800;">${esc(o.customerName)} • Due: ${esc(o.dueDate)}</div>
               </div>
@@ -1890,7 +2066,7 @@
               </div>
             `).join('')}
           </div>
-        `).join('') || `<div class="card muted" style="text-align:center;padding:30px;">No Cutting KOT tickets in this queue.</div>`}
+        `; }).join('') || `<div class="card muted" style="text-align:center;padding:30px;">No Cutting KOT tickets in this queue.</div>`}
       </div>
     `;
 
@@ -1980,6 +2156,8 @@
             <button class="btn btn-gold" onclick="app.openAddExpenseModal()">+ Add Expense</button>
             <button class="btn btn-outline-blue" onclick="app.setDashTab('vat')">📄 Monthly Report (PDF / Print)</button>
           </div>
+
+          ${renderOrderSummaryAndDueColumnHtml(computeOrderProgressStats(), true)}
 
           <div class="card">
             <h3 class="section-title" style="margin-bottom:8px;">7-Day Revenue Breakdown (Bespoke vs POS)</h3>
@@ -2662,6 +2840,7 @@
     // ORDERS & CLIENTS
     setOrdersSubTab(t) { ordersSubTab = t; renderApp(); },
     setOrdersFilter(f) { ordersFilter = f; renderApp(); },
+    toggleDueShowAll() { dueShowAll = !dueShowAll; renderApp(); },
     setKotFilter(f) { kotFilter = f; renderApp(); },
     testBell() { playKotChime(); toast('KOT Bell Tested'); },
     advanceStatus(orderId, nextStatus) {

@@ -79,6 +79,10 @@ import com.example.data.OrderEntity
 import com.example.data.OrderStatus
 import com.example.data.ShopSettingsEntity
 import com.example.ui.KotBannerState
+import com.example.ui.components.DueDateColumnCard
+import com.example.ui.components.DueDateNotificationBanner
+import com.example.ui.components.DueDateStatusPill
+import com.example.ui.components.OrderProgressSummaryRow
 import com.example.ui.theme.AmberHighlight
 import com.example.ui.theme.AmberSoft
 import com.example.ui.theme.AtelierBlue
@@ -97,6 +101,7 @@ import com.example.ui.theme.SandBorder
 import com.example.ui.theme.SlateBorder
 import com.example.util.AtelierPrintManager
 import com.example.util.DocPrintTab
+import com.example.util.DueDateUtils
 import java.io.File
 import java.util.Locale
 
@@ -128,14 +133,22 @@ fun OrdersAndDeliveryScreen(
     var orderToRefund by remember { mutableStateOf<OrderEntity?>(null) }
     var orderToDelete by remember { mutableStateOf<OrderEntity?>(null) }
 
+    val orderStats = remember(orders) { DueDateUtils.computeOrderProgressStats(orders) }
     val uncollected = orders.filter { it.status != OrderStatus.REFUNDED }.sumOf { it.balanceDue }
-    val readyCount = orders.count { it.status == OrderStatus.READY_FOR_DISPATCH }
 
     val filtered = remember(orders, searchQuery, statusFilter) {
         val q = searchQuery.trim().lowercase()
         val qDigits = q.filter { it.isDigit() }
         orders.filter { o ->
-            val matchStatus = statusFilter == "all" || o.status == statusFilter
+            val matchStatus = when (statusFilter) {
+                "all" -> true
+                "pending" -> o.status != OrderStatus.DELIVERED && o.status != OrderStatus.REFUNDED
+                "due_soon" -> {
+                    val info = DueDateUtils.evaluateOrderDue(o)
+                    info != null && info.daysRemaining <= 3
+                }
+                else -> o.status == statusFilter
+            }
             val models = parseAbayas(o).joinToString(" ") { it.modelNumber }
             val mobileDigits = o.mobile.filter { it.isDigit() }
             val matchQ = q.isEmpty() ||
@@ -176,11 +189,46 @@ fun OrdersAndDeliveryScreen(
         contentPadding = PaddingValues(bottom = 24.dp)
     ) {
         item {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                StatTile("Total Orders", orders.size.toString(), NavyObsidian, Modifier.weight(1f))
-                StatTile("Ready Pickup", readyCount.toString(), EmeraldSuccess, Modifier.weight(1f))
-                StatTile("Pending Bal", AtelierPrintManager.formatMoney(uncollected), CrimsonError, Modifier.weight(1.3f))
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                OrderProgressSummaryRow(
+                    stats = orderStats,
+                    onClickCompleted = {
+                        activeTab = 0
+                        onStatusFilterChange(OrderStatus.DELIVERED)
+                    },
+                    onClickPending = {
+                        activeTab = 0
+                        onStatusFilterChange("pending")
+                    },
+                    onClickDueSoon = {
+                        activeTab = 0
+                        onStatusFilterChange("due_soon")
+                    }
+                )
+                Text(
+                    text = "Uncollected Balance: ${AtelierPrintManager.formatMoney(uncollected)}",
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (uncollected > 0) CrimsonError else EmeraldSuccess,
+                    modifier = Modifier.padding(horizontal = 4.dp)
+                )
             }
+        }
+
+        if (orderStats.urgentTwoDayOrders.isNotEmpty()) {
+            item {
+                DueDateNotificationBanner(
+                    urgentTwoDayOrders = orderStats.urgentTwoDayOrders,
+                    onOrderClick = { o -> onOpenPrint(o, DocPrintTab.ALL) }
+                )
+            }
+        }
+
+        item {
+            DueDateColumnCard(
+                stats = orderStats,
+                onOrderClick = { o -> onOpenPrint(o, DocPrintTab.ALL) }
+            )
         }
 
         item {
@@ -279,13 +327,15 @@ fun OrdersAndDeliveryScreen(
                     if (activeTab == 0) {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             listOf(
-                                "all",
-                                OrderStatus.IN_CUTTING,
-                                OrderStatus.IN_STITCHING,
-                                OrderStatus.READY_FOR_DISPATCH,
-                                OrderStatus.DELIVERED,
-                                OrderStatus.REFUNDED
-                            ).forEach { st ->
+                                "all" to "All",
+                                "pending" to "Pending (${orderStats.pendingOrders})",
+                                "due_soon" to "Due ≤3d (${orderStats.nearDueThreeDayOrders.size})",
+                                OrderStatus.IN_CUTTING to OrderStatus.IN_CUTTING,
+                                OrderStatus.IN_STITCHING to OrderStatus.IN_STITCHING,
+                                OrderStatus.READY_FOR_DISPATCH to OrderStatus.READY_FOR_DISPATCH,
+                                OrderStatus.DELIVERED to "Completed (${orderStats.completedOrders})",
+                                OrderStatus.REFUNDED to OrderStatus.REFUNDED
+                            ).forEach { (st, lbl) ->
                                 val selected = statusFilter == st
                                 OutlinedButton(
                                     onClick = { onStatusFilterChange(st) },
@@ -296,7 +346,7 @@ fun OrdersAndDeliveryScreen(
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                                     modifier = Modifier.height(34.dp)
                                 ) {
-                                    Text(if (st == "all") "All" else st, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    Text(lbl, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
@@ -469,6 +519,7 @@ fun OrdersAndDeliveryScreen(
                                 color = if (o.balanceDue > 0) CrimsonError else EmeraldSuccess,
                                 fontWeight = FontWeight.SemiBold
                             )
+                            DueDateStatusPill(order = o)
                         }
 
                         if (!o.deliveredDateIso.isNullOrBlank() && !isRefunded) {
@@ -672,6 +723,8 @@ fun CuttingKotScreen(
         }
     }
 
+    val kotDueStats = remember(orders) { DueDateUtils.computeOrderProgressStats(orders) }
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -704,6 +757,15 @@ fun CuttingKotScreen(
                         }
                     }
                 }
+            }
+        }
+
+        if (kotDueStats.urgentTwoDayOrders.isNotEmpty()) {
+            item {
+                DueDateNotificationBanner(
+                    urgentTwoDayOrders = kotDueStats.urgentTwoDayOrders,
+                    onOrderClick = onPrintGatePass
+                )
             }
         }
 
@@ -834,9 +896,10 @@ fun CuttingKotScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                 Text("TICKET #${o.invoiceNo} • ${o.customerName}", fontWeight = FontWeight.Black, fontSize = 14.sp)
                                 Text("Due: ${o.deliveryDate} • Stylist: ${o.staff}", fontSize = 11.sp, color = MutedSlate)
+                                DueDateStatusPill(order = o)
                             }
                             Surface(
                                 shape = RoundedCornerShape(999.dp),

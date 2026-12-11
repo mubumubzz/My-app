@@ -81,4 +81,55 @@ object KotNotificationHelper {
             )
         }
     }
+
+    fun showDueDateNotification(context: Context, dueInfo: OrderDueInfo) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) return
+        }
+
+        ensureChannel(context)
+
+        val order = dueInfo.order
+        val intent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            context,
+            ("DUE_${order.invoiceNo}").hashCode(),
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val dayLabel = when {
+            dueInfo.daysRemaining < 0 -> "OVERDUE (${dueInfo.formattedDueDate})"
+            dueInfo.daysRemaining == 0 -> "DUE TODAY (${dueInfo.formattedDueDate})"
+            dueInfo.daysRemaining == 1 -> "Due Tomorrow (${dueInfo.formattedDueDate})"
+            else -> "Due in ${dueInfo.daysRemaining} Days (${dueInfo.formattedDueDate})"
+        }
+        val title = "Due Date Alert! #${order.invoiceNo} • $dayLabel"
+        val body = "${order.customerName} (${order.status}) — Delivery Date Reached / Near Due"
+
+        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText("$body\nMobile: ${order.mobile} • Stylist: ${order.staff}"))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setAutoCancel(true)
+            .setDefaults(NotificationCompat.DEFAULT_ALL)
+            .setContentIntent(pendingIntent)
+            .build()
+
+        runCatching {
+            NotificationManagerCompat.from(context).notify(
+                ("DUE_${order.invoiceNo}").hashCode(),
+                notification
+            )
+        }
+    }
 }

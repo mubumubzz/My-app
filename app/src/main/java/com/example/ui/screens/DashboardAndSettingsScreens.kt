@@ -89,6 +89,9 @@ import com.example.data.RetailSaleEntity
 import com.example.data.ShopSettingsEntity
 import com.example.data.StaffEntity
 import com.example.ui.CloudSyncStatus
+import com.example.ui.components.DueDateColumnCard
+import com.example.ui.components.DueDateNotificationBanner
+import com.example.ui.components.OrderProgressSummaryRow
 import com.example.ui.theme.AmberHighlight
 import com.example.ui.theme.AmberSoft
 import com.example.ui.theme.AtelierBlue
@@ -107,6 +110,7 @@ import com.example.ui.theme.PureWhite
 import com.example.ui.theme.SandBorder
 import com.example.ui.theme.SlateBorder
 import com.example.util.AtelierPrintManager
+import com.example.util.DueDateUtils
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -143,12 +147,15 @@ fun DashboardScreen(
     onBarcodeModel: (String) -> Unit,
     onAddExpense: (title: String, category: String, amountInput: String, includesVat: Boolean, paymentMode: String, notes: String) -> Unit,
     onDeleteExpense: (String) -> Unit,
+    onOpenOrder: (OrderEntity) -> Unit = {},
     onToast: (String) -> Unit
 ) {
     var selectedPeriod by remember { mutableStateOf(DashboardPeriod.WEEKLY) }
     var selectedSection by remember { mutableStateOf(0) } // 0 = Sales, 1 = VAT & Expenses, 2 = Inventory
     var selectedYearMonth by remember { mutableStateOf(currentYearMonthString()) }
     var showAddExpenseDialog by remember { mutableStateOf(false) }
+
+    val orderProgressStats = remember(orders) { DueDateUtils.computeOrderProgressStats(orders) }
 
     val nowCal = remember { Calendar.getInstance() }
     val periodStartMillis = remember(selectedPeriod) {
@@ -520,6 +527,27 @@ fun DashboardScreen(
                         }
                     }
                 }
+            }
+
+            // Order Progress (Total / Completed / Pending) + 2-Day Due Alert + Due Date Column
+            item {
+                OrderProgressSummaryRow(stats = orderProgressStats)
+            }
+
+            if (orderProgressStats.urgentTwoDayOrders.isNotEmpty()) {
+                item {
+                    DueDateNotificationBanner(
+                        urgentTwoDayOrders = orderProgressStats.urgentTwoDayOrders,
+                        onOrderClick = onOpenOrder
+                    )
+                }
+            }
+
+            item {
+                DueDateColumnCard(
+                    stats = orderProgressStats,
+                    onOrderClick = onOpenOrder
+                )
             }
 
             // Weekly / Monthly Sales & Orders Bar Chart

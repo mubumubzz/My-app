@@ -418,6 +418,7 @@ fun KifafAtelierApp(vm: AtelierViewModel = viewModel()) {
                                 onBarcodeModel = { id -> vm.openBarcodePrinter(id) },
                                 onAddExpense = vm::addExpense,
                                 onDeleteExpense = vm::deleteExpense,
+                                onOpenOrder = { o -> vm.openDocPrintModal(o, DocPrintTab.ALL) },
                                 onToast = vm::emitToast
                             )
                         }

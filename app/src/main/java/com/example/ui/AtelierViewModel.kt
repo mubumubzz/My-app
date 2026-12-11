@@ -27,6 +27,7 @@ import com.example.data.UaeMeasurements
 import com.example.util.AtelierPrintManager
 import com.example.util.CanvasStroke
 import com.example.util.DocPrintTab
+import com.example.util.DueDateUtils
 import com.example.util.KotNotificationHelper
 import com.example.util.SketchAndImageUtils
 import com.example.util.SoundAlertHelper
@@ -240,6 +241,7 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
     @Volatile
     private var isSyncingCloud = false
     private var hasCompletedInitialSync = false
+    private val alertedDueInvoiceIds = mutableSetOf<String>()
 
     init {
         viewModelScope.launch {
@@ -249,6 +251,23 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
             while (isActive) {
                 delay(10_000L)
                 syncCloudOrdersInternal(isManual = false)
+            }
+        }
+        viewModelScope.launch {
+            orders.collect { list ->
+                val urgent = DueDateUtils.computeOrderProgressStats(list).urgentTwoDayOrders
+                var newlyNotified = 0
+                urgent.forEach { info ->
+                    val key = "${info.order.invoiceNo}_${info.daysRemaining}"
+                    if (alertedDueInvoiceIds.add(key)) {
+                        KotNotificationHelper.showDueDateNotification(getApplication(), info)
+                        newlyNotified++
+                    }
+                }
+                if (newlyNotified > 0 && urgent.isNotEmpty()) {
+                    val first = urgent.first()
+                    emitToast("Due Date Alert: #${first.order.invoiceNo} (${first.order.customerName}) — ${first.badgeText}")
+                }
             }
         }
     }

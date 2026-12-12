@@ -32,6 +32,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Clear
@@ -90,6 +91,7 @@ import com.example.data.ShopSettingsEntity
 import com.example.ui.BarcodePrinterState
 import com.example.ui.ProductEditorState
 import com.example.ui.components.DueDateStatusPill
+import com.example.ui.theme.AmberSoft
 import com.example.ui.theme.AtelierBlue
 import com.example.ui.theme.AtelierBlueSoft
 import com.example.ui.theme.BurnishedGold
@@ -97,6 +99,7 @@ import com.example.ui.theme.CrimsonError
 import com.example.ui.theme.CrimsonSoft
 import com.example.ui.theme.EmeraldSoft
 import com.example.ui.theme.EmeraldSuccess
+import com.example.ui.theme.GoldDark
 import com.example.ui.theme.IvoryPaper
 import com.example.ui.theme.MutedSlate
 import com.example.ui.theme.NavyObsidian
@@ -427,6 +430,27 @@ fun DocPrintCenterDialog(
                         Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(waPdfLabel, fontSize = 12.sp)
+                    }
+                    if (DocPrintTab.CUSTOMER in visibleTabs) {
+                        OutlinedButton(
+                            onClick = {
+                                AtelierPrintManager.shareToWhatsApp(
+                                    context = context,
+                                    rawPhone = order.mobile,
+                                    message = AtelierPrintManager.buildOrderStatusWhatsAppMessage(shop, order)
+                                )
+                            },
+                            border = BorderStroke(1.2.dp, GoldDark),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = AmberSoft,
+                                contentColor = GoldDark
+                            ),
+                            modifier = Modifier.testTag("doc_whatsapp_status_button")
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(if (order.status == OrderStatus.READY_FOR_DISPATCH) "WA Ready" else "WA Msg", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                        }
                     }
                     Button(
                         onClick = {

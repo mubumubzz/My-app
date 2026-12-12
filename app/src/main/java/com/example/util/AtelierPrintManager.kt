@@ -43,10 +43,16 @@ object AtelierPrintManager {
     }
 
     fun sanitizeUaePhone(raw: String): String {
-        var p = raw.filter { it.isDigit() }
-        if (p.startsWith("00971")) p = p.drop(2)
-        else if (p.startsWith("0")) p = "971" + p.drop(1)
-        else if (p.isNotEmpty() && !p.startsWith("971")) p = "971$p"
+        val trimmed = raw.trim()
+        val hasIntlPrefix = trimmed.startsWith("+") || trimmed.startsWith("00")
+        var p = trimmed.filter { it.isDigit() }
+        if (p.isEmpty()) return ""
+        if (p.startsWith("00")) p = p.drop(2)
+        if (p.startsWith("0")) {
+            p = "971" + p.drop(1)
+        } else if (!hasIntlPrefix && !p.startsWith("971") && p.length <= 9) {
+            p = "971$p"
+        }
         return p
     }
 
@@ -63,35 +69,89 @@ object AtelierPrintManager {
         }
     }
 
-    fun buildBespokeWhatsAppMessage(shop: ShopSettingsEntity, order: OrderEntity): String {
-        if (order.status == OrderStatus.REFUNDED) {
-            return "عزيزتي ${order.customerName}، تم استرجاع الطلب (#${order.invoiceNo}) في ${shop.name}\n" +
-                "• مبلغ الاسترجاع: ${String.format(Locale.US, "%.2f", order.refundAmount)} درهم"
-        }
-        val isPaid = order.balanceDue <= 0.0 || order.status == OrderStatus.DELIVERED
-        return if (isPaid) {
-            "عزيزتي ${order.customerName}، شكراً لاستلام طلبك (#${order.invoiceNo}) من ${shop.name} ✨\n" +
-                "• الإجمالي: ${String.format(Locale.US, "%.2f", order.grossTotal)} درهم\n" +
-                "• المتبقي: 0.00 درهم (مدفوع بالكامل ✅)"
-        } else {
-            "عزيزتي ${order.customerName}، تم تأكيد طلبك (#${order.invoiceNo}) في ${shop.name} ✨\n" +
-                "• الإجمالي مع الضريبة: ${String.format(Locale.US, "%.2f", order.grossTotal)} درهم\n" +
-                "• المتبقي للدفع: ${String.format(Locale.US, "%.2f", order.balanceDue)} درهم\n" +
-                "• موعد الاستلام: ${order.deliveryDate}"
+    fun buildOrderStatusWhatsAppMessage(shop: ShopSettingsEntity, order: OrderEntity): String {
+        val shopAr = shop.nameAr.ifBlank { shop.name }
+        val grossStr = String.format(Locale.US, "%.2f", order.grossTotal)
+        val balStr = String.format(Locale.US, "%.2f", order.balanceDue.coerceAtLeast(0.0))
+        val dueStr = order.deliveryDate.ifBlank { "-" }
+        val contactLine = if (shop.phone.isNotBlank()) " | Tel: ${shop.phone}" else ""
+        val addrEn = if (shop.address.isNotBlank()) "\n📍 ${shop.address}$contactLine" else ""
+        val paidLineEn = if (order.balanceDue <= 0.01) "Paid in Full ✅" else "$balStr AED"
+        val paidLineAr = if (order.balanceDue <= 0.01) "مدفوع بالكامل ✅" else "$balStr درهم"
+
+        return when (order.status) {
+            OrderStatus.IN_STITCHING -> {
+                "✨ *${shop.name}* ✨\n" +
+                    "Dear *${order.customerName}*,\n" +
+                    "Your bespoke order *#${order.invoiceNo}* is currently in *Fine Stitching & Tailoring* at *${shop.name}* 🪡\n" +
+                    "• Expected Ready Date: $dueStr | Balance: $paidLineEn\n\n" +
+                    "──────────\n" +
+                    "عزيزتنا *${order.customerName}*، طلبكم رقم *#${order.invoiceNo}* لدى *$shopAr* الآن في مرحلة *الخياطة والتشطيب المتقن* 🪡\n" +
+                    "• موعد الاستلام المتوقع: $dueStr | المتبقي: $paidLineAr"
+            }
+            OrderStatus.READY_FOR_DISPATCH -> {
+                "✨ *${shop.name}* ✨\n" +
+                    "Dear *${order.customerName}*,\n" +
+                    "Wonderful news! Your bespoke order *#${order.invoiceNo}* is *completed and ready for collection* 🛍️\n" +
+                    "• Order Total: $grossStr AED\n" +
+                    "• Balance Due: $paidLineEn$addrEn\n" +
+                    "We look forward to welcoming you!\n\n" +
+                    "──────────\n" +
+                    "عزيزتنا *${order.customerName}*، نُبشركم بأن طلبكم رقم *#${order.invoiceNo}* لدى *$shopAr* قد *اكتمل وأصبح جاهزاً للاستلام* ✨🛍️\n" +
+                    "• الإجمالي: $grossStr درهم\n" +
+                    "• المتبقي للدفع: $paidLineAr\n" +
+                    "يسعدنا تشريفكم في أي وقت 🤍"
+            }
+            OrderStatus.DELIVERED -> {
+                "✨ *${shop.name}* ✨\n" +
+                    "Dear *${order.customerName}*,\n" +
+                    "Thank you for collecting your order *#${order.invoiceNo}* from *${shop.name}*! 🤍\n" +
+                    "• Total Paid: $grossStr AED (Paid in Full ✅)\n" +
+                    "We hope you love your bespoke piece and look forward to serving you again.\n\n" +
+                    "──────────\n" +
+                    "عزيزتنا *${order.customerName}*، شكراً لتشريفكم واستلام طلبكم رقم *#${order.invoiceNo}* من *$shopAr* ✨🤍\n" +
+                    "• المبلغ المدفوع: $grossStr درهم (مدفوع بالكامل ✅)\n" +
+                    "نتمنى لكم إطلالة أنيقة ونسعد بخدمتكم دائماً."
+            }
+            OrderStatus.REFUNDED -> {
+                val refStr = String.format(Locale.US, "%.2f", order.refundAmount)
+                "✨ *${shop.name}* ✨\n" +
+                    "Dear *${order.customerName}*, your order *#${order.invoiceNo}* has been refunded ($refStr AED).\n\n" +
+                    "──────────\n" +
+                    "عزيزتنا *${order.customerName}*، تم إرجاع الطلب رقم *#${order.invoiceNo}* لدى *$shopAr* بمبلغ $refStr درهم."
+            }
+            else -> {
+                "✨ *${shop.name}* ✨\n" +
+                    "Dear *${order.customerName}*,\n" +
+                    "Thank you for choosing *${shop.name}*. Your bespoke order *#${order.invoiceNo}* is now in our *Master Cutting Studio* ✂️\n" +
+                    "• Total: $grossStr AED | Balance: $paidLineEn\n" +
+                    "• Expected Ready Date: $dueStr\n\n" +
+                    "──────────\n" +
+                    "عزيزتنا *${order.customerName}*، نشكركم لاختياركم *$shopAr* 🤍\n" +
+                    "طلبكم التفصيل رقم *#${order.invoiceNo}* قيد *القص والتفصيل* حالياً ✂️\n" +
+                    "• الإجمالي: $grossStr درهم | المتبقي: $paidLineAr\n" +
+                    "• موعد الاستلام المتوقع: $dueStr"
+            }
         }
     }
 
-    fun buildReadyWhatsAppMessage(shop: ShopSettingsEntity, order: OrderEntity): String {
-        return "عزيزتي ${order.customerName}، طلبك (#${order.invoiceNo}) جاهز للاستلام في ${shop.name} ✨\n" +
-            "المتبقي للدفع: ${String.format(Locale.US, "%.2f", order.balanceDue)} درهم."
-    }
+    fun buildBespokeWhatsAppMessage(shop: ShopSettingsEntity, order: OrderEntity): String =
+        buildOrderStatusWhatsAppMessage(shop, order)
+
+    fun buildReadyWhatsAppMessage(shop: ShopSettingsEntity, order: OrderEntity): String =
+        buildOrderStatusWhatsAppMessage(shop, order)
 
     fun buildPosWhatsAppMessage(shop: ShopSettingsEntity, sale: RetailSaleEntity): String {
-        val statusNote = if (sale.status.equals("Refunded", ignoreCase = true)) "\nStatus: REFUNDED" else ""
-        return "*${shop.name} - Tax Receipt*\n" +
-            "Receipt: ${sale.receiptNo}\n" +
-            "Date: ${formatDateTime(sale.dateIso)}\n" +
-            "Total (Inc. 5% VAT): ${String.format(Locale.US, "%.2f", sale.grossTotal)} AED$statusNote"
+        val shopAr = shop.nameAr.ifBlank { shop.name }
+        val statusNoteEn = if (sale.status.equals("Refunded", ignoreCase = true)) "\nStatus: REFUNDED" else ""
+        val statusNoteAr = if (sale.status.equals("Refunded", ignoreCase = true)) "\nالحالة: مسترجع" else ""
+        return "✨ *${shop.name}* ($shopAr) ✨\n" +
+            "Thank you for shopping with us!\n" +
+            "• Tax Receipt: ${sale.receiptNo}\n" +
+            "• Date: ${formatDateTime(sale.dateIso)}\n" +
+            "• Total (Incl. 5% VAT): ${String.format(Locale.US, "%.2f", sale.grossTotal)} AED$statusNoteEn\n\n" +
+            "شكراً لتسوقكم من *$shopAr* 🤍\n" +
+            "• الفاتورة: ${sale.receiptNo} | الإجمالي مع الضريبة: ${String.format(Locale.US, "%.2f", sale.grossTotal)} درهم$statusNoteAr"
     }
 
     fun shareBespokePdfToWhatsApp(

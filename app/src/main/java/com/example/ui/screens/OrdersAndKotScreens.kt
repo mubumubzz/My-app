@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
@@ -571,6 +572,33 @@ fun OrdersAndDeliveryScreen(
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text("Master PDF", fontSize = 11.5.sp)
                             }
+                            val waStatusLabel = when (o.status) {
+                                OrderStatus.READY_FOR_DISPATCH -> "WA Ready ✨"
+                                OrderStatus.DELIVERED -> "WA Receipt"
+                                else -> "WA Status"
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    AtelierPrintManager.shareToWhatsApp(
+                                        context = context,
+                                        rawPhone = o.mobile,
+                                        message = AtelierPrintManager.buildOrderStatusWhatsAppMessage(shop, o)
+                                    )
+                                },
+                                border = BorderStroke(
+                                    1.2.dp,
+                                    if (o.status == OrderStatus.READY_FOR_DISPATCH) GoldDark else EmeraldSuccess
+                                ),
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    containerColor = if (o.status == OrderStatus.READY_FOR_DISPATCH) AmberSoft else EmeraldSoft,
+                                    contentColor = if (o.status == OrderStatus.READY_FOR_DISPATCH) GoldDark else EmeraldSuccess
+                                ),
+                                modifier = Modifier.testTag("whatsapp_status_${o.invoiceNo}")
+                            ) {
+                                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(15.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(waStatusLabel, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                            }
                             if (!isDel && !isRefunded) {
                                 Button(
                                     onClick = { onOpenSettlement(o) },
@@ -994,6 +1022,27 @@ fun CuttingKotScreen(
                                 Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(15.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text("WhatsApp PDF", fontSize = 12.sp)
+                            }
+                            if (canSettleOrders) {
+                                OutlinedButton(
+                                    onClick = {
+                                        AtelierPrintManager.shareToWhatsApp(
+                                            context = context,
+                                            rawPhone = o.mobile,
+                                            message = AtelierPrintManager.buildOrderStatusWhatsAppMessage(shop, o)
+                                        )
+                                    },
+                                    border = BorderStroke(1.2.dp, EmeraldSuccess),
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        containerColor = EmeraldSoft,
+                                        contentColor = EmeraldSuccess
+                                    ),
+                                    modifier = Modifier.testTag("kot_whatsapp_status_${o.invoiceNo}")
+                                ) {
+                                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(14.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(if (o.status == OrderStatus.READY_FOR_DISPATCH) "WA Ready ✨" else "WA Status", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                                }
                             }
                         }
 

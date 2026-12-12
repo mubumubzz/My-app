@@ -433,7 +433,8 @@ fun KifafAtelierApp(vm: AtelierViewModel = viewModel()) {
                                 onRemoveLogo = vm::removeShopLogo,
                                 onAddStaff = vm::addStaffMember,
                                 onUpdateStaffPin = vm::updateStaffPin,
-                                onDeleteStaff = vm::deleteStaff
+                                onDeleteStaff = vm::deleteStaff,
+                                onBuildExportHtml = vm::buildExportHtmlString
                             )
                         }
                     }

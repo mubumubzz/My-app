@@ -1517,4 +1517,6 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
             emitToast("Staff removed")
         }
     }
+
+    suspend fun buildExportHtmlString(): String = repo.buildExportHtml()
 }

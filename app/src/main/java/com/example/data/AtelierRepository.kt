@@ -1,6 +1,7 @@
 package com.example.data
 
 import android.content.Context
+import com.example.util.HtmlReplicaExporter
 import com.example.util.SketchAndImageUtils
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.Types
@@ -124,6 +125,8 @@ class AtelierRepository(
     suspend fun deleteStaff(id: String) = dao.deleteStaffById(id)
 
     suspend fun saveProduct(product: ProductEntity) = dao.upsertProduct(product)
+
+    suspend fun buildExportHtml(): String = HtmlReplicaExporter.buildExportHtml(context, dao, this)
 
     private fun buildExpensePayload(expense: ExpenseEntity): Map<String, Any?> = mapOf(
         "type" to "EXPENSE",

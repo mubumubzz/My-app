@@ -59,7 +59,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -1024,7 +1028,8 @@ fun SettingsScreen(
     onRemoveLogo: () -> Unit,
     onAddStaff: (name: String, pin: String, role: String) -> Unit,
     onUpdateStaffPin: (StaffEntity, String) -> Unit,
-    onDeleteStaff: (String) -> Unit
+    onDeleteStaff: (String) -> Unit,
+    onBuildExportHtml: suspend () -> String
 ) {
     var name by remember(shop.name) { mutableStateOf(shop.name) }
     var nameAr by remember(shop.nameAr) { mutableStateOf(shop.nameAr) }
@@ -1039,8 +1044,10 @@ fun SettingsScreen(
     var roleMenuOpen by remember { mutableStateOf(false) }
 
     var staffToDelete by remember { mutableStateOf<StaffEntity?>(null) }
+    var isExportingHtml by remember { mutableStateOf(false) }
 
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val logoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri -> if (uri != null) onUploadLogo(uri) }
@@ -1049,18 +1056,23 @@ fun SettingsScreen(
         contract = ActivityResultContracts.CreateDocument("text/html")
     ) { uri ->
         if (uri != null) {
-            val ok = runCatching {
-                context.assets.open("kifaf_couture_atelier.html").use { input ->
-                    context.contentResolver.openOutputStream(uri)?.use { out ->
-                        input.copyTo(out)
+            scope.launch {
+                isExportingHtml = true
+                val ok = runCatching {
+                    val html = onBuildExportHtml()
+                    withContext(Dispatchers.IO) {
+                        context.contentResolver.openOutputStream(uri)?.use { out ->
+                            out.write(html.toByteArray(Charsets.UTF_8))
+                        } ?: error("Cannot open destination stream")
                     }
-                }
-            }.isSuccess
-            Toast.makeText(
-                context,
-                if (ok) "Website HTML saved! Open it in any browser." else "Could not export HTML website.",
-                Toast.LENGTH_LONG
-            ).show()
+                }.isSuccess
+                isExportingHtml = false
+                Toast.makeText(
+                    context,
+                    if (ok) "HTML app & all synced data saved! Open in any browser." else "Could not export HTML website.",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
         }
     }
 
@@ -1297,46 +1309,57 @@ fun SettingsScreen(
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Standalone Website (.html)", fontWeight = FontWeight.Black, fontSize = 15.sp, color = NavyObsidian)
                 Text(
-                    text = "Save a complete single-file HTML replica of this app (POS, Bespoke Drawing, VIP Clients, Cutting KOT, Monthly PDF Reports & Google Sheets 2-way Sync) to open on any PC or browser.",
+                    text = "Exports a complete single-file HTML replica pre-loaded with all current Orders, Drawings, Photos, Stock Catalog, Staff PINs, Shop Logo & Google Sheets 2-way Sync.",
                     fontSize = 12.sp,
                     color = MutedSlate
                 )
+                if (isExportingHtml) {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Button(
                         onClick = { htmlExportLauncher.launch("kifaf_couture_atelier.html") },
+                        enabled = !isExportingHtml,
                         colors = ButtonDefaults.buttonColors(containerColor = GoldDark, contentColor = PureWhite),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                         modifier = Modifier.weight(1f).height(46.dp).testTag("export_html_website_btn")
                     ) {
-                        Text("Save .html File", fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1, softWrap = false)
+                        Text(if (isExportingHtml) "Packing Data..." else "Save .html File", fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1, softWrap = false)
                     }
                     OutlinedButton(
                         onClick = {
-                            runCatching {
-                                val cacheDir = File(context.cacheDir, "shared_pdfs").apply { mkdirs() }
-                                val outFile = File(cacheDir, "kifaf_couture_atelier.html")
-                                context.assets.open("kifaf_couture_atelier.html").use { input ->
-                                    outFile.outputStream().use { output -> input.copyTo(output) }
+                            scope.launch {
+                                isExportingHtml = true
+                                runCatching {
+                                    val html = onBuildExportHtml()
+                                    val outFile = withContext(Dispatchers.IO) {
+                                        val cacheDir = File(context.cacheDir, "shared_pdfs").apply { mkdirs() }
+                                        File(cacheDir, "kifaf_couture_atelier.html").apply {
+                                            writeText(html, Charsets.UTF_8)
+                                        }
+                                    }
+                                    val uri = FileProvider.getUriForFile(
+                                        context,
+                                        "${context.packageName}.fileprovider",
+                                        outFile
+                                    )
+                                    val intent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/html"
+                                        putExtra(Intent.EXTRA_STREAM, uri)
+                                        putExtra(Intent.EXTRA_SUBJECT, "${shop.name} App & Synced Data (HTML)")
+                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    }
+                                    context.startActivity(Intent.createChooser(intent, "Send Website HTML"))
+                                }.onFailure {
+                                    Toast.makeText(context, "Could not share HTML file", Toast.LENGTH_SHORT).show()
                                 }
-                                val uri = FileProvider.getUriForFile(
-                                    context,
-                                    "${context.packageName}.fileprovider",
-                                    outFile
-                                )
-                                val intent = Intent(Intent.ACTION_SEND).apply {
-                                    type = "text/html"
-                                    putExtra(Intent.EXTRA_STREAM, uri)
-                                    putExtra(Intent.EXTRA_SUBJECT, "${shop.name} Website (HTML)")
-                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                }
-                                context.startActivity(Intent.createChooser(intent, "Send Website HTML"))
-                            }.onFailure {
-                                Toast.makeText(context, "Could not share HTML file", Toast.LENGTH_SHORT).show()
+                                isExportingHtml = false
                             }
                         },
+                        enabled = !isExportingHtml,
                         border = BorderStroke(1.dp, AtelierBlue),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                         modifier = Modifier.weight(1f).height(46.dp).testTag("share_html_website_btn")

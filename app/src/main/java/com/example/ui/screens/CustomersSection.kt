@@ -447,7 +447,7 @@ fun CustomerDetailsDialog(
                                 AtelierPrintManager.shareToWhatsApp(
                                     context,
                                     customer.mobile,
-                                    "عزيزتي ${customer.name}، تحية طيبة من ${shop.name} ✨"
+                                    "✨ *${shop.name}* ✨\nDear *${customer.name}*, warm greetings from *${shop.name}*!\n──────────\nعزيزتنا *${customer.name}*، تحية طيبة من *${shop.nameAr.ifBlank { shop.name }}* ✨🤍"
                                 )
                             },
                             modifier = Modifier.weight(1f)

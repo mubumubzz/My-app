@@ -2,7 +2,12 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="apple-mobile-web-app-title" content="KIFAF Couture" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="theme-color" content="#0F172A" />
 <title>KIFAF COUTURE • Bespoke Atelier &amp; POS</title>
 <style>
   :root {
@@ -361,19 +366,67 @@
     box-shadow: 0 8px 24px rgba(0,0,0,0.3);
   }
 
+  /* NOTIFICATIONS & SCANNER LASER */
+  .hdr-notif-wrap { position: relative; display: inline-flex; }
+  .hdr-notif-badge {
+    position: absolute; top: -4px; right: -4px;
+    min-width: 17px; height: 17px; padding: 0 4px; border-radius: 999px;
+    background: var(--crimson); color: #fff; font-size: 10px; font-weight: 900;
+    border: 1.5px solid var(--navy);
+    display: inline-flex; align-items: center; justify-content: center;
+  }
+  .kot-alert-banner {
+    background: linear-gradient(90deg, #991B1B, #B91C1C);
+    color: #fff; border-bottom: 1.5px solid var(--gold);
+    padding: 8px 14px; display: flex; align-items: center; justify-content: space-between;
+    gap: 10px; flex-wrap: wrap; font-size: 12.5px; flex-shrink: 0;
+  }
+  @keyframes scanLaser {
+    0%, 100% { top: 24%; opacity: 0.75; }
+    50% { top: 72%; opacity: 1; }
+  }
+  .scan-laser-line {
+    position: absolute; left: 10%; right: 10%; height: 2px;
+    background: #EF4444; box-shadow: 0 0 8px rgba(239,68,68,0.95);
+    animation: scanLaser 2s ease-in-out infinite; pointer-events: none;
+  }
+
   /* PRINT DOCUMENT SHEET */
   #print-sheet { display: none; }
   @media print {
-    body { background: #fff !important; }
-    #app-shell, #pin-screen, .modal-backdrop, #toast-box { display: none !important; }
-    #print-sheet { display: block !important; width: 100%; color: #000; padding: 8px; }
+    html, body {
+      height: auto !important;
+      min-height: 0 !important;
+      overflow: visible !important;
+      background: #fff !important;
+      margin: 0 !important;
+      padding: 0 !important;
+      -webkit-print-color-adjust: exact !important;
+      print-color-adjust: exact !important;
+    }
+    #app-shell, #pin-screen, #modal-root, .modal-backdrop, #toast-box, #kot-alert-banner {
+      display: none !important;
+    }
+    #print-sheet {
+      display: block !important;
+      position: static !important;
+      width: 100% !important;
+      height: auto !important;
+      overflow: visible !important;
+      color: #000 !important;
+      background: #fff !important;
+      padding: 10px !important;
+    }
+    #print-sheet img, #print-sheet svg { max-width: 100%; }
     .print-page-break { page-break-after: always; break-after: page; }
     .print-doc {
       border: 1.5px solid #0F172A; padding: 14px; margin-bottom: 14px; border-radius: 6px;
+      background: #fff !important; color: #000 !important;
+      page-break-inside: avoid; break-inside: avoid;
     }
     .print-table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 11.5px; }
     .print-table th, .print-table td { border: 1px solid #CBD5E1; padding: 5px 7px; text-align: left; }
-    .print-table th { background: #F1F5F9; font-weight: 800; }
+    .print-table th { background: #F1F5F9 !important; font-weight: 800; }
   }
 </style>
 </head>
@@ -427,12 +480,18 @@
       </div>
     </div>
     <div class="topbar-actions">
+      <div class="hdr-notif-wrap">
+        <button class="hdr-icon-btn" id="hdr-notif-btn" onclick="app.openNotificationsModal()" title="Notifications & Due Alerts">🔔</button>
+        <span class="hdr-notif-badge hidden" id="hdr-notif-badge">0</span>
+      </div>
       <button class="hdr-icon-btn" id="hdr-sync-btn" onclick="app.syncCloudNow()" title="Sync Google Sheets">☁ Sync</button>
       <button class="hdr-icon-btn" id="hdr-add-model-btn" onclick="app.openProductEditor(null)">+ Model</button>
       <button class="hdr-icon-btn" id="hdr-barcodes-btn" onclick="app.openBarcodePrinter(null)">☷ Tags</button>
       <button class="staff-avatar-btn" id="hdr-avatar-btn" onclick="app.lockApp()" title="Switch Staff / Lock">M</button>
     </div>
   </header>
+
+  <div id="kot-alert-banner" class="kot-alert-banner hidden"></div>
 
   <div class="body-row">
     <nav class="side-rail" id="side-rail"></nav>
@@ -451,10 +510,13 @@
 <!-- TOAST CONTAINER -->
 <div id="toast-box"></div>
 
+<!-- __KIFAF_LIVE_STATE__ -->
 <script>
 (() => {
   const STORAGE_KEY = 'kifaf_couture_atelier_web_v1';
   const SESSION_KEY = 'kifaf_couture_session_v1';
+  let justHydratedSnapshot = false;
+  let isSyncingNow = false;
 
   const DEFAULT_WEBHOOK = 'https://script.google.com/macros/s/AKfycbySO0xDMdOHCj7ZCg4J7PTX2WEqzAwg1EQOp4_hO2-lix4YWy1OErchekuoNtpmc1QB/exec';
 
@@ -547,7 +609,124 @@
       orders: [],
       retailSales: [],
       expenses: [],
+      deletedBills: [],
+      lastAppliedSnapshotId: '',
       cloudSync: { status: 'Ready', lastSyncedAt: '', isError: false }
+    };
+  }
+
+  function statusRank(st) {
+    switch (String(st || '').trim()) {
+      case 'In Cutting': return 1;
+      case 'In Stitching': return 2;
+      case 'Ready Pickup': return 3;
+      case 'Delivered': return 4;
+      case 'Refunded': return 5;
+      default: return 0;
+    }
+  }
+
+  function normalizeBillKey(raw) {
+    return String(raw || '').replace(/^#/, '').trim().toUpperCase();
+  }
+
+  function mergeImportedSnapshot(baseState, imp) {
+    if (!imp || typeof imp !== 'object') return baseState;
+    const def = createInitialState();
+    const deletedSet = new Set([
+      ...(Array.isArray(baseState.deletedBills) ? baseState.deletedBills : []).map(normalizeBillKey),
+      ...(Array.isArray(imp.deletedBills) ? imp.deletedBills : []).map(normalizeBillKey)
+    ].filter(Boolean));
+
+    const mergedShop = {
+      ...def.shop,
+      ...(baseState.shop || {}),
+      ...(imp.shop || {}),
+      webhookUrl: (imp.shop?.webhookUrl || baseState.shop?.webhookUrl || def.shop.webhookUrl).trim()
+    };
+
+    const mergedStaff = Array.isArray(imp.staff) && imp.staff.length ? imp.staff : (baseState.staff?.length ? baseState.staff : def.staff);
+    const mergedTailors = Array.isArray(imp.tailors) && imp.tailors.length ? imp.tailors : (baseState.tailors?.length ? baseState.tailors : def.tailors);
+    const mergedCats = Array.isArray(imp.categories) && imp.categories.length ? imp.categories : (baseState.categories?.length ? baseState.categories : def.categories);
+
+    const prodMap = new Map();
+    (Array.isArray(baseState.products) ? baseState.products : []).forEach(p => prodMap.set(String(p.id || p.modelNumber), p));
+    (Array.isArray(imp.products) ? imp.products : []).forEach(p => prodMap.set(String(p.id || p.modelNumber), p));
+
+    const ordMap = new Map();
+    (Array.isArray(baseState.orders) ? baseState.orders : []).forEach(o => {
+      const k = normalizeBillKey(o.invoiceNo);
+      if (k && !deletedSet.has(k)) ordMap.set(k, o);
+    });
+    (Array.isArray(imp.orders) ? imp.orders : []).forEach(o => {
+      const k = normalizeBillKey(o.invoiceNo);
+      if (!k || deletedSet.has(k)) return;
+      const ex = ordMap.get(k);
+      if (!ex) {
+        ordMap.set(k, o);
+      } else {
+        const useImpStatus = statusRank(o.status) >= statusRank(ex.status);
+        const mergedAbayas = (Array.isArray(o.abayas) && o.abayas.length ? o.abayas : (ex.abayas || [])).map((ab, idx) => {
+          const exAb = ex.abayas?.[idx] || {};
+          return {
+            ...exAb,
+            ...ab,
+            photoDataUri: ab.photoDataUri || exAb.photoDataUri || '',
+            modelFlatDataUri: ab.modelFlatDataUri || exAb.modelFlatDataUri || '',
+            extraFlatDataUri: ab.extraFlatDataUri || exAb.extraFlatDataUri || '',
+            sketchBaseDataUri: ab.sketchBaseDataUri || exAb.sketchBaseDataUri || '',
+            modelPenDataUri: ab.modelPenDataUri || exAb.modelPenDataUri || '',
+            extraPenDataUri: ab.extraPenDataUri || exAb.extraPenDataUri || ''
+          };
+        });
+        ordMap.set(k, {
+          ...ex,
+          ...o,
+          status: useImpStatus ? o.status : ex.status,
+          advancePaid: statusRank(o.status) === 4 || statusRank(ex.status) === 4 ? (o.grossTotal || ex.grossTotal) : Math.max(Number(o.advancePaid) || 0, Number(ex.advancePaid) || 0),
+          balanceDue: (useImpStatus ? o.status : ex.status) === 'Delivered' || (useImpStatus ? o.status : ex.status) === 'Refunded' ? 0 : (useImpStatus ? o.balanceDue : ex.balanceDue),
+          abayas: mergedAbayas
+        });
+      }
+    });
+
+    const saleMap = new Map();
+    (Array.isArray(baseState.retailSales) ? baseState.retailSales : []).forEach(s => {
+      const k = normalizeBillKey(s.receiptNo);
+      if (k && !deletedSet.has(k)) saleMap.set(k, s);
+    });
+    (Array.isArray(imp.retailSales) ? imp.retailSales : []).forEach(s => {
+      const k = normalizeBillKey(s.receiptNo);
+      if (!k || deletedSet.has(k)) return;
+      const ex = saleMap.get(k);
+      if (!ex || (s.status === 'Refunded' && ex.status !== 'Refunded')) {
+        saleMap.set(k, s);
+      }
+    });
+
+    const expMap = new Map();
+    (Array.isArray(baseState.expenses) ? baseState.expenses : []).forEach(e => {
+      const k = normalizeBillKey(e.id);
+      if (k && !deletedSet.has(k)) expMap.set(k, e);
+    });
+    (Array.isArray(imp.expenses) ? imp.expenses : []).forEach(e => {
+      const k = normalizeBillKey(e.id);
+      if (k && !deletedSet.has(k)) expMap.set(k, e);
+    });
+
+    return {
+      ...def,
+      ...baseState,
+      shop: mergedShop,
+      staff: mergedStaff,
+      tailors: mergedTailors,
+      categories: mergedCats,
+      products: [...prodMap.values()],
+      orders: [...ordMap.values()].sort((a, b) => (b.createdAtMillis || 0) - (a.createdAtMillis || 0)),
+      retailSales: [...saleMap.values()].sort((a, b) => (b.createdAtMillis || 0) - (a.createdAtMillis || 0)),
+      expenses: [...expMap.values()].sort((a, b) => (b.createdAtMillis || 0) - (a.createdAtMillis || 0)),
+      deletedBills: [...deletedSet],
+      lastAppliedSnapshotId: imp.snapshotId || baseState.lastAppliedSnapshotId || ''
     };
   }
 
@@ -575,12 +754,15 @@
   let vatYearMonth = currentYearMonth();
 
   function loadState() {
+    const def = createInitialState();
+    const imp = (typeof window !== 'undefined' && window.__KIFAF_IMPORTED_STATE__ && typeof window.__KIFAF_IMPORTED_STATE__ === 'object')
+      ? window.__KIFAF_IMPORTED_STATE__
+      : null;
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
-        const def = createInitialState();
-        return {
+        let state = {
           ...def,
           ...parsed,
           shop: { ...def.shop, ...(parsed.shop || {}) },
@@ -590,11 +772,25 @@
           products: parsed.products?.length ? parsed.products : def.products,
           orders: Array.isArray(parsed.orders) ? parsed.orders : [],
           retailSales: Array.isArray(parsed.retailSales) ? parsed.retailSales : [],
-          expenses: Array.isArray(parsed.expenses) ? parsed.expenses : []
+          expenses: Array.isArray(parsed.expenses) ? parsed.expenses : [],
+          deletedBills: Array.isArray(parsed.deletedBills) ? parsed.deletedBills : [],
+          lastAppliedSnapshotId: parsed.lastAppliedSnapshotId || ''
         };
+        if (imp && imp.snapshotId && imp.snapshotId !== state.lastAppliedSnapshotId) {
+          state = mergeImportedSnapshot(state, imp);
+          justHydratedSnapshot = true;
+          try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
+        }
+        return state;
       }
     } catch (e) {}
-    return createInitialState();
+    if (imp) {
+      const hydrated = mergeImportedSnapshot({ ...def, products: [], orders: [], retailSales: [], expenses: [] }, imp);
+      justHydratedSnapshot = true;
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(hydrated)); } catch (e) {}
+      return hydrated;
+    }
+    return def;
   }
 
   function saveState() {
@@ -699,20 +895,97 @@
     return { total: active.length, completed, pending, inCutting, inStitching, ready, urgent2Days, near3Days, allPendingByDue };
   }
 
-  function checkAndToastDueAlerts() {
+  const notificationInbox = [];
+  let bannerAlert = null;
+  let hasCompletedInitialCloudSync = false;
+
+  function pushNotificationItem(item) {
+    if (!item || !item.key) return;
+    if (notificationInbox.some(x => x.key === item.key)) return;
+    notificationInbox.unshift({ ...item, unread: true, ts: item.ts || new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) });
+    if (notificationInbox.length > 40) notificationInbox.length = 40;
+  }
+
+  function sendOsNotification(title, body, tag) {
+    try {
+      if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return false;
+      const n = new Notification(title, { body, tag: tag || ('kifaf_' + Date.now()) });
+      n.onclick = () => { try { window.focus(); n.close(); } catch (e) {} };
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function renderNotifUi() {
+    const badge = document.getElementById('hdr-notif-badge');
+    const stats = computeOrderProgressStats();
+    const unreadCount = notificationInbox.filter(x => x.unread).length;
+    const totalCount = unreadCount > 0 ? unreadCount : stats.urgent2Days.length;
+    if (badge) {
+      if (totalCount > 0) {
+        badge.textContent = String(totalCount);
+        badge.classList.remove('hidden');
+      } else {
+        badge.classList.add('hidden');
+      }
+    }
+    const banner = document.getElementById('kot-alert-banner');
+    if (banner) {
+      if (bannerAlert && activeStaff) {
+        banner.classList.remove('hidden');
+        banner.innerHTML = `
+          <div style="display:flex;align-items:center;gap:8px;min-width:0;flex:1;">
+            <span style="font-size:17px;">🔔</span>
+            <div style="min-width:0;">
+              <div style="font-weight:900;">${esc(bannerAlert.title)}</div>
+              <div style="font-size:11.5px;opacity:0.92;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(bannerAlert.body)}</div>
+            </div>
+          </div>
+          <div style="display:flex;gap:6px;flex-shrink:0;align-items:center;">
+            ${typeof Notification !== 'undefined' && Notification.permission === 'default' ? `
+              <button class="btn btn-sm btn-gold" onclick="app.requestBrowserNotifs()">Enable Popups</button>
+            ` : ''}
+            <button class="btn btn-sm btn-outline" onclick="app.openNotificationsModal()">View</button>
+            <button class="btn btn-sm btn-outline" style="background:rgba(255,255,255,0.14);color:#fff;border-color:rgba(255,255,255,0.35);" onclick="app.dismissAlertBanner()">✕</button>
+          </div>
+        `;
+      } else {
+        banner.classList.add('hidden');
+        banner.innerHTML = '';
+      }
+    }
+  }
+
+  function checkAndToastDueAlerts(playSound = false) {
     const stats = computeOrderProgressStats();
     let count = 0;
     for (const info of stats.urgent2Days) {
-      const key = info.order.invoiceNo + '_' + info.days;
+      const key = 'due_' + info.order.invoiceNo + '_' + info.days;
       if (!alertedDueKeys.has(key)) {
         alertedDueKeys.add(key);
         count++;
+        pushNotificationItem({
+          key,
+          kind: 'due',
+          orderId: info.order.id,
+          title: `Due Alert • #${info.order.invoiceNo}`,
+          body: `${info.order.customerName} — ${info.formattedDate} (${info.badgeText})`
+        });
       }
     }
     if (count > 0 && stats.urgent2Days.length > 0) {
       const f = stats.urgent2Days[0];
-      toast(`Due Date Alert! #${f.order.invoiceNo} (${f.order.customerName}) — ${f.badgeText}`);
+      const msg = `#${f.order.invoiceNo} (${f.order.customerName}) — ${f.badgeText}`;
+      toast(`Due Date Alert! ${msg}`);
+      sendOsNotification('KIFAF Due Date Alert!', msg, 'due_' + f.order.invoiceNo);
+      bannerAlert = {
+        title: `Due Date Alert (${stats.urgent2Days.length} urgent ticket${stats.urgent2Days.length === 1 ? '' : 's'})`,
+        body: msg
+      };
+      if (playSound) playKotChime();
     }
+    renderNotifUi();
   }
 
   function renderOrderSummaryAndDueColumnHtml(stats, showColumn = true) {
@@ -895,6 +1168,21 @@
     } catch (e) {}
   }
 
+  function playScanBeep() {
+    try {
+      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.value = 1480;
+      gain.gain.setValueAtTime(0.16, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.13);
+      osc.connect(gain); gain.connect(ctx.destination);
+      osc.start(ctx.currentTime);
+      osc.stop(ctx.currentTime + 0.14);
+    } catch (e) {}
+  }
+
   // ROLE HELPERS
   function isAdmin() { return activeStaff?.role === 'admin'; }
   function isCuttingMaster() { return activeStaff?.role === 'cutting_master'; }
@@ -909,6 +1197,83 @@
   function normalizePhone(p) {
     const digits = String(p || '').replace(/\D/g, '');
     return digits.length >= 7 ? digits.slice(-9) : digits;
+  }
+
+  function sanitizePhoneForWa(raw) {
+    const trimmed = String(raw || '').trim();
+    const hasIntlPrefix = trimmed.startsWith('+') || trimmed.startsWith('00');
+    let d = trimmed.replace(/\D/g, '');
+    if (!d) return '';
+    if (d.startsWith('00')) d = d.slice(2);
+    if (d.startsWith('0')) {
+      d = '971' + d.slice(1);
+    } else if (!hasIntlPrefix && !d.startsWith('971') && d.length <= 9) {
+      d = '971' + d;
+    }
+    return d;
+  }
+
+  function buildBilingualOrderWaMsg(o) {
+    const shopName = db.shop.name || 'KIFAF COUTURE';
+    const shopAr = db.shop.nameAr || shopName;
+    const gross = Number(o.grossTotal || 0).toFixed(2);
+    const balNum = Math.max(0, Number(o.balanceDue || 0));
+    const bal = balNum.toFixed(2);
+    const due = o.dueDate || '-';
+    const addrEn = db.shop.address ? `\n📍 ${db.shop.address}${db.shop.phone ? ' | Tel: ' + db.shop.phone : ''}` : '';
+    const paidEn = balNum <= 0.01 ? 'Paid in Full ✅' : `${bal} AED`;
+    const paidAr = balNum <= 0.01 ? 'مدفوع بالكامل ✅' : `${bal} درهم`;
+
+    if (o.status === 'Ready Pickup') {
+      return `✨ *${shopName}* ✨\n` +
+        `Dear *${o.customerName}*,\n` +
+        `Wonderful news! Your bespoke order *#${o.invoiceNo}* is *completed and ready for collection* 🛍️\n` +
+        `• Order Total: ${gross} AED\n` +
+        `• Balance Due: ${paidEn}${addrEn}\n` +
+        `We look forward to welcoming you!\n\n` +
+        `──────────\n` +
+        `عزيزتنا *${o.customerName}*، نُبشركم بأن طلبكم رقم *#${o.invoiceNo}* لدى *${shopAr}* قد *اكتمل وأصبح جاهزاً للاستلام* ✨🛍️\n` +
+        `• الإجمالي: ${gross} درهم\n` +
+        `• المتبقي للدفع: ${paidAr}\n` +
+        `يسعدنا تشريفكم في أي وقت 🤍`;
+    }
+    if (o.status === 'Delivered') {
+      return `✨ *${shopName}* ✨\n` +
+        `Dear *${o.customerName}*,\n` +
+        `Thank you for collecting your order *#${o.invoiceNo}* from *${shopName}*! 🤍\n` +
+        `• Total Paid: ${gross} AED (Paid in Full ✅)\n` +
+        `We hope you love your bespoke piece and look forward to serving you again.\n\n` +
+        `──────────\n` +
+        `عزيزتنا *${o.customerName}*، شكراً لتشريفكم واستلام طلبكم رقم *#${o.invoiceNo}* من *${shopAr}* ✨🤍\n` +
+        `• المبلغ المدفوع: ${gross} درهم (مدفوع بالكامل ✅)\n` +
+        `نتمنى لكم إطلالة أنيقة ونسعد بخدمتكم دائماً.`;
+    }
+    if (o.status === 'In Stitching') {
+      return `✨ *${shopName}* ✨\n` +
+        `Dear *${o.customerName}*,\n` +
+        `Your bespoke order *#${o.invoiceNo}* is currently in *Fine Stitching & Tailoring* at *${shopName}* 🪡\n` +
+        `• Expected Ready Date: ${due} | Balance: ${paidEn}\n\n` +
+        `──────────\n` +
+        `عزيزتنا *${o.customerName}*، طلبكم رقم *#${o.invoiceNo}* لدى *${shopAr}* الآن في مرحلة *الخياطة والتشطيب المتقن* 🪡\n` +
+        `• موعد الاستلام المتوقع: ${due} | المتبقي: ${paidAr}`;
+    }
+    if (o.status === 'Refunded') {
+      const refAmt = Number(o.refundAmount || 0).toFixed(2);
+      return `✨ *${shopName}* ✨\n` +
+        `Dear *${o.customerName}*, your order *#${o.invoiceNo}* has been refunded (${refAmt} AED).\n\n` +
+        `──────────\n` +
+        `عزيزتنا *${o.customerName}*، تم إرجاع الطلب رقم *#${o.invoiceNo}* لدى *${shopAr}* بمبلغ ${refAmt} درهم.`;
+    }
+    return `✨ *${shopName}* ✨\n` +
+      `Dear *${o.customerName}*,\n` +
+      `Thank you for choosing *${shopName}*. Your bespoke order *#${o.invoiceNo}* is now in our *Master Cutting Studio* ✂️\n` +
+      `• Total: ${gross} AED | Balance: ${paidEn}\n` +
+      `• Expected Ready Date: ${due}\n\n` +
+      `──────────\n` +
+      `عزيزتنا *${o.customerName}*، نشكركم لاختياركم *${shopAr}* 🤍\n` +
+      `طلبكم التفصيل رقم *#${o.invoiceNo}* قيد *القص والتفصيل* حالياً ✂️\n` +
+      `• الإجمالي: ${gross} درهم | المتبقي: ${paidAr}\n` +
+      `• موعد الاستلام المتوقع: ${due}`;
   }
 
   function buildCustomerSummaries() {
@@ -993,6 +1358,220 @@
     return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${(x+4).toFixed(1)} ${height}" style="width:100%;max-width:220px;height:${height}px;display:block;margin:0 auto;">${bars.join('')}</svg>`;
   }
 
+  // OFFLINE PURE-JS BARCODE DECODER (Code 39 + EAN-13/UPC-A for Safari/Windows/Firefox)
+  const REVERSE_CODE39 = Object.fromEntries(Object.entries(CODE39).map(([k, v]) => [v, k]));
+  const EAN_L_CODES = { '3211':'0','2221':'1','2122':'2','1411':'3','1132':'4','1231':'5','1114':'6','1312':'7','1213':'8','3112':'9' };
+  const EAN_G_CODES = { '1123':'0','1222':'1','2212':'2','1141':'3','2311':'4','1321':'5','4111':'6','2131':'7','3121':'8','2113':'9' };
+  const EAN_PARITY_MAP = { 'LLLLLL':'0','LLGLGG':'1','LLGGLG':'2','LLGGGL':'3','LGLLGG':'4','LGGLLG':'5','LGGGLL':'6','LGLGLG':'7','LGLGGL':'8','LGGLGL':'9' };
+
+  function buildScanlineRuns(vals, mode = 'adaptive') {
+    const n = vals.length;
+    if (n < 60) return [];
+    let minV = 255, maxV = 0;
+    for (let i = 0; i < n; i++) {
+      if (vals[i] < minV) minV = vals[i];
+      if (vals[i] > maxV) maxV = vals[i];
+    }
+    if (maxV - minV < 26) return [];
+
+    let thrArr = null;
+    let globalThr = (minV + maxV) * 0.5;
+    if (mode === 'otsu') {
+      const hist = new Int32Array(256);
+      for (let i = 0; i < n; i++) hist[vals[i] | 0]++;
+      let sum = 0;
+      for (let t = 0; t < 256; t++) sum += t * hist[t];
+      let sumB = 0, wB = 0, varMax = -1, bestT1 = 128, bestT2 = 128;
+      for (let t = 0; t < 256; t++) {
+        wB += hist[t];
+        if (wB === 0) continue;
+        const wF = n - wB;
+        if (wF === 0) break;
+        sumB += t * hist[t];
+        const mB = sumB / wB;
+        const mF = (sum - sumB) / wF;
+        const vBetween = wB * wF * (mB - mF) * (mB - mF);
+        if (vBetween > varMax) { varMax = vBetween; bestT1 = t; bestT2 = t; }
+        else if (vBetween === varMax) { bestT2 = t; }
+      }
+      globalThr = (bestT1 + bestT2) * 0.5;
+    } else {
+      const win = Math.max(20, Math.floor(n / 10));
+      const pref = new Float64Array(n + 1);
+      for (let i = 0; i < n; i++) pref[i + 1] = pref[i] + vals[i];
+      thrArr = new Float32Array(n);
+      for (let i = 0; i < n; i++) {
+        const l = Math.max(0, i - win);
+        const r = Math.min(n, i + win + 1);
+        thrArr[i] = ((pref[r] - pref[l]) / (r - l)) - 7;
+      }
+    }
+
+    const runs = [];
+    let curDark = vals[0] < (thrArr ? thrArr[0] : globalThr);
+    let curLen = 1;
+    for (let i = 1; i < n; i++) {
+      const t = thrArr ? Math.min(thrArr[i], maxV - 10) : globalThr;
+      const d = vals[i] < t;
+      if (d === curDark) {
+        curLen++;
+      } else {
+        runs.push({ dark: curDark, len: curLen });
+        curDark = d;
+        curLen = 1;
+      }
+    }
+    runs.push({ dark: curDark, len: curLen });
+    return runs;
+  }
+
+  function classifyCode39Char(runs, startIdx) {
+    if (startIdx + 8 >= runs.length || !runs[startIdx].dark) return null;
+    const w9 = [];
+    for (let k = 0; k < 9; k++) w9.push(runs[startIdx + k].len);
+    const sorted = [...w9].sort((a, b) => a - b);
+    const nAvg = (sorted[0] + sorted[1] + sorted[2] + sorted[3] + sorted[4] + sorted[5]) / 6;
+    const wAvg = (sorted[6] + sorted[7] + sorted[8]) / 3;
+    if (nAvg <= 0 || sorted[6] <= sorted[5] * 1.32 || wAvg < nAvg * 1.6 || sorted[8] > sorted[0] * 7.5) return null;
+    const cut = (sorted[5] + sorted[6]) / 2;
+    let pat = '';
+    for (let k = 0; k < 9; k++) pat += (w9[k] >= cut ? 'w' : 'n');
+    const ch = REVERSE_CODE39[pat];
+    return ch ? { ch, wAvg } : null;
+  }
+
+  function decodeCode39FromRuns(runs) {
+    for (const dirRuns of [runs, [...runs].reverse()]) {
+      for (let i = 0; i + 18 < dirRuns.length; i++) {
+        if (!dirRuns[i].dark) continue;
+        const startRes = classifyCode39Char(dirRuns, i);
+        if (!startRes || startRes.ch !== '*') continue;
+        let pos = i + 9;
+        const chars = [];
+        let ok = true;
+        while (pos + 9 < dirRuns.length) {
+          const gap = dirRuns[pos];
+          if (gap.dark || gap.len > startRes.wAvg * 3.0) { ok = false; break; }
+          pos += 1;
+          const nextRes = classifyCode39Char(dirRuns, pos);
+          if (!nextRes) { ok = false; break; }
+          if (nextRes.ch === '*') {
+            if (chars.length >= 2) return chars.join('');
+            ok = false;
+            break;
+          }
+          chars.push(nextRes.ch);
+          pos += 9;
+          if (chars.length > 36) { ok = false; break; }
+        }
+        if (ok && chars.length >= 2 && pos >= dirRuns.length) continue;
+      }
+    }
+    return null;
+  }
+
+  function quantizeEanDigitRuns(r4, mod) {
+    const s = Math.round(r4[0] / mod) + '' + Math.round(r4[1] / mod) + '' + Math.round(r4[2] / mod) + '' + Math.round(r4[3] / mod);
+    return s;
+  }
+
+  function decodeEan13FromRuns(runs) {
+    for (const dirRuns of [runs, [...runs].reverse()]) {
+      for (let i = 0; i + 59 <= dirRuns.length; i++) {
+        if (!dirRuns[i].dark) continue;
+        const g1 = dirRuns[i].len, g2 = dirRuns[i + 1].len, g3 = dirRuns[i + 2].len;
+        const modL = (g1 + g2 + g3) / 3;
+        if (modL < 0.7 || Math.max(g1, g2, g3) > modL * 1.9 || Math.min(g1, g2, g3) < modL * 0.4) continue;
+
+        const cPos = i + 27;
+        const ePos = i + 56;
+        const cgAvg = (dirRuns[cPos].len + dirRuns[cPos + 1].len + dirRuns[cPos + 2].len + dirRuns[cPos + 3].len + dirRuns[cPos + 4].len) / 5;
+        const egAvg = (dirRuns[ePos].len + dirRuns[ePos + 1].len + dirRuns[ePos + 2].len) / 3;
+        if (cgAvg < modL * 0.5 || cgAvg > modL * 1.9 || egAvg < modL * 0.5 || egAvg > modL * 1.9) continue;
+
+        let parity = '', leftDigits = '', rightDigits = '', valid = true;
+        for (let k = 0; k < 6; k++) {
+          const base = i + 3 + k * 4;
+          const totalW = dirRuns[base].len + dirRuns[base + 1].len + dirRuns[base + 2].len + dirRuns[base + 3].len;
+          const m = totalW / 7;
+          const pat = quantizeEanDigitRuns([dirRuns[base].len, dirRuns[base + 1].len, dirRuns[base + 2].len, dirRuns[base + 3].len], m);
+          if (EAN_L_CODES[pat]) { parity += 'L'; leftDigits += EAN_L_CODES[pat]; }
+          else if (EAN_G_CODES[pat]) { parity += 'G'; leftDigits += EAN_G_CODES[pat]; }
+          else { valid = false; break; }
+        }
+        if (!valid || !EAN_PARITY_MAP[parity]) continue;
+
+        for (let k = 0; k < 6; k++) {
+          const base = i + 32 + k * 4;
+          const totalW = dirRuns[base].len + dirRuns[base + 1].len + dirRuns[base + 2].len + dirRuns[base + 3].len;
+          const m = totalW / 7;
+          const pat = quantizeEanDigitRuns([dirRuns[base].len, dirRuns[base + 1].len, dirRuns[base + 2].len, dirRuns[base + 3].len], m);
+          if (EAN_L_CODES[pat]) rightDigits += EAN_L_CODES[pat];
+          else { valid = false; break; }
+        }
+        if (!valid) continue;
+
+        const full13 = EAN_PARITY_MAP[parity] + leftDigits + rightDigits;
+        let sum = 0;
+        for (let d = 0; d < 12; d++) sum += Number(full13[d]) * (d % 2 === 0 ? 1 : 3);
+        const chk = (10 - (sum % 10)) % 10;
+        if (chk === Number(full13[12])) return full13;
+      }
+    }
+    return null;
+  }
+
+  function decodeBarcodeFromCanvas(canvas, ctx) {
+    const w = canvas.width, h = canvas.height;
+    if (w < 60 || h < 60) return null;
+    const imgData = ctx.getImageData(0, 0, w, h).data;
+
+    const tryLine = (vals) => {
+      for (const mode of ['adaptive', 'otsu']) {
+        const runs = buildScanlineRuns(vals, mode);
+        if (runs.length < 18) continue;
+        const c39 = decodeCode39FromRuns(runs);
+        if (c39) return c39;
+        const ean = decodeEan13FromRuns(runs);
+        if (ean) return ean;
+      }
+      return null;
+    };
+
+    const yFracs = [0.5, 0.42, 0.58, 0.34, 0.66, 0.25, 0.75];
+    for (const yf of yFracs) {
+      const y = Math.min(h - 2, Math.max(1, Math.floor(h * yf)));
+      const vals = new Float32Array(w);
+      for (let x = 0; x < w; x++) {
+        let lum = 0;
+        for (let dy = -1; dy <= 1; dy++) {
+          const p = ((y + dy) * w + x) * 4;
+          lum += imgData[p] * 0.299 + imgData[p + 1] * 0.587 + imgData[p + 2] * 0.114;
+        }
+        vals[x] = lum / 3;
+      }
+      const found = tryLine(vals);
+      if (found) return found;
+    }
+
+    const xFracs = [0.5, 0.38, 0.62];
+    for (const xf of xFracs) {
+      const x = Math.min(w - 2, Math.max(1, Math.floor(w * xf)));
+      const vals = new Float32Array(h);
+      for (let y = 0; y < h; y++) {
+        let lum = 0;
+        for (let dx = -1; dx <= 1; dx++) {
+          const p = (y * w + (x + dx)) * 4;
+          lum += imgData[p] * 0.299 + imgData[p + 1] * 0.587 + imgData[p + 2] * 0.114;
+        }
+        vals[y] = lum / 3;
+      }
+      const found = tryLine(vals);
+      if (found) return found;
+    }
+    return null;
+  }
+
   // ABAYA DRAFT HELPERS
   function createBlankAbaya(idx) {
     const tailor = db.tailors[idx % db.tailors.length] || { name: 'Master Raheem', pieceRate: 45 };
@@ -1033,7 +1612,34 @@
     };
   }
 
-  // CLOUD SYNC (GOOGLE SHEETS WEBHOOK — 2-WAY, CORS-SAFE text/plain)
+  // CLOUD SYNC (GOOGLE SHEETS WEBHOOK — 2-WAY, 100% COMPATIBLE WITH ANDROID CloudSyncService.kt)
+  function parseJsonArrayField(val) {
+    if (Array.isArray(val)) return val;
+    if (typeof val === 'string') {
+      const t = val.trim();
+      if (t.startsWith('[')) {
+        try {
+          const arr = JSON.parse(t);
+          if (Array.isArray(arr)) return arr;
+        } catch (e) {}
+      }
+    }
+    return [];
+  }
+
+  function toDataUriJpeg(b64) {
+    const clean = String(b64 || '').trim();
+    if (!clean) return '';
+    if (clean.startsWith('data:image/')) return clean;
+    return 'data:image/jpeg;base64,' + clean.replace(/^data:[^,]+,/, '');
+  }
+
+  function stripDataUriPrefix(uri, maxChars = 12000) {
+    const clean = String(uri || '').replace(/^data:image\/[^;]+;base64,/, '').trim();
+    if (!clean) return '';
+    return clean.length <= maxChars ? clean : '';
+  }
+
   async function postCloudPayload(payload) {
     const url = (db.shop.webhookUrl || '').trim();
     if (!url || !url.startsWith('http')) return false;
@@ -1050,6 +1656,7 @@
   }
 
   async function syncCloudNow(silent = false) {
+    if (isSyncingNow) return;
     const url = (db.shop.webhookUrl || '').trim();
     if (!url || !url.startsWith('http')) {
       db.cloudSync = { status: 'Webhook URL missing', lastSyncedAt: '', isError: true };
@@ -1057,138 +1664,264 @@
       if (!silent) toast('Set Google Sheets Webhook URL in Settings first');
       return;
     }
+    isSyncingNow = true;
     db.cloudSync = { ...db.cloudSync, status: 'Syncing with Google Sheets...', isError: false };
     renderTopHeader();
     try {
       const resp = await fetch(url, { method: 'GET' });
       if (!resp.ok) throw new Error('HTTP ' + resp.status);
       const data = await resp.json();
-      const rows = Array.isArray(data) ? data : (Array.isArray(data.orders) ? data.orders : []);
+      const rows = Array.isArray(data)
+        ? data
+        : (Array.isArray(data?.orders) ? data.orders : (Array.isArray(data?.rows) ? data.rows : (Array.isArray(data?.data) ? data.data : [])));
+
+      const deletedSet = new Set((Array.isArray(db.deletedBills) ? db.deletedBills : []).map(normalizeBillKey).filter(Boolean));
+      const prevOrderKeys = new Set(db.orders.map(o => normalizeBillKey(o.invoiceNo)).filter(Boolean));
+      const ordersMap = new Map(db.orders.map(o => [normalizeBillKey(o.invoiceNo), o]));
+      const salesMap = new Map(db.retailSales.map(s => [normalizeBillKey(s.receiptNo), s]));
+      const expMap = new Map(db.expenses.map(e => [normalizeBillKey(e.id), e]));
 
       // Fold oldest -> newest matching CloudSyncService.kt
-      const ordersMap = new Map(db.orders.map(o => [o.invoiceNo, o]));
-      const salesMap = new Map(db.retailSales.map(s => [s.receiptNo, s]));
-      const expMap = new Map(db.expenses.map(e => [e.id, e]));
-
       for (let i = rows.length - 1; i >= 0; i--) {
         const obj = rows[i];
         if (!obj || typeof obj !== 'object') continue;
-        const type = obj.type || 'BESPOKE_ORDER';
+        const type = String(obj.type || (obj.receiptNo ? 'POS_SALE' : 'BESPOKE_ORDER')).trim().toUpperCase();
         if (type === 'PING') continue;
 
-        if (type === 'BESPOKE_ORDER') {
-          const inv = String(obj.invoiceNo || '').trim();
-          if (!inv) continue;
-          const net = Number(obj.netTotal) || (Array.isArray(obj.abayas) ? obj.abayas.reduce((s, a) => s + (Number(a.price) || 0), 0) : 0);
-          const vat = Number(obj.vat) || net * 0.05;
-          const gross = Number(obj.grossTotal) || (net + vat);
-          const adv = Number(obj.advancePaid) || 0;
-          const bal = obj.balanceDue !== undefined ? Number(obj.balanceDue) : Math.max(0, gross - adv);
-          const existing = ordersMap.get(inv);
-          const mappedAbayas = Array.isArray(obj.abayas) ? obj.abayas.map((a, idx) => ({
-            id: a.id || ('ab_c_' + idx),
-            modelNumber: a.modelNumber || 'CUSTOM',
-            barcode: a.barcode || '',
-            selectedModelLabel: a.selectedModelLabel || a.modelNumber || '',
-            fabric: a.fabric || 'Japanese Royal Nada',
-            price: Number(a.price) || 0,
-            assignedTailor: a.assignedTailor || '',
-            tailorPieceRate: Number(a.tailorPieceRate) || 45,
-            sheilaLength: a.sheilaLength || '200',
-            sheilaWidth: a.sheilaWidth || '55',
-            notes: a.notes || '',
-            status: a.status || obj.status || 'In Cutting',
-            length: a.length || '', chest: a.chest || '', waist: a.waist || '',
-            hip: a.hip || '', sleeve: a.sleeve || '', armhole: a.armhole || '',
-            neckShoulder: a.neckShoulder || '',
-            photoDataUri: a.photoB64 ? ('data:image/jpeg;base64,' + a.photoB64.replace(/^data:[^,]+,/, '')) : (existing?.abayas?.[idx]?.photoDataUri || ''),
-            modelFlatDataUri: a.sketchB64 ? ('data:image/jpeg;base64,' + a.sketchB64.replace(/^data:[^,]+,/, '')) : (existing?.abayas?.[idx]?.modelFlatDataUri || ''),
-            extraFlatDataUri: a.extraB64 ? ('data:image/jpeg;base64,' + a.extraB64.replace(/^data:[^,]+,/, '')) : (existing?.abayas?.[idx]?.extraFlatDataUri || ''),
-            sketchBaseDataUri: existing?.abayas?.[idx]?.sketchBaseDataUri || '',
-            modelPenDataUri: existing?.abayas?.[idx]?.modelPenDataUri || '',
-            extraPenDataUri: existing?.abayas?.[idx]?.extraPenDataUri || ''
-          })) : (existing?.abayas || []);
+        if (type === 'BILL_DELETED' || type === 'EXPENSE_DELETED') {
+          const billType = String(obj.billType || (type === 'EXPENSE_DELETED' ? 'EXPENSE' : '')).trim().toUpperCase();
+          const rawId = String(obj.billId || obj.invoiceNo || obj.receiptNo || obj.id || obj.expenseId || '').replace(/^#/, '').trim();
+          const key = rawId.toUpperCase();
+          if (!key) continue;
+          deletedSet.add(key);
+          if (billType === 'POS' || (!billType && key.startsWith('POS-'))) {
+            salesMap.delete(key);
+          } else if (billType === 'EXPENSE' || (!billType && key.startsWith('EXP_'))) {
+            expMap.delete(key);
+          } else {
+            ordersMap.delete(key);
+          }
+          continue;
+        }
 
-          ordersMap.set(inv, {
-            id: existing?.id || ('ord_' + inv),
-            invoiceNo: inv,
-            dateIso: obj.date || existing?.dateIso || new Date().toISOString(),
-            createdAtMillis: existing?.createdAtMillis || (Date.parse(obj.date) || Date.now()),
-            dueDate: obj.dueDate || existing?.dueDate || addDaysIso(5),
-            customerName: obj.customerName || existing?.customerName || 'Walk-in Client',
-            mobile: obj.mobile || existing?.mobile || '',
-            staff: obj.staff || existing?.staff || 'Staff',
-            status: obj.status || existing?.status || 'In Cutting',
-            netTotal: net, vat, grossTotal: gross,
-            advancePaid: adv, balanceDue: bal,
-            paymentMode: obj.paymentMode || existing?.paymentMode || 'Cash',
-            abayas: mappedAbayas
-          });
-        } else if (type === 'STATUS_UPDATE' && obj.invoiceNo) {
-          const cur = ordersMap.get(obj.invoiceNo);
-          if (cur) {
-            cur.status = obj.status || cur.status;
-            cur.abayas = cur.abayas.map(a => ({ ...a, status: cur.status }));
-          }
-        } else if (type === 'DELIVERY_SETTLED' && obj.invoiceNo) {
-          const cur = ordersMap.get(obj.invoiceNo);
-          if (cur) {
-            cur.status = 'Delivered';
-            cur.advancePaid = cur.grossTotal;
-            cur.balanceDue = 0;
-            cur.paymentMode = obj.paymentMode || cur.paymentMode;
-          }
-        } else if (type === 'ORDER_REFUNDED' && obj.invoiceNo) {
-          const cur = ordersMap.get(obj.invoiceNo);
-          if (cur) {
-            cur.status = 'Refunded';
-            cur.advancePaid = 0;
-            cur.balanceDue = 0;
-          }
-        } else if (type === 'POS_SALE') {
-          const rec = String(obj.receiptNo || '').trim();
-          if (rec) {
-            const existing = salesMap.get(rec);
-            salesMap.set(rec, {
-              id: existing?.id || ('pos_' + rec),
-              receiptNo: rec,
-              dateIso: obj.date || existing?.dateIso || new Date().toISOString(),
-              createdAtMillis: existing?.createdAtMillis || (Date.parse(obj.date) || Date.now()),
-              staff: obj.staff || existing?.staff || 'Cashier',
-              paymentMode: obj.paymentMode || 'Cash',
-              status: obj.status || existing?.status || 'Paid',
-              subtotal: Number(obj.subtotal) || 0,
-              vat: Number(obj.vat) || 0,
-              grossTotal: Number(obj.grossTotal) || 0,
-              items: Array.isArray(obj.items) ? obj.items : (existing?.items || [])
-            });
-          }
-        } else if (type === 'POS_REFUNDED' && obj.receiptNo) {
-          const s = salesMap.get(obj.receiptNo);
-          if (s) s.status = 'Refunded';
-        } else if (type === 'EXPENSE' && obj.expenseId) {
-          expMap.set(obj.expenseId, {
-            id: obj.expenseId,
+        if (type === 'EXPENSE') {
+          const expId = String(obj.id || obj.expenseId || '').trim();
+          const key = expId.toUpperCase();
+          if (!key || deletedSet.has(key)) continue;
+          expMap.set(key, {
+            id: expId,
             title: obj.title || 'Expense',
-            category: obj.category || 'Other',
+            category: obj.category || 'General',
             amount: Number(obj.amount) || 0,
             vatAmount: Number(obj.vatAmount) || 0,
             paymentMode: obj.paymentMode || 'Cash',
             notes: obj.notes || '',
-            dateIso: obj.date || new Date().toISOString(),
-            createdAtMillis: Date.parse(obj.date) || Date.now()
+            staff: obj.staff || 'Admin',
+            dateIso: obj.date || obj.createdAt || new Date().toISOString(),
+            createdAtMillis: Date.parse(obj.date || obj.createdAt) || Date.now()
           });
-        } else if (type === 'EXPENSE_DELETED' && obj.expenseId) {
-          expMap.delete(obj.expenseId);
-        } else if (type === 'BILL_DELETED') {
-          if (obj.invoiceNo) ordersMap.delete(obj.invoiceNo);
-          if (obj.receiptNo) salesMap.delete(obj.receiptNo);
+          continue;
         }
+
+        if (type === 'POS_REFUNDED') {
+          const key = normalizeBillKey(obj.receiptNo || obj.billId || obj.id);
+          const s = key ? salesMap.get(key) : null;
+          if (s) {
+            s.status = 'Refunded';
+            s.refundAmount = Number(obj.refundAmount) || s.grossTotal;
+            s.refundReason = obj.refundReason || s.refundReason || 'Customer Refund';
+            s.refundedDateIso = obj.refundedDate || s.refundedDateIso || '';
+          }
+          continue;
+        }
+
+        if (type === 'POS_SALE') {
+          const rec = String(obj.receiptNo || obj.id || '').trim();
+          const key = normalizeBillKey(rec);
+          if (!key || deletedSet.has(key)) continue;
+          const existing = salesMap.get(key);
+          const parsedItems = parseJsonArrayField(obj.items).length
+            ? parseJsonArrayField(obj.items)
+            : parseJsonArrayField(obj.itemsJson);
+          const sub = obj.subtotal !== undefined ? (Number(obj.subtotal) || 0) : (existing?.subtotal || 0);
+          const vat = obj.vat !== undefined ? (Number(obj.vat) || 0) : (existing?.vat || sub * 0.05);
+          const gross = obj.grossTotal !== undefined ? (Number(obj.grossTotal) || 0) : (existing?.grossTotal || sub + vat);
+          const nextStatus = existing?.status === 'Refunded' ? 'Refunded' : (obj.status || existing?.status || 'Paid');
+          salesMap.set(key, {
+            id: existing?.id || ('pos_' + rec),
+            receiptNo: rec,
+            dateIso: obj.date || obj.createdAt || existing?.dateIso || new Date().toISOString(),
+            createdAtMillis: existing?.createdAtMillis || (Date.parse(obj.date || obj.createdAt) || Date.now()),
+            staff: obj.staff || existing?.staff || 'Cashier',
+            paymentMode: obj.paymentMode || existing?.paymentMode || 'Cash',
+            status: nextStatus,
+            subtotal: sub,
+            vat,
+            grossTotal: gross,
+            refundAmount: Number(obj.refundAmount) || existing?.refundAmount || 0,
+            refundReason: obj.refundReason || existing?.refundReason || '',
+            refundedDateIso: obj.refundedDate || existing?.refundedDateIso || '',
+            items: parsedItems.length ? parsedItems : (existing?.items || [])
+          });
+          continue;
+        }
+
+        const inv = String(obj.invoiceNo || obj.invoice || obj.id || '').replace(/^#/, '').trim();
+        const key = inv.toUpperCase();
+        if (!key) continue;
+
+        if (type === 'STATUS_UPDATE') {
+          const cur = ordersMap.get(key);
+          if (cur && statusRank(obj.status) >= statusRank(cur.status)) {
+            cur.status = obj.status || cur.status;
+            cur.abayas = (cur.abayas || []).map(a => ({ ...a, status: cur.status }));
+          }
+          continue;
+        }
+
+        if (type === 'DELIVERY_SETTLED') {
+          const cur = ordersMap.get(key);
+          if (cur && statusRank('Delivered') >= statusRank(cur.status)) {
+            cur.status = 'Delivered';
+            cur.advancePaid = cur.grossTotal;
+            cur.balanceDue = 0;
+            cur.paymentMode = obj.paymentMode || obj.deliveredPaymentMethod || cur.paymentMode;
+            cur.deliveredDateIso = obj.deliveredDate || cur.deliveredDateIso || '';
+            cur.deliveredPaymentMethod = obj.paymentMode || obj.deliveredPaymentMethod || cur.deliveredPaymentMethod || '';
+          }
+          continue;
+        }
+
+        if (type === 'ORDER_REFUNDED') {
+          const cur = ordersMap.get(key);
+          if (cur) {
+            cur.status = 'Refunded';
+            cur.advancePaid = 0;
+            cur.balanceDue = 0;
+            cur.refundAmount = Number(obj.refundAmount) || cur.grossTotal;
+            cur.refundReason = obj.refundReason || cur.refundReason || 'Customer Refund';
+            cur.refundedDateIso = obj.refundedDate || cur.refundedDateIso || '';
+          }
+          continue;
+        }
+
+        if (deletedSet.has(key)) continue;
+        const existing = ordersMap.get(key);
+        const grossRaw = obj.grossTotal !== undefined ? Number(obj.grossTotal) : (obj.totalAmount !== undefined ? Number(obj.totalAmount) : NaN);
+        const rawAbayas = parseJsonArrayField(obj.abayasData).length
+          ? parseJsonArrayField(obj.abayasData)
+          : (parseJsonArrayField(obj.abayas).length ? parseJsonArrayField(obj.abayas) : parseJsonArrayField(obj.abayasJson));
+
+        const net = obj.netTotal !== undefined
+          ? (Number(obj.netTotal) || 0)
+          : (rawAbayas.length ? rawAbayas.reduce((s, a) => s + (Number(a.price) || 0), 0) : (!isNaN(grossRaw) ? grossRaw / 1.05 : (existing?.netTotal || 0)));
+        const vat = obj.vat !== undefined ? (Number(obj.vat) || 0) : (!isNaN(grossRaw) ? grossRaw - net : (existing?.vat ?? net * 0.05));
+        const gross = !isNaN(grossRaw) ? grossRaw : (existing?.grossTotal || (net + vat));
+
+        const cloudStatus = obj.status || existing?.status || 'In Cutting';
+        const mergedStatus = existing && statusRank(existing.status) > statusRank(cloudStatus) ? existing.status : cloudStatus;
+        const adv = mergedStatus === 'Delivered' ? gross : (mergedStatus === 'Refunded' ? 0 : (obj.advancePaid !== undefined ? (Number(obj.advancePaid) || 0) : (existing?.advancePaid || 0)));
+        const bal = (mergedStatus === 'Delivered' || mergedStatus === 'Refunded')
+          ? 0
+          : (obj.balanceDue !== undefined ? (Number(obj.balanceDue) || 0) : Math.max(0, gross - adv));
+
+        let mappedAbayas = existing?.abayas || [];
+        if (rawAbayas.length) {
+          mappedAbayas = rawAbayas.map((a, idx) => {
+            const mObj = (a.m && typeof a.m === 'object') ? a.m : a;
+            const exAb = existing?.abayas?.[idx] || {};
+            return {
+              id: a.id || exAb.id || ('ab_c_' + idx),
+              modelNumber: a.modelNumber || a.model || exAb.modelNumber || 'CUSTOM',
+              barcode: a.barcode || exAb.barcode || '',
+              selectedModelLabel: a.selectedModelLabel || exAb.selectedModelLabel || a.modelNumber || '',
+              fabric: a.fabric || exAb.fabric || 'Japanese Royal Nada',
+              price: Number(a.price) || exAb.price || 0,
+              assignedTailor: a.assignedTailor || exAb.assignedTailor || '',
+              tailorPieceRate: Number(a.tailorPieceRate) || exAb.tailorPieceRate || 45,
+              sheilaLength: a.sheilaLength || exAb.sheilaLength || '200',
+              sheilaWidth: a.sheilaWidth || exAb.sheilaWidth || '55',
+              notes: a.notes || exAb.notes || '',
+              status: a.status || mergedStatus,
+              length: mObj.length ?? mObj.len ?? exAb.length ?? '',
+              chest: mObj.chest ?? exAb.chest ?? '',
+              waist: mObj.waist ?? exAb.waist ?? '',
+              hip: mObj.hip ?? exAb.hip ?? '',
+              sleeve: mObj.sleeve ?? exAb.sleeve ?? '',
+              armhole: mObj.armhole ?? exAb.armhole ?? '',
+              neckShoulder: mObj.neckShoulder ?? exAb.neckShoulder ?? '',
+              photoDataUri: toDataUriJpeg(a.photoB64) || exAb.photoDataUri || '',
+              modelFlatDataUri: toDataUriJpeg(a.sketchB64) || exAb.modelFlatDataUri || '',
+              extraFlatDataUri: toDataUriJpeg(a.extraB64) || exAb.extraFlatDataUri || '',
+              sketchBaseDataUri: exAb.sketchBaseDataUri || '',
+              modelPenDataUri: exAb.modelPenDataUri || '',
+              extraPenDataUri: exAb.extraPenDataUri || ''
+            };
+          });
+        } else if (!mappedAbayas.length && obj.models) {
+          const models = String(obj.models).split(',').map(s => s.trim()).filter(Boolean);
+          const eachP = models.length ? (net / models.length) : 0;
+          mappedAbayas = models.map((m, idx) => ({
+            ...createBlankAbaya(idx),
+            modelNumber: m,
+            fabric: `Synced Order (${m})`,
+            price: eachP,
+            status: mergedStatus
+          }));
+        }
+
+        ordersMap.set(key, {
+          id: existing?.id || ('ord_' + inv),
+          invoiceNo: inv,
+          dateIso: obj.date || obj.createdAt || existing?.dateIso || new Date().toISOString(),
+          createdAtMillis: existing?.createdAtMillis || (Date.parse(obj.date || obj.createdAt) || Date.now()),
+          dueDate: obj.dueDate || obj.deliveryDate || existing?.dueDate || addDaysIso(5),
+          customerName: obj.customerName || obj.customer || existing?.customerName || 'Walk-in Client',
+          mobile: obj.mobile || obj.phone || existing?.mobile || '',
+          staff: obj.staff || existing?.staff || 'Staff',
+          status: mergedStatus,
+          netTotal: net, vat, grossTotal: gross,
+          advancePaid: adv, balanceDue: bal,
+          paymentMode: obj.deliveredPaymentMethod || obj.paymentMode || existing?.paymentMode || 'Cash',
+          deliveredDateIso: obj.deliveredDate || existing?.deliveredDateIso || '',
+          deliveredPaymentMethod: obj.deliveredPaymentMethod || obj.paymentMode || existing?.deliveredPaymentMethod || '',
+          refundAmount: Number(obj.refundAmount) || existing?.refundAmount || 0,
+          refundReason: obj.refundReason || existing?.refundReason || '',
+          refundedDateIso: obj.refundedDate || existing?.refundedDateIso || '',
+          abayas: mappedAbayas
+        });
       }
 
+      db.deletedBills = [...deletedSet];
       db.orders = [...ordersMap.values()].sort((a, b) => (b.createdAtMillis || 0) - (a.createdAtMillis || 0));
       db.retailSales = [...salesMap.values()].sort((a, b) => (b.createdAtMillis || 0) - (a.createdAtMillis || 0));
       db.expenses = [...expMap.values()].sort((a, b) => (b.createdAtMillis || 0) - (a.createdAtMillis || 0));
+
+      const newlyArrivedKot = db.orders.filter(o =>
+        !prevOrderKeys.has(normalizeBillKey(o.invoiceNo)) &&
+        (o.status === 'In Cutting' || o.status === 'In Stitching')
+      );
+      if (newlyArrivedKot.length > 0 && hasCompletedInitialCloudSync) {
+        const firstKot = newlyArrivedKot[0];
+        newlyArrivedKot.forEach(o => {
+          pushNotificationItem({
+            key: 'kot_' + o.invoiceNo,
+            kind: 'kot',
+            orderId: o.id,
+            title: `New KOT Ticket • #${o.invoiceNo}`,
+            body: `${o.customerName} (${(o.abayas || []).length || 1} pc) • ${o.status}`
+          });
+        });
+        const alertMsg = newlyArrivedKot.length === 1
+          ? `#${firstKot.invoiceNo} • ${firstKot.customerName} (${(firstKot.abayas || []).length || 1} pc)`
+          : `${newlyArrivedKot.length} new cutting tickets synced!`;
+        bannerAlert = { title: 'New Cutting KOT Order!', body: alertMsg };
+        playKotChime();
+        sendOsNotification('KIFAF New Cutting KOT!', alertMsg, 'kot_' + firstKot.invoiceNo);
+        toast('New KOT Order: ' + alertMsg);
+      }
+      hasCompletedInitialCloudSync = true;
+
       db.cloudSync = {
         status: `Synced ${db.orders.length} orders, ${db.retailSales.length} POS bills`,
         lastSyncedAt: new Date().toLocaleTimeString(),
@@ -1196,6 +1929,7 @@
       };
       saveState();
       renderApp();
+      checkAndToastDueAlerts(false);
       if (!silent) toast('Cloud sync completed');
     } catch (err) {
       db.cloudSync = {
@@ -1206,26 +1940,29 @@
       saveState();
       renderApp();
       if (!silent) toast('Cloud sync failed');
+    } finally {
+      isSyncingNow = false;
     }
   }
 
   function orderToCloudPayload(o) {
-    return {
-      type: 'BESPOKE_ORDER',
-      invoiceNo: o.invoiceNo,
-      date: o.dateIso,
-      dueDate: o.dueDate,
-      customerName: o.customerName,
-      mobile: o.mobile,
-      staff: o.staff,
-      status: o.status,
-      netTotal: o.netTotal,
-      vat: o.vat,
-      grossTotal: o.grossTotal,
-      advancePaid: o.advancePaid,
-      balanceDue: o.balanceDue,
-      paymentMode: o.paymentMode,
-      abayas: (o.abayas || []).map(a => ({
+    const abList = o.abayas || [];
+    const perPieceBudget = Math.max(3000, Math.min(32000, Math.floor(38000 / Math.max(1, abList.length))));
+    const sketchBudget = Math.max(2500, Math.min(13000, Math.floor(perPieceBudget * 0.38)));
+    const extraBudget = Math.max(2500, Math.min(13000, Math.floor(perPieceBudget * 0.38)));
+    const photoBudget = Math.max(1600, Math.min(9000, Math.floor(perPieceBudget * 0.24)));
+
+    const abayasPayload = abList.map(a => {
+      const mObj = {
+        length: a.length || '',
+        chest: a.chest || '',
+        waist: a.waist || '',
+        hip: a.hip || '',
+        sleeve: a.sleeve || '',
+        armhole: a.armhole || '',
+        neckShoulder: a.neckShoulder || ''
+      };
+      const item = {
         modelNumber: a.modelNumber,
         barcode: a.barcode,
         selectedModelLabel: a.selectedModelLabel,
@@ -1237,13 +1974,42 @@
         sheilaWidth: a.sheilaWidth,
         notes: a.notes,
         status: a.status,
-        length: a.length, chest: a.chest, waist: a.waist,
-        hip: a.hip, sleeve: a.sleeve, armhole: a.armhole,
-        neckShoulder: a.neckShoulder,
-        photoB64: (a.photoDataUri || '').replace(/^data:image\/[^;]+;base64,/, ''),
-        sketchB64: (a.modelFlatDataUri || '').replace(/^data:image\/[^;]+;base64,/, ''),
-        extraB64: (a.extraFlatDataUri || '').replace(/^data:image\/[^;]+;base64,/, '')
-      }))
+        m: mObj,
+        ...mObj
+      };
+      const pB64 = stripDataUriPrefix(a.photoDataUri, photoBudget);
+      const sB64 = stripDataUriPrefix(a.modelFlatDataUri || a.sketchBaseDataUri, sketchBudget);
+      const eB64 = stripDataUriPrefix(a.extraFlatDataUri, extraBudget);
+      if (pB64) item.photoB64 = pB64;
+      if (sB64) item.sketchB64 = sB64;
+      if (eB64) item.extraB64 = eB64;
+      return item;
+    });
+
+    return {
+      type: 'BESPOKE_ORDER',
+      invoiceNo: o.invoiceNo,
+      date: o.dateIso,
+      deliveryDate: o.dueDate,
+      dueDate: o.dueDate,
+      customerName: o.customerName,
+      mobile: o.mobile,
+      staff: o.staff,
+      status: o.status,
+      netTotal: Number(o.netTotal || 0).toFixed(2),
+      vat: Number(o.vat || 0).toFixed(2),
+      grossTotal: Number(o.grossTotal || 0).toFixed(2),
+      advancePaid: Number(o.advancePaid || 0).toFixed(2),
+      balanceDue: Number(o.balanceDue || 0).toFixed(2),
+      paymentMode: o.paymentMode,
+      deliveredDate: o.deliveredDateIso || '',
+      deliveredPaymentMethod: o.deliveredPaymentMethod || '',
+      refundAmount: Number(o.refundAmount || 0).toFixed(2),
+      refundReason: o.refundReason || '',
+      refundedDate: o.refundedDateIso || '',
+      models: abList.map(a => a.modelNumber).join(', '),
+      pieces: abList.length,
+      abayasData: JSON.stringify(abayasPayload)
     };
   }
 
@@ -1357,6 +2123,7 @@
     document.getElementById('app-shell').classList.remove('hidden');
     renderApp();
     checkAndToastDueAlerts();
+    syncCloudNow(true);
   }
 
   // TOP HEADER & NAVIGATION
@@ -1371,6 +2138,7 @@
     document.getElementById('hdr-avatar-btn').textContent = activeStaff.avatar || activeStaff.name[0] || 'K';
     document.getElementById('hdr-add-model-btn').classList.toggle('hidden', !isAdmin());
     document.getElementById('hdr-barcodes-btn').classList.toggle('hidden', isCuttingMaster());
+    renderNotifUi();
   }
 
   function renderNav() {
@@ -1427,6 +2195,7 @@
     else if (workspace === 'kot') renderKot(container);
     else if (workspace === 'dashboard') renderDashboard(container);
     else if (workspace === 'settings') renderSettings(container);
+    renderNotifUi();
   }
 
   // ==================== 1. POS REGISTER ====================
@@ -1639,11 +2408,16 @@
                 <div style="height:210px;background:var(--ivory);border:1px dashed var(--slate-border);border-radius:10px;display:flex;align-items:center;justify-content:center;overflow:hidden;">
                   ${ab.photoDataUri ? `<img src="${ab.photoDataUri}" style="max-width:100%;max-height:100%;object-fit:contain;"/>` : `<span class="muted">Optional Photo</span>`}
                 </div>
-                <div style="display:flex;gap:6px;">
+                <div style="display:flex;gap:5px;flex-wrap:wrap;">
+                  <label class="btn btn-sm btn-blue" style="flex:1;cursor:pointer;">
+                    📷 Camera
+                    <input type="file" accept="image/*" capture="environment" class="hidden" onchange="app.uploadRefPhoto(${idx}, this)"/>
+                  </label>
                   <label class="btn btn-sm btn-outline-blue" style="flex:1;cursor:pointer;">
-                    📷 Upload Photo
+                    🖼 Gallery
                     <input type="file" accept="image/*" class="hidden" onchange="app.uploadRefPhoto(${idx}, this)"/>
                   </label>
+                  <button type="button" class="btn btn-sm btn-outline" onclick="app.openWebcamCaptureModal('bespoke', ${idx})" title="Live Webcam">💻</button>
                   ${ab.photoDataUri ? `<button class="btn btn-sm btn-outline-crimson" onclick="app.clearRefPhoto(${idx})">Clear</button>` : ''}
                 </div>
               </div>
@@ -2013,6 +2787,7 @@
 
                 <div style="display:flex;gap:6px;flex-wrap:wrap;border-top:1px solid var(--sand);padding-top:8px;">
                   <button class="btn btn-sm btn-blue" onclick="app.openDocPrintCenter('${o.id}', 'customer')">🖨 3-in-1 Docs / PDF</button>
+                  <button class="btn btn-sm ${o.status === 'Ready Pickup' ? 'btn-gold' : 'btn-outline-emerald'}" onclick="app.whatsappCustomerStatus('${o.id}')">📲 ${o.status === 'Ready Pickup' ? 'WA Ready ✨' : o.status === 'Delivered' ? 'WA Receipt' : 'WA Status'}</button>
                   ${(!isRef && o.status !== 'Delivered') ? `<button class="btn btn-sm btn-emerald" onclick="app.openSettleOrderModal('${o.id}')">✓ Settle &amp; Deliver</button>` : ''}
                   ${isAdmin() ? `
                     ${!isRef ? `<button class="btn btn-sm btn-outline-crimson" onclick="app.refundOrderConfirm('${o.id}')">Refund</button>` : ''}
@@ -2114,6 +2889,7 @@
               <div style="display:flex;gap:6px;flex-wrap:wrap;">
                 ${o.status === 'In Cutting' ? `<button class="btn btn-sm btn-blue" onclick="app.advanceStatus('${o.id}', 'In Stitching')">Start Stitching</button>` : ''}
                 ${(o.status === 'In Cutting' || o.status === 'In Stitching') ? `<button class="btn btn-sm btn-emerald" onclick="app.advanceStatus('${o.id}', 'Ready Pickup')">Mark Ready</button>` : ''}
+                ${!isCuttingMaster() ? `<button class="btn btn-sm ${o.status === 'Ready Pickup' ? 'btn-gold' : 'btn-outline-emerald'}" onclick="app.whatsappCustomerStatus('${o.id}')">📲 ${o.status === 'Ready Pickup' ? 'WA Ready ✨' : 'WA Status'}</button>` : ''}
                 <button class="btn btn-sm btn-outline" onclick="app.openDocPrintCenter('${o.id}', 'kot')">🖨 Gate Pass</button>
               </div>
             </div>
@@ -2428,7 +3204,7 @@
             <h3 class="section-title">Local Data Backup (.json)</h3>
             <div class="muted">Export or restore all orders, POS sales, customers, inventory &amp; expenses offline.</div>
           </div>
-          <div style="display:flex;gap:8px;">
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <button class="btn btn-sm btn-outline-emerald" onclick="app.exportJsonBackup()">⬇ Export JSON</button>
             <label class="btn btn-sm btn-outline-blue" style="cursor:pointer;">
               ⬆ Import JSON
@@ -2436,6 +3212,16 @@
             </label>
           </div>
         </div>
+
+        ${window.__KIFAF_IMPORTED_STATE__ ? `
+          <div class="card gold-border" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+            <div>
+              <h3 class="section-title">Embedded Android App Snapshot</h3>
+              <div class="muted">Exported ${esc(formatDateTime(window.__KIFAF_IMPORTED_STATE__.exportedAt))} • ${(window.__KIFAF_IMPORTED_STATE__.orders || []).length} orders, ${(window.__KIFAF_IMPORTED_STATE__.products || []).length} catalog items</div>
+            </div>
+            <button class="btn btn-sm btn-gold" onclick="app.restoreEmbeddedSnapshot()">↺ Reload Exact File Data</button>
+          </div>
+        ` : ''}
       </div>
     `;
   }
@@ -2454,10 +3240,92 @@
   }
 
   // PRINTING & DOCUMENT HELPERS
-  function triggerPrintHtml(htmlContent) {
+  let lastPrintDoc = { html: '', title: 'KIFAF_Print_Sheet' };
+
+  function buildStandalonePrintHtml(htmlContent, title = 'KIFAF Couture Print') {
+    return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+<title>${esc(title)}</title>
+<style>
+  *{box-sizing:border-box;}
+  body{margin:0;padding:14px;background:#fff;color:#0F172A;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;font-size:13px;line-height:1.4;}
+  .toolbar{display:flex;gap:8px;justify-content:flex-end;margin-bottom:12px;padding-bottom:10px;border-bottom:1px solid #E2E8F0;}
+  .tbtn{padding:9px 14px;border-radius:8px;border:none;font-weight:800;font-size:13px;cursor:pointer;}
+  .tbtn-blue{background:#1D4ED8;color:#fff;}
+  .tbtn-gold{background:#A17F3D;color:#fff;}
+  .print-doc{border:1.5px solid #0F172A;padding:14px;margin-bottom:14px;border-radius:6px;background:#fff;page-break-inside:avoid;break-inside:avoid;}
+  .print-page-break{page-break-after:always;break-after:page;}
+  .print-table{width:100%;border-collapse:collapse;margin-top:8px;font-size:11.5px;}
+  .print-table th,.print-table td{border:1px solid #CBD5E1;padding:5px 7px;text-align:left;}
+  .print-table th{background:#F1F5F9;font-weight:800;}
+  img,svg{max-width:100%;}
+  @media print{
+    body{padding:6px;-webkit-print-color-adjust:exact;print-color-adjust:exact;}
+    .toolbar{display:none!important;}
+  }
+</style>
+</head>
+<body>
+  <div class="toolbar">
+    <button class="tbtn tbtn-blue" onclick="window.print()">🖨 Print / Save PDF</button>
+    <button class="tbtn tbtn-gold" onclick="window.close()">Close</button>
+  </div>
+  ${htmlContent}
+  <script>setTimeout(function(){try{window.print();}catch(e){}}, 150);<\/script>
+</body>
+</html>`;
+  }
+
+  function openPrintFallbackModal(htmlContent, title) {
+    showModal(`
+      <div class="modal-head"><h3>🖨 Print / Save Document</h3><button class="btn btn-sm btn-outline" onclick="app.closeModal()">✕</button></div>
+      <div class="modal-body">
+        <div style="background:#FFFBEB;border:1px solid var(--gold);color:#92400E;padding:9px 12px;border-radius:10px;font-size:12px;">
+          If your current viewer/browser blocked the native Print popup, use <strong>Open Print Window</strong> or <strong>Download Printable File</strong> (and open it in Chrome/Safari to Print or Save PDF).
+        </div>
+        <div style="border:1px solid var(--sand);border-radius:10px;padding:12px;background:#fff;max-height:360px;overflow-y:auto;">
+          ${htmlContent}
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-outline-blue" onclick="app.downloadLastPrint()">⬇ Download Printable (.html)</button>
+        <button class="btn btn-gold" onclick="app.openPrintWindow()">↗ Open Print Window</button>
+        <button class="btn btn-blue" onclick="window.print()">🖨 Print Now</button>
+      </div>
+    `, true);
+  }
+
+  function triggerPrintHtml(htmlContent, docTitle = 'KIFAF_Document') {
+    lastPrintDoc = { html: htmlContent, title: docTitle };
     const sheet = document.getElementById('print-sheet');
+    if (!sheet) return;
     sheet.innerHTML = htmlContent;
-    setTimeout(() => window.print(), 120);
+    void sheet.offsetHeight;
+
+    let printEventSeen = false;
+    const markSeen = () => { printEventSeen = true; };
+    window.addEventListener('beforeprint', markSeen, { once: true });
+    window.addEventListener('afterprint', markSeen, { once: true });
+
+    const t0 = performance.now();
+    try {
+      window.print();
+    } catch (e) {
+      openPrintFallbackModal(htmlContent, docTitle);
+      return;
+    }
+    const elapsed = performance.now() - t0;
+
+    setTimeout(() => {
+      window.removeEventListener('beforeprint', markSeen);
+      window.removeEventListener('afterprint', markSeen);
+      if (!printEventSeen && elapsed < 35 && document.hasFocus()) {
+        openPrintFallbackModal(htmlContent, docTitle);
+      }
+    }, 450);
   }
 
   function buildDocHtml(o, tab) {
@@ -2572,6 +3440,7 @@
       if (!getAllowedWorkspaces().includes(w)) return;
       workspace = w;
       renderApp();
+      if (w === 'orders' || w === 'kot') syncCloudNow(true);
     },
 
     // POS
@@ -2601,42 +3470,274 @@
     },
     clearCart() { cart = []; renderApp(); },
     setCartPayMode(m) { cartPayMode = m; renderApp(); },
-    scanBarcodeCode(code, fromSearch = false) {
-      const clean = code.trim().toLowerCase();
+    scanBarcodeCode(code, fromSearch = false, fromScannerModal = false) {
+      const clean = String(code || '').trim().toLowerCase();
+      if (!clean) return false;
       const prod = db.products.find(p => p.barcode.toLowerCase() === clean || p.modelNumber.toLowerCase() === clean);
+      const resBox = document.getElementById('scan-result-box');
       if (prod) {
+        playScanBeep();
         app.addToCart(prod.id);
         if (fromSearch) { posSearch = ''; renderApp(); }
+        if (resBox) {
+          resBox.className = '';
+          resBox.style.cssText = 'padding:8px 10px;border-radius:9px;background:#ECFDF5;border:1px solid #86EFAC;color:#065F46;font-size:12px;font-weight:800;';
+          resBox.textContent = '✓ Added: ' + prod.name + ' (' + prod.modelNumber + ')';
+        }
         toast('Added ' + prod.name);
         return true;
       }
-      toast('No product found for barcode: ' + code);
+      if (fromScannerModal && resBox) {
+        playScanBeep();
+        resBox.className = '';
+        resBox.style.cssText = 'padding:8px 10px;border-radius:9px;background:#FEF2F2;border:1px solid #FCA5A5;color:#991B1B;font-size:12px;font-weight:700;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;';
+        resBox.innerHTML = `
+          <span>Detected <strong>${esc(code)}</strong> — Not in Catalog</span>
+          ${isAdmin() ? `<button class="btn btn-sm btn-blue" onclick="app.stopCamClose();app.openProductEditor(null,'${esc(code)}')">+ Add Model</button>` : ''}
+        `;
+      } else {
+        toast('No product found for barcode: ' + code);
+      }
       return false;
     },
     openScannerModal() {
       showModal(`
-        <div class="modal-head"><h3>Barcode Scanner</h3><button class="btn btn-sm btn-outline" onclick="app.closeModal()">✕</button></div>
+        <div class="modal-head"><h3>Barcode Scanner (Camera &amp; Photo)</h3><button class="btn btn-sm btn-outline" onclick="app.closeModal()">✕</button></div>
         <div class="modal-body">
-          <div id="cam-scan-wrap" style="background:#0F172A;border-radius:12px;overflow:hidden;position:relative;min-height:190px;display:flex;align-items:center;justify-content:center;">
-            <video id="cam-video" autoplay playsinline style="width:100%;max-height:240px;object-fit:cover;"></video>
-            <div id="cam-status" style="position:absolute;color:#E6C88B;font-size:12px;font-weight:700;padding:8px;text-align:center;">Starting camera...</div>
+          <div id="cam-scan-wrap" style="background:#0F172A;border-radius:12px;overflow:hidden;position:relative;min-height:200px;display:flex;align-items:center;justify-content:center;">
+            <video id="cam-video" autoplay muted playsinline webkit-playsinline style="width:100%;max-height:250px;object-fit:cover;display:block;"></video>
+            <div class="scan-laser-line"></div>
+            <div id="cam-status" style="position:absolute;bottom:6px;left:8px;right:8px;background:rgba(15,23,42,0.78);color:#E6C88B;font-size:11.5px;font-weight:700;padding:6px 10px;border-radius:8px;text-align:center;">Starting camera...</div>
           </div>
+
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <label class="btn btn-blue" style="flex:1;min-width:165px;cursor:pointer;">
+              📷 Snap Barcode Photo
+              <input type="file" accept="image/*" capture="environment" class="hidden" onchange="app.scanBarcodeFromFile(this)"/>
+            </label>
+            <label class="btn btn-outline-blue" style="flex:1;min-width:150px;cursor:pointer;">
+              🖼 Scan From Image
+              <input type="file" accept="image/*" class="hidden" onchange="app.scanBarcodeFromFile(this)"/>
+            </label>
+          </div>
+
+          <div id="scan-result-box" class="hidden"></div>
+
+          <label style="display:flex;align-items:center;gap:8px;font-size:12px;cursor:pointer;">
+            <input type="checkbox" id="scan-cont-chk" /> Keep scanner open after match (Continuous Scan)
+          </label>
+
           <div class="field">
             <label>Or Type / USB-Scan Barcode / Model #</label>
             <div style="display:flex;gap:8px;">
-              <input id="manual-scan-inp" class="input" placeholder="e.g. 890100101 or KFF-101" autofocus/>
-              <button class="btn btn-emerald" onclick="const v=document.getElementById('manual-scan-inp').value;if(app.scanBarcodeCode(v)) app.stopCamClose();">Add</button>
+              <input id="manual-scan-inp" class="input" placeholder="e.g. 890100101 or KFF-101" autofocus
+                onkeydown="if(event.key==='Enter'){const cont=document.getElementById('scan-cont-chk')?.checked;if(app.scanBarcodeCode(this.value,false,true)){this.value='';if(!cont)setTimeout(()=>app.stopCamClose(),320);}}"/>
+              <button class="btn btn-emerald" onclick="const inp=document.getElementById('manual-scan-inp');const cont=document.getElementById('scan-cont-chk')?.checked;if(app.scanBarcodeCode(inp.value,false,true)){inp.value='';if(!cont)setTimeout(()=>app.stopCamClose(),320);}">Add</button>
             </div>
           </div>
         </div>
       `);
       startCameraBarcodeLoop();
     },
+    async scanBarcodeFromFile(input) {
+      const f = input.files?.[0];
+      if (!f) return;
+      const stEl = document.getElementById('cam-status');
+      const resBox = document.getElementById('scan-result-box');
+      if (stEl) stEl.textContent = 'Reading barcode from photo...';
+      try {
+        const code = await decodeBarcodeFromImageFile(f);
+        if (code) {
+          if (stEl) stEl.textContent = 'Decoded: ' + code;
+          const cont = document.getElementById('scan-cont-chk')?.checked;
+          if (app.scanBarcodeCode(code, false, true) && !cont) {
+            setTimeout(() => app.stopCamClose(), 420);
+          }
+        } else {
+          if (stEl) stEl.textContent = 'Could not detect barcode. Hold closer & steady in bright light, or type code below.';
+          if (resBox) {
+            resBox.className = '';
+            resBox.style.cssText = 'padding:8px 10px;border-radius:9px;background:#FFFBEB;border:1px solid var(--gold);color:#92400E;font-size:12px;font-weight:700;';
+            resBox.textContent = 'No clear Code 39 / EAN-13 barcode detected in that photo. Try cropping closer or typing code below.';
+          }
+        }
+      } catch (e) {
+        toast('Could not read selected image');
+      } finally {
+        input.value = '';
+      }
+    },
+    async openWebcamCaptureModal(targetType, idx) {
+      showModal(`
+        <div class="modal-head"><h3>Take Camera Photo</h3><button class="btn btn-sm btn-outline" onclick="app.closeModal()">✕</button></div>
+        <div class="modal-body">
+          <div style="background:#0F172A;border-radius:12px;overflow:hidden;position:relative;min-height:220px;display:flex;align-items:center;justify-content:center;">
+            <video id="wc-video" autoplay muted playsinline webkit-playsinline style="width:100%;max-height:300px;object-fit:cover;display:block;"></video>
+            <div id="wc-status" style="position:absolute;bottom:8px;left:8px;right:8px;background:rgba(15,23,42,0.8);color:#E6C88B;font-size:11.5px;font-weight:700;padding:6px 10px;border-radius:8px;text-align:center;">Starting camera...</div>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:space-between;align-items:center;">
+            <label class="btn btn-outline-blue" style="cursor:pointer;">
+              📱 Use Phone Native Camera
+              <input type="file" accept="image/*" capture="environment" class="hidden" onchange="app.handleFallbackCameraCapture('${targetType}', ${idx}, this)"/>
+            </label>
+            <button class="btn btn-emerald" id="wc-snap-btn" onclick="app.snapWebcamCapture('${targetType}', ${idx})">📸 Capture Photo</button>
+          </div>
+        </div>
+      `);
+      const video = document.getElementById('wc-video');
+      const stEl = document.getElementById('wc-status');
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        if (stEl) stEl.textContent = !window.isSecureContext
+          ? 'Live webcam needs HTTPS or localhost (blocked on file://). Use "Phone Native Camera" button below!'
+          : 'Live webcam unsupported. Use "Phone Native Camera" button below.';
+        return;
+      }
+      try {
+        let stream;
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+        } catch (err) {
+          stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+        }
+        window._camStream = stream;
+        video.srcObject = stream;
+        await video.play().catch(() => {});
+        if (stEl) stEl.textContent = 'Camera ready — tap Capture Photo';
+      } catch (e) {
+        if (stEl) stEl.textContent = !window.isSecureContext
+          ? 'Browser blocks live webcam on file:// links. Tap "Use Phone Native Camera" below!'
+          : 'Camera permission denied/unavailable. Tap "Use Phone Native Camera" below.';
+      }
+    },
+    async handleFallbackCameraCapture(targetType, idx, input) {
+      app.stopCamClose();
+      if (targetType === 'bespoke') {
+        await app.uploadRefPhoto(idx, input);
+      } else if (targetType === 'product') {
+        await app.editorPhotoPicked(input);
+      }
+    },
+    async snapWebcamCapture(targetType, idx) {
+      const video = document.getElementById('wc-video');
+      if (!video || !video.videoWidth || !video.videoHeight) {
+        toast('Camera not ready yet — try Phone Native Camera button');
+        return;
+      }
+      const c = document.createElement('canvas');
+      const maxD = targetType === 'product' ? 360 : 240;
+      const scale = Math.min(1, maxD / Math.max(video.videoWidth, video.videoHeight));
+      c.width = Math.max(1, Math.round(video.videoWidth * scale));
+      c.height = Math.max(1, Math.round(video.videoHeight * scale));
+      c.getContext('2d').drawImage(video, 0, 0, c.width, c.height);
+      const uri = c.toDataURL('image/jpeg', 0.8);
+      app.stopCamClose();
+      if (targetType === 'bespoke' && bespokeDraft.abayas[idx]) {
+        bespokeDraft.abayas[idx].photoDataUri = uri;
+        renderApp();
+        toast('Reference photo captured!');
+      } else if (targetType === 'product' && window._editingProd) {
+        window._editingProd.imageDataUri = uri;
+        if (window._editingProd.categoryId === 'cat_abayas') {
+          window._editingProd.sketchDataUri = await generateSobelSketchDataUri(uri, window._editingProd.sketchThreshold);
+        } else {
+          window._editingProd.sketchDataUri = '';
+        }
+        renderProductEditorModal();
+        toast('Product photo captured!');
+      }
+    },
+    requestBrowserNotifs() {
+      if (typeof Notification === 'undefined') {
+        toast('Browser Notification popups unsupported here (using In-App Bell & Chime)');
+        return;
+      }
+      Notification.requestPermission().then(perm => {
+        if (perm === 'granted') {
+          toast('Notifications Enabled!');
+          sendOsNotification('KIFAF Notifications Active', 'You will now receive New KOT & Due Date alerts.', 'perm_ok');
+        } else if (perm === 'denied') {
+          toast('Notifications blocked in browser site settings');
+        } else {
+          toast('Notification permission dismissed');
+        }
+        renderNotifUi();
+        if (document.getElementById('notif-modal-perm')) app.openNotificationsModal();
+      }).catch(() => {
+        toast('Unable to enable OS popups in this viewer; using In-App Bell & Chime');
+      });
+    },
+    dismissAlertBanner() {
+      bannerAlert = null;
+      renderNotifUi();
+    },
+    openNotificationsModal() {
+      notificationInbox.forEach(x => { x.unread = false; });
+      const stats = computeOrderProgressStats();
+      const perm = typeof Notification !== 'undefined' ? Notification.permission : 'unsupported';
+      const permHtml = perm === 'granted'
+        ? `<span class="badge badge-emerald">✓ Browser Popups Enabled</span>`
+        : perm === 'default'
+          ? `<button id="notif-modal-perm" class="btn btn-sm btn-gold" onclick="app.requestBrowserNotifs()">🔔 Enable Browser Popups</button>`
+          : perm === 'denied'
+            ? `<span class="badge badge-crimson">Blocked in Browser Settings (Enable via Lock icon in URL bar)</span>`
+            : `<span class="badge badge-amber">In-App Bell &amp; Sound Active</span>`;
+
+      showModal(`
+        <div class="modal-head"><h3>🔔 Notifications &amp; Due Date Alerts</h3><button class="btn btn-sm btn-outline" onclick="app.closeModal()">✕</button></div>
+        <div class="modal-body">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;background:var(--ivory);padding:10px 12px;border-radius:10px;border:1px solid var(--sand);">
+            <div id="notif-modal-perm-wrap">${permHtml}</div>
+            <button class="btn btn-sm btn-blue" onclick="app.testBell()">🔊 Test Bell &amp; Alert</button>
+          </div>
+          ${!window.isSecureContext && perm !== 'granted' ? `
+            <div class="muted" style="font-size:11px;background:#FFFBEB;border:1px solid var(--gold);padding:7px 10px;border-radius:8px;color:#92400E;">
+              Tip: Opening HTML from local storage (file://) restricts desktop push popups in some browsers. In-app Bell, Sound Chime &amp; Due Banner always work automatically!
+            </div>
+          ` : ''}
+
+          <div style="font-weight:900;font-size:13px;color:var(--crimson);margin-top:4px;">📅 Due Date Alerts (≤ 2 Days / Overdue: ${stats.urgent2Days.length})</div>
+          ${stats.urgent2Days.length === 0 ? `<div class="muted" style="font-size:12px;">No urgent due dates within 2 days.</div>` : stats.urgent2Days.map(info => `
+            <div onclick="app.closeModal();app.openDocPrintCenter('${info.order.id}', 'kot')" style="cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 10px;background:#FEF2F2;border:1px solid #FCA5A5;border-radius:9px;">
+              <div>
+                <div style="font-weight:800;font-size:12.5px;">#${esc(info.order.invoiceNo)} • ${esc(info.order.customerName)}</div>
+                <div class="muted" style="font-size:11px;">${esc(info.order.status)} • ${(info.order.abayas||[]).length} pc</div>
+              </div>
+              <div style="text-align:right;">
+                <div style="font-weight:800;font-size:11.5px;">${esc(info.formattedDate)}</div>
+                <span class="badge ${info.badgeClass}">${esc(info.badgeText)}</span>
+              </div>
+            </div>
+          `).join('')}
+
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px;">
+            <strong style="font-size:13px;">Recent Activity &amp; KOT Alerts (${notificationInbox.length})</strong>
+            ${notificationInbox.length ? `<button class="btn btn-sm btn-outline" onclick="app.clearNotifInbox()">Clear</button>` : ''}
+          </div>
+          ${notificationInbox.length === 0 ? `<div class="muted" style="font-size:12px;">No recent alerts yet.</div>` : notificationInbox.map(n => `
+            <div ${n.orderId ? `onclick="app.closeModal();app.openDocPrintCenter('${n.orderId}','kot')"` : ''} style="cursor:${n.orderId?'pointer':'default'};display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 10px;background:var(--ivory);border:1px solid var(--sand);border-radius:9px;">
+              <div>
+                <div style="font-weight:800;font-size:12.5px;">${esc(n.title)}</div>
+                <div class="muted" style="font-size:11.5px;">${esc(n.body)}</div>
+              </div>
+              <span class="muted" style="font-size:10.5px;flex-shrink:0;">${esc(n.ts || '')}</span>
+            </div>
+          `).join('')}
+        </div>
+      `);
+      renderNotifUi();
+    },
+    clearNotifInbox() {
+      notificationInbox.length = 0;
+      bannerAlert = null;
+      app.openNotificationsModal();
+    },
     stopCamClose() {
+      window._camLoopToken = (window._camLoopToken || 0) + 1;
       if (window._camStream) { window._camStream.getTracks().forEach(t => t.stop()); window._camStream = null; }
       closeModal();
     },
     closeModal() {
+      window._camLoopToken = (window._camLoopToken || 0) + 1;
       if (window._camStream) { window._camStream.getTracks().forEach(t => t.stop()); window._camStream = null; }
       closeModal();
     },
@@ -2668,7 +3769,8 @@
       postCloudPayload({
         type: 'POS_SALE', receiptNo: sale.receiptNo, date: sale.dateIso,
         staff: sale.staff, paymentMode: sale.paymentMode, status: 'Paid',
-        subtotal: sale.subtotal, vat: sale.vat, grossTotal: sale.grossTotal, items: sale.items
+        subtotal: sale.subtotal.toFixed(2), vat: sale.vat.toFixed(2), grossTotal: sale.grossTotal.toFixed(2),
+        items: sale.items, itemsJson: JSON.stringify(sale.items || [])
       });
       app.openPosReceiptModal(sale.id);
     },
@@ -2676,6 +3778,21 @@
       const s = db.retailSales.find(x => x.id === saleId);
       if (!s) return;
       const isRef = s.status === 'Refunded';
+      lastPrintDoc = {
+        title: 'KIFAF_POS_' + s.receiptNo,
+        html: `<div class="print-doc" style="max-width:340px;margin:0 auto;">
+          <div style="text-align:center;border-bottom:1px dashed #000;padding-bottom:6px;">
+            <strong style="font-size:15px;">${esc(db.shop.name)}</strong><br/>
+            <span style="font-size:11px;">TRN: ${esc(db.shop.trn)} • ${esc(s.receiptNo)}</span>
+          </div>
+          ${(s.items||[]).map(i => `<div style="display:flex;justify-content:space-between;font-size:12px;margin-top:4px;"><span>${i.qty}× ${esc(i.name)}</span><span>${(i.price*i.qty).toFixed(2)}</span></div>`).join('')}
+          <div style="border-top:1px dashed #000;margin-top:8px;padding-top:6px;font-size:12px;">
+            <div style="display:flex;justify-content:space-between;"><span>Subtotal</span><span>${money(s.subtotal)}</span></div>
+            <div style="display:flex;justify-content:space-between;"><span>5% VAT</span><span>${money(s.vat)}</span></div>
+            <div style="display:flex;justify-content:space-between;font-weight:900;"><span>TOTAL</span><span>${money(s.grossTotal)}</span></div>
+          </div>
+        </div>`
+      };
       showModal(`
         <div class="modal-head"><h3>POS Tax Receipt • ${esc(s.receiptNo)}</h3><button class="btn btn-sm btn-outline" onclick="app.closeModal()">✕</button></div>
         <div class="modal-body">
@@ -2698,9 +3815,30 @@
         </div>
         <div class="modal-foot">
           <button class="btn btn-emerald" onclick="app.whatsappPos('${s.id}')">WhatsApp</button>
+          <button class="btn btn-outline-blue" onclick="app.downloadLastPrint()">⬇ Save Print</button>
           <button class="btn btn-blue" onclick="app.printPosReceipt('${s.id}')">🖨 Print / PDF</button>
         </div>
       `);
+    },
+    openPrintWindow() {
+      if (!lastPrintDoc.html) { toast('Nothing ready to print'); return; }
+      const fullHtml = buildStandalonePrintHtml(lastPrintDoc.html, lastPrintDoc.title || 'KIFAF Print');
+      const win = window.open('', '_blank');
+      if (win) {
+        win.document.open();
+        win.document.write(fullHtml);
+        win.document.close();
+        try { win.focus(); } catch (e) {}
+      } else {
+        app.downloadLastPrint();
+        toast('Popup blocked — downloaded printable HTML file instead');
+      }
+    },
+    downloadLastPrint() {
+      if (!lastPrintDoc.html) { toast('Nothing ready to download'); return; }
+      const safeName = String(lastPrintDoc.title || 'KIFAF_Document').replace(/[^a-zA-Z0-9_\-]+/g, '_');
+      downloadTextFile(safeName + '.html', buildStandalonePrintHtml(lastPrintDoc.html, lastPrintDoc.title), 'text/html');
+      toast('Printable file downloaded — open in Chrome/Safari to Print or Save PDF');
     },
     printPosReceipt(saleId) {
       const s = db.retailSales.find(x => x.id === saleId);
@@ -2718,7 +3856,7 @@
             <div style="display:flex;justify-content:space-between;font-weight:900;"><span>TOTAL</span><span>${money(s.grossTotal)}</span></div>
           </div>
         </div>
-      `);
+      `, 'KIFAF_POS_' + s.receiptNo);
     },
     whatsappPos(saleId) {
       const s = db.retailSales.find(x => x.id === saleId);
@@ -2762,7 +3900,11 @@
         if (p) p.stock += (Number(it.qty) || 1);
       });
       saveState(); renderApp(); app.openPosBillsModal();
-      postCloudPayload({ type: 'POS_REFUNDED', receiptNo: s.receiptNo });
+      postCloudPayload({
+        type: 'POS_REFUNDED', receiptNo: s.receiptNo, status: 'Refunded',
+        refundAmount: Number(s.grossTotal || 0).toFixed(2),
+        refundReason: 'Customer Refund', refundedDate: new Date().toISOString()
+      });
       toast('POS Bill refunded & stock restored');
     },
     deletePosSale(saleId) {
@@ -2771,9 +3913,11 @@
       if (idx < 0) return;
       const target = db.retailSales[idx];
       if (!confirm(`Permanently delete POS bill ${target.receiptNo}?`)) return;
+      if (!Array.isArray(db.deletedBills)) db.deletedBills = [];
+      db.deletedBills.push(normalizeBillKey(target.receiptNo));
       db.retailSales.splice(idx, 1);
       saveState(); renderApp(); app.openPosBillsModal();
-      postCloudPayload({ type: 'BILL_DELETED', receiptNo: target.receiptNo });
+      postCloudPayload({ type: 'BILL_DELETED', billType: 'POS', billId: target.receiptNo, receiptNo: target.receiptNo });
       toast('POS bill deleted');
     },
 
@@ -2907,9 +4051,22 @@
       db.orders.unshift(order);
       saveState();
       playKotChime();
+      pushNotificationItem({
+        key: 'kot_' + order.invoiceNo,
+        kind: 'kot',
+        orderId: order.id,
+        title: `New KOT Ticket • #${order.invoiceNo}`,
+        body: `${order.customerName} (${order.abayas.length} pc) • Due ${order.dueDate}`
+      });
+      bannerAlert = {
+        title: `New Cutting KOT • #${order.invoiceNo}`,
+        body: `${order.customerName} (${order.abayas.length} pc)`
+      };
+      sendOsNotification('KIFAF New Cutting KOT!', `#${order.invoiceNo} • ${order.customerName}`, 'kot_' + order.invoiceNo);
       postCloudPayload(orderToCloudPayload(order));
       bespokeDraft = createFreshDraft();
       renderApp();
+      checkAndToastDueAlerts(false);
       app.openDocPrintCenter(order.id, 'all');
       toast('Order #' + order.invoiceNo + ' sent to Cutting KOT');
     },
@@ -2919,7 +4076,17 @@
     setOrdersFilter(f) { ordersFilter = f; renderApp(); },
     toggleDueShowAll() { dueShowAll = !dueShowAll; renderApp(); },
     setKotFilter(f) { kotFilter = f; renderApp(); },
-    testBell() { playKotChime(); toast('KOT Bell Tested'); },
+    testBell() {
+      playKotChime();
+      if (typeof Notification !== 'undefined') {
+        if (Notification.permission === 'granted') {
+          sendOsNotification('KIFAF Bell Test', 'Notifications & sound alerts are working!', 'test_' + Date.now());
+        } else if (Notification.permission === 'default') {
+          app.requestBrowserNotifs();
+        }
+      }
+      toast('KOT Bell & Notification Tested');
+    },
     advanceStatus(orderId, nextStatus) {
       const o = db.orders.find(x => x.id === orderId);
       if (!o) return;
@@ -2963,9 +4130,17 @@
       const o = db.orders.find(x => x.id === orderId);
       if (!o) return;
       if (!confirm(`Mark Order #${o.invoiceNo} (${money(o.grossTotal)}) as REFUNDED?`)) return;
+      const refIso = new Date().toISOString();
+      o.refundAmount = o.advancePaid || o.grossTotal;
+      o.refundReason = 'Customer Refund';
+      o.refundedDateIso = refIso;
       o.status = 'Refunded'; o.advancePaid = 0; o.balanceDue = 0;
       saveState(); renderApp();
-      postCloudPayload({ type: 'ORDER_REFUNDED', invoiceNo: o.invoiceNo });
+      postCloudPayload({
+        type: 'ORDER_REFUNDED', invoiceNo: o.invoiceNo, status: 'Refunded',
+        refundAmount: Number(o.refundAmount || 0).toFixed(2),
+        refundReason: o.refundReason, refundedDate: refIso
+      });
       toast('Order #' + o.invoiceNo + ' refunded');
     },
     deleteOrderConfirm(orderId) {
@@ -2974,16 +4149,19 @@
       if (idx < 0) return;
       const o = db.orders[idx];
       if (!confirm(`Permanently DELETE Order #${o.invoiceNo}?`)) return;
+      if (!Array.isArray(db.deletedBills)) db.deletedBills = [];
+      db.deletedBills.push(normalizeBillKey(o.invoiceNo));
       db.orders.splice(idx, 1);
       saveState(); renderApp();
-      postCloudPayload({ type: 'BILL_DELETED', invoiceNo: o.invoiceNo });
+      postCloudPayload({ type: 'BILL_DELETED', billType: 'BESPOKE', billId: o.invoiceNo, invoiceNo: o.invoiceNo });
       toast('Order #' + o.invoiceNo + ' deleted');
     },
     openCustomerDetail(key) {
       const c = buildCustomerSummaries().find(x => x.key === key);
       if (!c) return;
       const m = c.lastMeasurements || {};
-      const cleanPhone = String(c.mobile || '').replace(/\D/g, '');
+      const cleanPhone = sanitizePhoneForWa(c.mobile);
+      const greet = encodeURIComponent(`✨ *${db.shop.name}* ✨\nDear *${c.customerName}*, warm greetings from *${db.shop.name}*!\n──────────\nعزيزتنا *${c.customerName}*، تحية طيبة من *${db.shop.nameAr || db.shop.name}* ✨🤍`);
       showModal(`
         <div class="modal-head"><h3>${esc(c.customerName)} ${vipBadgeHtml(c.vipTier)}</h3><button class="btn btn-sm btn-outline" onclick="app.closeModal()">✕</button></div>
         <div class="modal-body">
@@ -3004,7 +4182,7 @@
           `).join('')}
         </div>
         <div class="modal-foot">
-          ${cleanPhone ? `<a class="btn btn-emerald" target="_blank" href="https://wa.me/${cleanPhone}">WhatsApp Client</a>` : ''}
+          ${cleanPhone ? `<a class="btn btn-emerald" target="_blank" href="https://wa.me/${cleanPhone}?text=${greet}">WhatsApp Client</a>` : ''}
           <button class="btn btn-gold" onclick="app.closeModal();app.startOrderForCustomer('${esc(c.key)}')">+ New Order</button>
         </div>
       `);
@@ -3018,6 +4196,8 @@
       if (!o) return;
       const allowedTabs = isCuttingMaster() ? [['kot', 'Cutting Gate Pass']] : [['all', 'All 3 Copies'], ['customer', 'Customer Copy'], ['kot', 'Cutting Gate Pass'], ['delivery', 'Delivery Slip']];
       if (isCuttingMaster() && tab !== 'kot') tab = 'kot';
+      const docHtml = buildDocHtml(o, tab);
+      lastPrintDoc = { html: docHtml, title: 'KIFAF_Order_' + o.invoiceNo + '_' + tab };
       showModal(`
         <div class="modal-head"><h3>3-in-1 Print Center • #${esc(o.invoiceNo)}</h3><button class="btn btn-sm btn-outline" onclick="app.closeModal()">✕</button></div>
         <div class="modal-body">
@@ -3025,27 +4205,37 @@
             ${allowedTabs.map(([k, lbl]) => `<button class="pill ${tab === k ? 'active' : ''}" onclick="app.openDocPrintCenter('${o.id}', '${k}')">${lbl}</button>`).join('')}
           </div>
           <div style="border:1px solid var(--sand);border-radius:12px;padding:12px;background:var(--ivory);max-height:430px;overflow-y:auto;">
-            ${buildDocHtml(o, tab)}
+            ${docHtml}
           </div>
         </div>
         <div class="modal-foot">
           <button class="btn btn-emerald" onclick="app.whatsappOrder('${o.id}', '${tab}')">WhatsApp</button>
+          ${!isCuttingMaster() ? `<button class="btn btn-outline-emerald" onclick="app.whatsappCustomerStatus('${o.id}')">📲 ${o.status === 'Ready Pickup' ? 'WA Ready ✨' : 'WA Status (EN+AR)'}</button>` : ''}
+          <button class="btn btn-outline-blue" onclick="app.downloadLastPrint()">⬇ Save Print</button>
           <button class="btn btn-blue" onclick="app.printOrderDoc('${o.id}', '${tab}')">🖨 Print / Save PDF</button>
         </div>
       `, true);
     },
     printOrderDoc(orderId, tab) {
       const o = db.orders.find(x => x.id === orderId);
-      if (o) triggerPrintHtml(buildDocHtml(o, tab));
+      if (o) triggerPrintHtml(buildDocHtml(o, tab), 'KIFAF_Order_' + o.invoiceNo + '_' + tab);
+    },
+    whatsappCustomerStatus(orderId) {
+      const o = db.orders.find(x => x.id === orderId);
+      if (!o) return;
+      const msg = buildBilingualOrderWaMsg(o);
+      const ph = sanitizePhoneForWa(o.mobile);
+      if (!ph) toast('Customer mobile missing — choose contact in WhatsApp');
+      window.open(`https://wa.me/${ph}?text=${encodeURIComponent(msg)}`, '_blank');
     },
     whatsappOrder(orderId, tab) {
       const o = db.orders.find(x => x.id === orderId);
       if (!o) return;
       const lines = tab === 'kot'
         ? `${db.shop.name} CUTTING KOT #${o.invoiceNo}\nDue: ${o.dueDate}\n` + (o.abayas||[]).map((a,i) => `Piece ${i+1}: ${a.modelNumber} (${a.fabric}) L:${a.length}" C:${a.chest}" W:${a.waist}"`).join('\n')
-        : `${db.shop.name} Invoice #${o.invoiceNo}\nCustomer: ${o.customerName}\nTotal: ${money(o.grossTotal)} | Paid: ${money(o.advancePaid)} | Balance: ${money(o.balanceDue)}\nDue: ${o.dueDate}`;
-      const ph = String(o.mobile || '').replace(/\D/g, '');
-      window.open(`https://wa.me/${tab === 'kot' ? '' : ph}?text=${encodeURIComponent(lines)}`, '_blank');
+        : buildBilingualOrderWaMsg(o);
+      const ph = tab === 'kot' ? '' : sanitizePhoneForWa(o.mobile);
+      window.open(`https://wa.me/${ph}?text=${encodeURIComponent(lines)}`, '_blank');
     },
     zoomImage(title, src) {
       showModal(`
@@ -3109,7 +4299,7 @@
             ${mExp.map(e => `<tr><td>${esc(e.title)}</td><td>${esc(e.category)}</td><td>${esc(e.paymentMode)}</td><td>${e.vatAmount.toFixed(2)}</td><td>${e.amount.toFixed(2)}</td></tr>`).join('') || '<tr><td colspan="5">None</td></tr>'}
           </table>
         </div>
-      `);
+      `, 'KIFAF_Monthly_VAT_Report_' + vatYearMonth);
     },
     downloadMonthlyCsv() {
       const mOrd = db.orders.filter(o => o.status !== 'Refunded' && matchesYearMonth(o.dateIso, o.createdAtMillis, vatYearMonth));
@@ -3164,20 +4354,28 @@
         vatAmount: incVat ? Number((amount * (5 / 105)).toFixed(2)) : 0,
         paymentMode: document.getElementById('exp-mode').value,
         notes: document.getElementById('exp-notes').value.trim(),
+        staff: activeStaff?.name || 'Admin',
         dateIso: new Date().toISOString(),
         createdAtMillis: Date.now()
       };
       db.expenses.unshift(exp);
       saveState(); closeModal(); renderApp();
-      postCloudPayload({ type: 'EXPENSE', expenseId: exp.id, title: exp.title, category: exp.category, amount: exp.amount, vatAmount: exp.vatAmount, paymentMode: exp.paymentMode, notes: exp.notes, date: exp.dateIso });
+      postCloudPayload({
+        type: 'EXPENSE', id: exp.id, expenseId: exp.id,
+        title: exp.title, category: exp.category,
+        amount: Number(exp.amount).toFixed(2), vatAmount: Number(exp.vatAmount).toFixed(2),
+        paymentMode: exp.paymentMode, notes: exp.notes, staff: exp.staff, date: exp.dateIso
+      });
       toast('Expense logged');
     },
     deleteExpenseConfirm(id) {
       if (!isAdmin()) { toast('Owner PIN required'); return; }
       if (!confirm('Delete this expense entry?')) return;
+      if (!Array.isArray(db.deletedBills)) db.deletedBills = [];
+      db.deletedBills.push(normalizeBillKey(id));
       db.expenses = db.expenses.filter(e => e.id !== id);
       saveState(); renderApp();
-      postCloudPayload({ type: 'EXPENSE_DELETED', expenseId: id });
+      postCloudPayload({ type: 'EXPENSE_DELETED', billType: 'EXPENSE', billId: id, id: id, expenseId: id });
       toast('Expense deleted');
     },
 
@@ -3279,6 +4477,16 @@
     openBarcodePrinter(prodId) {
       const p = db.products.find(x => x.id === prodId) || db.products[0];
       if (!p) return;
+      lastPrintDoc = {
+        title: 'KIFAF_Tag_' + p.modelNumber,
+        html: `<div style="width:240px;border:1px solid #000;padding:8px;text-align:center;margin:8px;">
+          <strong style="font-size:12px;">${esc(db.shop.name)}</strong><br/>
+          <span style="font-size:11px;">${esc(p.modelNumber)} • ${esc(p.name)}</span>
+          ${renderBarcodeSvg(p.barcode, 48)}
+          <div style="font-size:10px;letter-spacing:2px;">${esc(p.barcode)}</div>
+          <strong style="font-size:12px;">${money(p.sellPrice)}</strong>
+        </div>`
+      };
       showModal(`
         <div class="modal-head"><h3>Barcode Label Printer • ${esc(p.modelNumber)}</h3><button class="btn btn-sm btn-outline" onclick="app.closeModal()">✕</button></div>
         <div class="modal-body">
@@ -3296,6 +4504,7 @@
           </div>
         </div>
         <div class="modal-foot">
+          <button class="btn btn-outline-blue" onclick="app.downloadLastPrint()">⬇ Save Tag</button>
           <button class="btn btn-blue" onclick="app.printBarcodeTag('${p.id}')">🖨 Print Barcode Tag</button>
         </div>
       `);
@@ -3311,7 +4520,7 @@
           <div style="font-size:10px;letter-spacing:2px;">${esc(p.barcode)}</div>
           <strong style="font-size:12px;">${money(p.sellPrice)}</strong>
         </div>
-      `);
+      `, 'KIFAF_Tag_' + p.modelNumber);
     },
 
     // SETTINGS
@@ -3336,11 +4545,31 @@
       if (!db.shop.webhookUrl) { toast('Enter Webhook URL first'); return; }
       toast('Backing up & syncing with Google Sheets...');
       for (const o of db.orders) await postCloudPayload(orderToCloudPayload(o));
-      for (const s of db.retailSales) await postCloudPayload({ type: 'POS_SALE', receiptNo: s.receiptNo, date: s.dateIso, staff: s.staff, paymentMode: s.paymentMode, status: s.status, subtotal: s.subtotal, vat: s.vat, grossTotal: s.grossTotal, items: s.items });
-      for (const e of db.expenses) await postCloudPayload({ type: 'EXPENSE', expenseId: e.id, title: e.title, category: e.category, amount: e.amount, vatAmount: e.vatAmount, paymentMode: e.paymentMode, notes: e.notes, date: e.dateIso });
+      for (const s of db.retailSales) await postCloudPayload({
+        type: 'POS_SALE', receiptNo: s.receiptNo, date: s.dateIso,
+        staff: s.staff, paymentMode: s.paymentMode, status: s.status,
+        subtotal: Number(s.subtotal || 0).toFixed(2), vat: Number(s.vat || 0).toFixed(2), grossTotal: Number(s.grossTotal || 0).toFixed(2),
+        items: s.items, itemsJson: JSON.stringify(s.items || [])
+      });
+      for (const e of db.expenses) await postCloudPayload({
+        type: 'EXPENSE', id: e.id, expenseId: e.id, title: e.title, category: e.category,
+        amount: Number(e.amount || 0).toFixed(2), vatAmount: Number(e.vatAmount || 0).toFixed(2),
+        paymentMode: e.paymentMode, notes: e.notes, staff: e.staff || 'Admin', date: e.dateIso
+      });
       await syncCloudNow(false);
     },
     syncCloudNow() { syncCloudNow(false); },
+    restoreEmbeddedSnapshot() {
+      const imp = window.__KIFAF_IMPORTED_STATE__;
+      if (!imp) return;
+      if (!confirm('Reload exact data & catalog saved inside this HTML file?')) return;
+      const def = createInitialState();
+      db = mergeImportedSnapshot({ ...def, products: [], orders: [], retailSales: [], expenses: [], deletedBills: [] }, imp);
+      saveState();
+      renderApp();
+      toast('Exact Android app data loaded from HTML!');
+      syncCloudNow(true);
+    },
     addStaffMember() {
       const name = document.getElementById('new-st-name').value.trim();
       const pin = document.getElementById('new-st-pin').value.replace(/\D/g, '').slice(0, 4);
@@ -3451,11 +4680,18 @@
         </div>
         <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;background:var(--ivory);padding:10px;border-radius:10px;margin-top:8px;">
           <div style="text-align:center;">
-            <img src="${p.imageDataUri || ''}" style="width:90px;height:90px;object-fit:contain;background:#fff;border:1px solid var(--sand);border-radius:8px;display:${p.imageDataUri?'block':'none'};"/>
-            <label class="btn btn-sm btn-outline-blue" style="margin-top:6px;cursor:pointer;">
-              📷 Upload Photo
-              <input type="file" accept="image/*" class="hidden" onchange="app.editorPhotoPicked(this)"/>
-            </label>
+            <img src="${p.imageDataUri || ''}" style="width:90px;height:90px;object-fit:contain;background:#fff;border:1px solid var(--sand);border-radius:8px;margin:0 auto;display:${p.imageDataUri?'block':'none'};"/>
+            <div style="display:flex;gap:5px;margin-top:6px;justify-content:center;flex-wrap:wrap;">
+              <label class="btn btn-sm btn-blue" style="cursor:pointer;">
+                📷 Camera
+                <input type="file" accept="image/*" capture="environment" class="hidden" onchange="app.editorPhotoPicked(this)"/>
+              </label>
+              <label class="btn btn-sm btn-outline-blue" style="cursor:pointer;">
+                🖼 File
+                <input type="file" accept="image/*" class="hidden" onchange="app.editorPhotoPicked(this)"/>
+              </label>
+              <button type="button" class="btn btn-sm btn-outline" onclick="app.openWebcamCaptureModal('product', 0)" title="Live Webcam">💻</button>
+            </div>
           </div>
           ${isAbaya ? `
             <div style="flex:1;min-width:170px;">
@@ -3478,32 +4714,133 @@
     updateEditorVatPreview();
   }
 
+  async function decodeBarcodeFromImageFile(file) {
+    return new Promise((resolve) => {
+      const img = new Image();
+      const url = URL.createObjectURL(file);
+      img.onload = async () => {
+        try {
+          if ('BarcodeDetector' in window) {
+            try {
+              const det = new BarcodeDetector({ formats: ['code_39', 'code_128', 'ean_13', 'ean_8', 'upc_a', 'upc_e', 'qr_code'] });
+              const found = await det.detect(img);
+              if (found && found.length && found[0].rawValue) {
+                URL.revokeObjectURL(url);
+                resolve(found[0].rawValue);
+                return;
+              }
+            } catch (e) {}
+          }
+          const c = document.createElement('canvas');
+          const maxDim = 960;
+          const sc = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+          c.width = Math.max(60, Math.round((img.width || 320) * sc));
+          c.height = Math.max(60, Math.round((img.height || 240) * sc));
+          const ctx = c.getContext('2d', { willReadFrequently: true });
+          ctx.drawImage(img, 0, 0, c.width, c.height);
+          URL.revokeObjectURL(url);
+          resolve(decodeBarcodeFromCanvas(c, ctx));
+        } catch (e) {
+          URL.revokeObjectURL(url);
+          resolve(null);
+        }
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); resolve(null); };
+      img.src = url;
+    });
+  }
+
   async function startCameraBarcodeLoop() {
     const video = document.getElementById('cam-video');
     const stEl = document.getElementById('cam-status');
+    const token = (window._camLoopToken = (window._camLoopToken || 0) + 1);
+
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      if (stEl) {
+        stEl.textContent = !window.isSecureContext
+          ? 'Live camera needs HTTPS/localhost (blocked on file://). Use "📷 Snap Barcode Photo" below!'
+          : 'Live camera unavailable here. Use "📷 Snap Barcode Photo" or type code below!';
+      }
+      return;
+    }
+
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+      let stream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
+          audio: false
+        });
+      } catch (constraintErr) {
+        stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+      }
+      if (token !== window._camLoopToken) {
+        stream.getTracks().forEach(t => t.stop());
+        return;
+      }
       window._camStream = stream;
       video.srcObject = stream;
-      if ('BarcodeDetector' in window) {
-        stEl.textContent = 'Point camera at barcode...';
-        const detector = new BarcodeDetector({ formats: ['code_39', 'code_128', 'ean_13', 'qr_code'] });
-        const tick = async () => {
-          if (!window._camStream) return;
-          try {
-            const codes = await detector.detect(video);
-            if (codes.length && codes[0].rawValue) {
-              if (app.scanBarcodeCode(codes[0].rawValue)) { app.stopCamClose(); return; }
-            }
-          } catch (e) {}
-          requestAnimationFrame(tick);
-        };
-        requestAnimationFrame(tick);
-      } else {
-        stEl.textContent = 'Camera preview active (enter or USB-scan code below if browser lacks BarcodeDetector)';
+      await video.play().catch(() => {});
+
+      const detector = ('BarcodeDetector' in window)
+        ? new BarcodeDetector({ formats: ['code_39', 'code_128', 'ean_13', 'ean_8', 'upc_a', 'upc_e', 'qr_code'] })
+        : null;
+
+      if (stEl) {
+        stEl.textContent = detector
+          ? 'Point camera at barcode (Auto Scan Ready)...'
+          : 'Offline Code 39 & EAN-13 live scanner active — hold barcode inside frame...';
       }
+
+      const workCanvas = document.createElement('canvas');
+      const workCtx = workCanvas.getContext('2d', { willReadFrequently: true });
+      let lastMissAt = 0;
+      let lastScannedCode = '';
+      let lastScannedAt = 0;
+
+      const tick = async () => {
+        if (!window._camStream || token !== window._camLoopToken) return;
+        let detected = null;
+        if (video.readyState >= 2 && video.videoWidth > 40) {
+          if (detector) {
+            try {
+              const codes = await detector.detect(video);
+              if (codes.length && codes[0].rawValue) detected = codes[0].rawValue;
+            } catch (e) {}
+          }
+          if (!detected && Date.now() - lastMissAt > 180) {
+            lastMissAt = Date.now();
+            const vw = video.videoWidth, vh = video.videoHeight;
+            const sc = Math.min(1, 720 / Math.max(vw, vh));
+            workCanvas.width = Math.max(80, Math.round(vw * sc));
+            workCanvas.height = Math.max(60, Math.round(vh * sc));
+            workCtx.drawImage(video, 0, 0, workCanvas.width, workCanvas.height);
+            detected = decodeBarcodeFromCanvas(workCanvas, workCtx);
+          }
+        }
+        if (detected) {
+          const now = Date.now();
+          if (detected !== lastScannedCode || now - lastScannedAt > 2000) {
+            lastScannedCode = detected;
+            lastScannedAt = now;
+            if (stEl) stEl.textContent = 'Scanned: ' + detected;
+            const cont = document.getElementById('scan-cont-chk')?.checked;
+            const matched = app.scanBarcodeCode(detected, false, true);
+            if (matched && !cont) {
+              setTimeout(() => app.stopCamClose(), 320);
+              return;
+            }
+          }
+        }
+        setTimeout(() => requestAnimationFrame(tick), 90);
+      };
+      requestAnimationFrame(tick);
     } catch (e) {
-      if (stEl) stEl.textContent = 'Camera unavailable in this browser. Type or USB-scan barcode below.';
+      if (stEl) {
+        stEl.textContent = !window.isSecureContext
+          ? 'Browser blocks live camera on file:// — tap "📷 Snap Barcode Photo" below!'
+          : 'Camera permission denied or busy. Tap "📷 Snap Barcode Photo" or type code below.';
+      }
     }
   }
 
@@ -3517,18 +4854,31 @@
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
   }
 
-  // BOOT
+  // BOOT & BACKGROUND 2-WAY CLOUD SYNC
   try {
     const savedSess = JSON.parse(localStorage.getItem(SESSION_KEY) || sessionStorage.getItem(SESSION_KEY) || 'null');
     if (savedSess?.staffId) {
       const st = db.staff.find(x => x.id === savedSess.staffId);
       if (st) {
         unlockWithStaff(st);
-        return;
+      } else {
+        renderPinScreen();
       }
+    } else {
+      renderPinScreen();
     }
-  } catch (e) {}
-  renderPinScreen();
+  } catch (e) {
+    renderPinScreen();
+  }
+  if (justHydratedSnapshot) {
+    setTimeout(() => toast('All data, catalog & drawings loaded from shared HTML!'), 300);
+  }
+  setTimeout(() => syncCloudNow(true), 600);
+  setInterval(() => {
+    if (activeStaff && document.visibilityState !== 'hidden') {
+      syncCloudNow(true);
+    }
+  }, 15000);
 })();
 </script>
 </body>

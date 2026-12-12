@@ -434,7 +434,10 @@ fun KifafAtelierApp(vm: AtelierViewModel = viewModel()) {
                                 onAddStaff = vm::addStaffMember,
                                 onUpdateStaffPin = vm::updateStaffPin,
                                 onDeleteStaff = vm::deleteStaff,
-                                onBuildExportHtml = vm::buildExportHtmlString
+                                onBuildExportHtml = vm::buildExportHtmlString,
+                                onBuildFullBackupJson = vm::buildFullBackupJsonString,
+                                onInspectBackupJson = vm::inspectBackupJson,
+                                onRestoreBackupJson = vm::restoreFullBackupJson
                             )
                         }
                     }

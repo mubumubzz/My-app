@@ -112,4 +112,31 @@ interface AtelierDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertDeletedBill(entry: DeletedBillEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAllDeletedBills(list: List<DeletedBillEntity>)
+
+    @Query("DELETE FROM staff")
+    suspend fun clearStaff()
+
+    @Query("DELETE FROM tailors")
+    suspend fun clearTailors()
+
+    @Query("DELETE FROM categories")
+    suspend fun clearCategories()
+
+    @Query("DELETE FROM products")
+    suspend fun clearProducts()
+
+    @Query("DELETE FROM orders")
+    suspend fun clearOrders()
+
+    @Query("DELETE FROM retail_sales")
+    suspend fun clearRetailSales()
+
+    @Query("DELETE FROM expenses")
+    suspend fun clearExpenses()
+
+    @Query("DELETE FROM deleted_bills")
+    suspend fun clearDeletedBills()
 }

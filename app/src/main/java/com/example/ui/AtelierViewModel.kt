@@ -25,6 +25,7 @@ import com.example.data.StaffEntity
 import com.example.data.TailorEntity
 import com.example.data.UaeMeasurements
 import com.example.util.AtelierPrintManager
+import com.example.util.BackupSummary
 import com.example.util.CanvasStroke
 import com.example.util.DocPrintTab
 import com.example.util.DueDateUtils
@@ -1519,4 +1520,26 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
     }
 
     suspend fun buildExportHtmlString(): String = repo.buildExportHtml()
+
+    suspend fun buildFullBackupJsonString(): String = repo.exportFullBackupJson()
+
+    fun inspectBackupJson(rawJson: String): Result<BackupSummary> = repo.inspectBackupJson(rawJson)
+
+    suspend fun restoreFullBackupJson(rawJson: String): Result<BackupSummary> {
+        val res = repo.restoreFullBackupJson(rawJson)
+        res.onSuccess { summary ->
+            _docPrintOrder.value = null
+            _settlementOrder.value = null
+            _receiptModalSale.value = null
+            _productEditor.value = ProductEditorState()
+            _barcodePrinter.value = BarcodePrinterState()
+            resetBespokeDraft()
+            emitToast(
+                "Backup restored: ${summary.ordersCount} orders, ${summary.productsCount} catalog items, ${summary.retailSalesCount} POS bills!"
+            )
+        }.onFailure { err ->
+            emitToast("Restore failed: ${err.message ?: "Invalid backup file"}")
+        }
+        return res
+    }
 }

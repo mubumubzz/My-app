@@ -1,6 +1,8 @@
 package com.example.data
 
 import android.content.Context
+import com.example.util.BackupSummary
+import com.example.util.FullBackupManager
 import com.example.util.HtmlReplicaExporter
 import com.example.util.SketchAndImageUtils
 import com.squareup.moshi.Moshi
@@ -127,6 +129,21 @@ class AtelierRepository(
     suspend fun saveProduct(product: ProductEntity) = dao.upsertProduct(product)
 
     suspend fun buildExportHtml(): String = HtmlReplicaExporter.buildExportHtml(context, dao, this)
+
+    suspend fun exportFullBackupJson(): String =
+        FullBackupManager.exportFullBackupJson(context, dao, this)
+
+    fun inspectBackupJson(rawJson: String): Result<BackupSummary> =
+        FullBackupManager.inspectBackupJson(rawJson)
+
+    suspend fun restoreFullBackupJson(rawJson: String): Result<BackupSummary> =
+        FullBackupManager.restoreFromBackupJson(
+            context = context,
+            db = AppDatabase.getInstance(context),
+            dao = dao,
+            repo = this,
+            rawJson = rawJson
+        )
 
     private fun buildExpensePayload(expense: ExpenseEntity): Map<String, Any?> = mapOf(
         "type" to "EXPENSE",

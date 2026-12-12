@@ -36,11 +36,14 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Checkroom
+import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.CloudSync
+import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -114,6 +117,7 @@ import com.example.ui.theme.PureWhite
 import com.example.ui.theme.SandBorder
 import com.example.ui.theme.SlateBorder
 import com.example.util.AtelierPrintManager
+import com.example.util.BackupSummary
 import com.example.util.DueDateUtils
 import java.io.File
 import java.text.SimpleDateFormat
@@ -1029,7 +1033,10 @@ fun SettingsScreen(
     onAddStaff: (name: String, pin: String, role: String) -> Unit,
     onUpdateStaffPin: (StaffEntity, String) -> Unit,
     onDeleteStaff: (String) -> Unit,
-    onBuildExportHtml: suspend () -> String
+    onBuildExportHtml: suspend () -> String,
+    onBuildFullBackupJson: suspend () -> String,
+    onInspectBackupJson: (String) -> Result<BackupSummary>,
+    onRestoreBackupJson: suspend (String) -> Result<BackupSummary>
 ) {
     var name by remember(shop.name) { mutableStateOf(shop.name) }
     var nameAr by remember(shop.nameAr) { mutableStateOf(shop.nameAr) }
@@ -1045,12 +1052,64 @@ fun SettingsScreen(
 
     var staffToDelete by remember { mutableStateOf<StaffEntity?>(null) }
     var isExportingHtml by remember { mutableStateOf(false) }
+    var isWorkingBackup by remember { mutableStateOf(false) }
+    var pendingRestore by remember { mutableStateOf<Pair<String, BackupSummary>?>(null) }
 
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val logoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri -> if (uri != null) onUploadLogo(uri) }
+
+    val backupSaveLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                isWorkingBackup = true
+                val ok = runCatching {
+                    val json = onBuildFullBackupJson()
+                    withContext(Dispatchers.IO) {
+                        context.contentResolver.openOutputStream(uri)?.use { out ->
+                            out.write(json.toByteArray(Charsets.UTF_8))
+                        } ?: error("Cannot open destination file")
+                    }
+                }.isSuccess
+                isWorkingBackup = false
+                Toast.makeText(
+                    context,
+                    if (ok) "Full backup (.json) saved safely! Keep it before uninstalling." else "Could not save backup file.",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+    }
+
+    val backupRestorePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                isWorkingBackup = true
+                val readRes = runCatching {
+                    withContext(Dispatchers.IO) {
+                        context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                            ?: error("Could not read selected file")
+                    }
+                }
+                isWorkingBackup = false
+                readRes.onSuccess { rawJson ->
+                    onInspectBackupJson(rawJson).onSuccess { summary ->
+                        pendingRestore = rawJson to summary
+                    }.onFailure { err ->
+                        Toast.makeText(context, err.message ?: "Invalid backup file", Toast.LENGTH_LONG).show()
+                    }
+                }.onFailure {
+                    Toast.makeText(context, "Could not open selected backup file", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
 
     val htmlExportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("text/html")
@@ -1369,7 +1428,133 @@ fun SettingsScreen(
                 }
             }
         }
+
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = PureWhite,
+            border = BorderStroke(1.5.dp, EmeraldSuccess)
+        ) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Full Device Backup & Restore (.json)", fontWeight = FontWeight.Black, fontSize = 15.sp, color = NavyObsidian)
+                Text(
+                    text = "Uninstalling this app erases local product photos, sketches, logo, catalog stock & PINs. Save a complete backup file before deleting, and upload it here after reinstalling.",
+                    fontSize = 12.sp,
+                    color = MutedSlate
+                )
+                if (isWorkingBackup) {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = {
+                            val dateStr = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+                            backupSaveLauncher.launch("KIFAF_Couture_Backup_$dateStr.json")
+                        },
+                        enabled = !isWorkingBackup,
+                        colors = ButtonDefaults.buttonColors(containerColor = EmeraldSuccess, contentColor = PureWhite),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                        modifier = Modifier.weight(1f).height(46.dp).testTag("save_full_backup_btn")
+                    ) {
+                        Icon(Icons.Default.CloudDownload, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text("Save Backup", fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1, softWrap = false)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            scope.launch {
+                                isWorkingBackup = true
+                                runCatching {
+                                    val json = onBuildFullBackupJson()
+                                    val dateStr = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+                                    val outFile = withContext(Dispatchers.IO) {
+                                        val cacheDir = File(context.cacheDir, "shared_pdfs").apply { mkdirs() }
+                                        File(cacheDir, "KIFAF_Couture_Backup_$dateStr.json").apply {
+                                            writeText(json, Charsets.UTF_8)
+                                        }
+                                    }
+                                    val uri = FileProvider.getUriForFile(
+                                        context,
+                                        "${context.packageName}.fileprovider",
+                                        outFile
+                                    )
+                                    val intent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "application/json"
+                                        putExtra(Intent.EXTRA_STREAM, uri)
+                                        putExtra(Intent.EXTRA_SUBJECT, "${shop.name} Full Data Backup (.json)")
+                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    }
+                                    context.startActivity(Intent.createChooser(intent, "Send Backup File"))
+                                }.onFailure {
+                                    Toast.makeText(context, "Could not share backup file", Toast.LENGTH_SHORT).show()
+                                }
+                                isWorkingBackup = false
+                            }
+                        },
+                        enabled = !isWorkingBackup,
+                        border = BorderStroke(1.dp, EmeraldSuccess),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                        modifier = Modifier.weight(1f).height(46.dp).testTag("share_full_backup_btn")
+                    ) {
+                        Icon(Icons.Default.Share, contentDescription = null, tint = EmeraldSuccess, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text("Send Backup", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = EmeraldSuccess, maxLines = 1, softWrap = false)
+                    }
+                }
+                Button(
+                    onClick = { backupRestorePicker.launch(arrayOf("application/json", "text/plain", "*/*")) },
+                    enabled = !isWorkingBackup,
+                    colors = ButtonDefaults.buttonColors(containerColor = AtelierBlue, contentColor = PureWhite),
+                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("upload_restore_backup_btn")
+                ) {
+                    Icon(Icons.Default.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Upload / Restore Backup (.json)", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                }
+            }
+        }
         Spacer(modifier = Modifier.height(24.dp))
+    }
+
+    pendingRestore?.let { (rawJson, summary) ->
+        AlertDialog(
+            onDismissRequest = { if (!isWorkingBackup) pendingRestore = null },
+            title = { Text("Restore Backup?") },
+            text = {
+                Text(
+                    "Backup: ${summary.shopName}\n" +
+                        "Exported: ${summary.exportedAt}\n\n" +
+                        "• ${summary.ordersCount} Bespoke Orders (with photos & sketches)\n" +
+                        "• ${summary.productsCount} Catalog Items\n" +
+                        "• ${summary.retailSalesCount} POS Bills\n" +
+                        "• ${summary.expensesCount} Expenses\n" +
+                        "• ${summary.staffCount} Staff Accounts & PINs\n\n" +
+                        "Restoring will replace current local app data with this backup."
+                )
+            },
+            confirmButton = {
+                Button(
+                    enabled = !isWorkingBackup,
+                    onClick = {
+                        scope.launch {
+                            isWorkingBackup = true
+                            onRestoreBackupJson(rawJson)
+                            isWorkingBackup = false
+                            pendingRestore = null
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldSuccess)
+                ) { Text("Restore All Data") }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !isWorkingBackup,
+                    onClick = { pendingRestore = null }
+                ) { Text("Cancel") }
+            }
+        )
     }
 
     if (staffToDelete != null) {

@@ -3047,7 +3047,8 @@
             </div>
 
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
-              <button class="btn btn-gold" onclick="app.printMonthlyReport(true)">📑 Download / Save PDF</button>
+              <button class="btn btn-gold" onclick="app.printMonthlyReport(true)">📑 Save PDF</button>
+              <button class="btn btn-outline-blue" onclick="app.shareMonthlyPdf()">📤 AirPrint / Share PDF</button>
               <button class="btn btn-blue" onclick="app.printMonthlyReport(false)">🖨 Print Report</button>
               <button class="btn btn-outline-emerald" onclick="app.downloadMonthlyCsv()">⬇ Download Excel / CSV</button>
             </div>
@@ -3100,6 +3101,10 @@
     `;
 
     if (dashTab === 'sales') drawSalesChart(activeOrd, activePos);
+    if (dashTab === 'vat') {
+      lastPrintDoc = { html: '', title: 'KIFAF_Monthly_VAT_Report_' + vatYearMonth };
+      prewarmCurrentPdf({ kind: 'monthly', yearMonth: vatYearMonth });
+    }
   }
 
   function drawSalesChart(activeOrd, activePos) {
@@ -3239,71 +3244,879 @@
     root.innerHTML = '';
   }
 
-  // PRINTING & DOCUMENT HELPERS
+  // PRINTING & REAL OFFLINE PDF 1.4 GENERATOR
   let lastPrintDoc = { html: '', title: 'KIFAF_Print_Sheet' };
+  let lastPrintSpec = null;
+  let cachedPdfState = { key: '', blob: null, url: '', filename: '' };
 
-  function buildStandalonePrintHtml(htmlContent, title = 'KIFAF Couture Print') {
-    return `<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="UTF-8"/>
-<meta name="viewport" content="width=device-width,initial-scale=1.0"/>
-<title>${esc(title)}</title>
-<style>
-  *{box-sizing:border-box;}
-  body{margin:0;padding:14px;background:#fff;color:#0F172A;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;font-size:13px;line-height:1.4;}
-  .toolbar{display:flex;gap:8px;justify-content:flex-end;margin-bottom:12px;padding-bottom:10px;border-bottom:1px solid #E2E8F0;}
-  .tbtn{padding:9px 14px;border-radius:8px;border:none;font-weight:800;font-size:13px;cursor:pointer;}
-  .tbtn-blue{background:#1D4ED8;color:#fff;}
-  .tbtn-gold{background:#A17F3D;color:#fff;}
-  .print-doc{border:1.5px solid #0F172A;padding:14px;margin-bottom:14px;border-radius:6px;background:#fff;page-break-inside:avoid;break-inside:avoid;}
-  .print-page-break{page-break-after:always;break-after:page;}
-  .print-table{width:100%;border-collapse:collapse;margin-top:8px;font-size:11.5px;}
-  .print-table th,.print-table td{border:1px solid #CBD5E1;padding:5px 7px;text-align:left;}
-  .print-table th{background:#F1F5F9;font-weight:800;}
-  img,svg{max-width:100%;}
-  @media print{
-    body{padding:6px;-webkit-print-color-adjust:exact;print-color-adjust:exact;}
-    .toolbar{display:none!important;}
+  function isIosDevice() {
+    return /iPad|iPhone|iPod/.test(navigator.userAgent || '') ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   }
-</style>
-</head>
-<body>
-  <div class="toolbar">
-    <button class="tbtn tbtn-blue" onclick="window.print()">🖨 Print / Save PDF</button>
-    <button class="tbtn tbtn-gold" onclick="window.close()">Close</button>
-  </div>
-  ${htmlContent}
-  <script>setTimeout(function(){try{window.print();}catch(e){}}, 150);<\/script>
-</body>
-</html>`;
+  function isAppleWebViewOrStandalone() {
+    return !!(window.navigator.standalone ||
+      /CriOS|FxiOS|EdgiOS|FBAN|FBAV|Instagram|WhatsApp/i.test(navigator.userAgent || '') ||
+      location.protocol === 'file:');
   }
 
-  function openPrintFallbackModal(htmlContent, title) {
+  function safePdfFilename(title) {
+    return String(title || 'KIFAF_Document').replace(/[^a-zA-Z0-9_\-]+/g, '_') + '.pdf';
+  }
+
+  function makeA4Page() {
+    const W = 1240, H = 1754, M = 58, CW = W - M * 2;
+    const canvas = document.createElement('canvas');
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, W, H);
+    return { canvas, ctx, W, H, M, CW };
+  }
+
+  function loadPdfImage(src) {
+    return new Promise((resolve) => {
+      if (!src) { resolve(null); return; }
+      const img = new Image();
+      let settled = false;
+      const done = (val) => {
+        if (!settled) { settled = true; clearTimeout(timer); resolve(val); }
+      };
+      const timer = setTimeout(() => done(null), 2600);
+      img.onload = () => done(img);
+      img.onerror = () => done(null);
+      img.src = src;
+    });
+  }
+
+  function wrapPdfText(ctx, text, maxW) {
+    const raw = String(text ?? '');
+    if (!raw) return [''];
+    const paragraphs = raw.split(/\r?\n/);
+    const lines = [];
+    for (const para of paragraphs) {
+      const words = para.split(/\s+/);
+      let line = '';
+      for (const word of words) {
+        const test = line ? (line + ' ' + word) : word;
+        if (ctx.measureText(test).width <= maxW) {
+          line = test;
+        } else {
+          if (line) { lines.push(line); line = ''; }
+          if (ctx.measureText(word).width <= maxW) {
+            line = word;
+          } else {
+            let chunk = '';
+            for (const ch of word) {
+              if (ctx.measureText(chunk + ch).width > maxW && chunk) {
+                lines.push(chunk);
+                chunk = ch;
+              } else {
+                chunk += ch;
+              }
+            }
+            line = chunk;
+          }
+        }
+      }
+      lines.push(line);
+    }
+    return lines.length ? lines : [''];
+  }
+
+  function drawPdfRoundRect(ctx, x, y, w, h, r, fill, stroke, lineWidth = 1.5) {
+    const rad = Math.min(r, w / 2, h / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + rad, y);
+    ctx.arcTo(x + w, y, x + w, y + h, rad);
+    ctx.arcTo(x + w, y + h, x, y + h, rad);
+    ctx.arcTo(x, y + h, x, y, rad);
+    ctx.arcTo(x, y, x + w, y, rad);
+    ctx.closePath();
+    if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+    if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lineWidth; ctx.stroke(); }
+  }
+
+  async function drawPdfShopHeader(ctx, W, M, logoImg, titleRight, subRight, badgeText = '', badgeColor = '#DC2626') {
+    const CW = W - M * 2;
+    ctx.fillStyle = '#C5A059';
+    ctx.fillRect(M, M - 16, CW, 6);
+
+    const lx = M, ly = M + 4, ls = 86;
+    drawPdfRoundRect(ctx, lx, ly, ls, ls, 10, '#FAF8F5', '#C5A059', 2);
+    if (logoImg) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(lx + 4, ly + 4, ls - 8, ls - 8);
+      ctx.clip();
+      const sc = Math.min((ls - 8) / (logoImg.width || 1), (ls - 8) / (logoImg.height || 1));
+      const dw = (logoImg.width || 78) * sc, dh = (logoImg.height || 78) * sc;
+      ctx.drawImage(logoImg, lx + (ls - dw) / 2, ly + (ls - dh) / 2, dw, dh);
+      ctx.restore();
+    }
+
+    const tx = lx + ls + 18;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.fillStyle = '#0F172A';
+    ctx.font = 'bold 28px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
+    ctx.fillText(String(db.shop.name || 'KIFAF COUTURE'), tx, ly + 2);
+
+    ctx.fillStyle = '#8A6721';
+    ctx.font = 'bold 22px Tahoma, Arial, sans-serif';
+    ctx.fillText(String(db.shop.nameAr || 'كفاف كوتور'), tx, ly + 35);
+
+    ctx.fillStyle = '#475569';
+    ctx.font = '15px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
+    ctx.fillText(`${db.shop.address || ''} • Tel: ${db.shop.phone || ''}`, tx, ly + 66);
+    ctx.fillText(`UAE VAT TRN: ${db.shop.trn || '-'}`, tx, ly + 86);
+
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#0F172A';
+    ctx.font = 'bold 23px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
+    ctx.fillText(titleRight, M + CW, ly + 4);
+
+    ctx.fillStyle = '#334155';
+    ctx.font = 'bold 16px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
+    ctx.fillText(subRight, M + CW, ly + 36);
+
+    if (badgeText) {
+      ctx.font = 'bold 15px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
+      const bw = Math.max(120, ctx.measureText(badgeText).width + 26);
+      drawPdfRoundRect(ctx, M + CW - bw, ly + 64, bw, 30, 6, '#FFFFFF', badgeColor, 2.5);
+      ctx.fillStyle = badgeColor;
+      ctx.textAlign = 'center';
+      ctx.fillText(badgeText, M + CW - bw / 2, ly + 71);
+    }
+
+    const ruleY = ly + 114;
+    ctx.strokeStyle = '#0F172A';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(M, ruleY);
+    ctx.lineTo(M + CW, ruleY);
+    ctx.stroke();
+    ctx.textAlign = 'left';
+    return ruleY + 18;
+  }
+
+  function addPdfFooters(pages) {
+    const total = pages.length;
+    const stamp = `${db.shop.name} • TRN ${db.shop.trn} • Printed ${new Date().toLocaleDateString('en-GB')}`;
+    pages.forEach((p, idx) => {
+      const ctx = p.ctx;
+      ctx.strokeStyle = '#CBD5E1';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(p.M, p.H - 52);
+      ctx.lineTo(p.W - p.M, p.H - 52);
+      ctx.stroke();
+      ctx.fillStyle = '#64748B';
+      ctx.font = '14px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
+      ctx.textBaseline = 'top';
+      ctx.textAlign = 'left';
+      ctx.fillText(stamp, p.M, p.H - 42);
+      ctx.textAlign = 'right';
+      ctx.fillText(`Page ${idx + 1} of ${total}`, p.W - p.M, p.H - 42);
+      ctx.textAlign = 'left';
+    });
+  }
+
+  function drawPdfTableRow(ctx, cols, y, isHeader = false, fillColor = null) {
+    ctx.font = (isHeader ? 'bold 15px ' : '15px ') + '-apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
+    const lineH = 22;
+    const padX = 10, padY = 10;
+    const wrapped = cols.map(c => wrapPdfText(ctx, c.text, Math.max(24, c.w - padX * 2)));
+    const maxLines = Math.max(1, ...wrapped.map(l => l.length));
+    const rowH = maxLines * lineH + padY * 2;
+
+    const totalW = cols.reduce((s, c) => s + c.w, 0);
+    const startX = cols[0].x;
+    ctx.fillStyle = fillColor || (isHeader ? '#F1F5F9' : '#FFFFFF');
+    ctx.fillRect(startX, y, totalW, rowH);
+
+    ctx.strokeStyle = isHeader ? '#94A3B8' : '#CBD5E1';
+    ctx.lineWidth = isHeader ? 1.5 : 1;
+    ctx.strokeRect(startX, y, totalW, rowH);
+
+    let cx = startX;
+    cols.forEach((c, idx) => {
+      if (idx > 0) {
+        ctx.beginPath();
+        ctx.moveTo(cx, y);
+        ctx.lineTo(cx, y + rowH);
+        ctx.stroke();
+      }
+      ctx.fillStyle = c.color || '#0F172A';
+      ctx.font = ((isHeader || c.bold) ? 'bold 15px ' : '15px ') + '-apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
+      ctx.textAlign = c.align || 'left';
+      ctx.textBaseline = 'top';
+      const drawX = c.align === 'right' ? (cx + c.w - padX) : (c.align === 'center' ? cx + c.w / 2 : cx + padX);
+      wrapped[idx].forEach((ln, li) => {
+        ctx.fillText(ln, drawX, y + padY + li * lineH);
+      });
+      cx += c.w;
+    });
+    ctx.textAlign = 'left';
+    return rowH;
+  }
+
+  async function renderOrderPdfPages(o, tab = 'all') {
+    const logoSrc = db.shop.logoDataUri || ('data:image/svg+xml;utf8,' + encodeURIComponent(DEFAULT_LOGO_SVG.trim()));
+    const logoImg = await loadPdfImage(logoSrc);
+    const isRef = o.status === 'Refunded';
+    const showCustomer = tab === 'all' || tab === 'customer';
+    const showKot = tab === 'all' || tab === 'kot';
+    const showDelivery = tab === 'all' || tab === 'delivery';
+    const pages = [];
+
+    if (showCustomer) {
+      let page = makeA4Page();
+      let y = await drawPdfShopHeader(
+        page.ctx, page.W, page.M, logoImg,
+        'TAX INVOICE (CUSTOMER COPY)',
+        `Invoice #${o.invoiceNo} • Due: ${o.dueDate || '-'}`,
+        isRef ? 'REFUNDED' : String(o.status || '').toUpperCase(),
+        isRef ? '#DC2626' : (o.balanceDue <= 0.01 ? '#059669' : '#B45309')
+      );
+
+      drawPdfRoundRect(page.ctx, page.M, y, page.CW, 78, 8, '#FAF8F5', '#E2E8F0', 1.5);
+      page.ctx.fillStyle = '#0F172A';
+      page.ctx.font = 'bold 17px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
+      page.ctx.fillText(`Customer: ${o.customerName || '-'}`, page.M + 16, y + 14);
+      page.ctx.font = '15px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
+      page.ctx.fillStyle = '#334155';
+      page.ctx.fillText(`Mobile: ${o.mobile || '-'}   •   Staff: ${o.staff || '-'}   •   Payment: ${o.paymentMode || 'Cash'}`, page.M + 16, y + 44);
+      page.ctx.textAlign = 'right';
+      page.ctx.fillText(`Order Date: ${String(o.dateIso || '').slice(0, 10) || '-'}`, page.M + page.CW - 16, y + 16);
+      page.ctx.fillText(`Due Date: ${o.dueDate || '-'}`, page.M + page.CW - 16, y + 44);
+      page.ctx.textAlign = 'left';
+      y += 96;
+
+      const colsSpec = (vals, isH = false) => [
+        { x: page.M, w: 48, text: vals[0], align: 'center', bold: isH },
+        { x: page.M + 48, w: 185, text: vals[1], bold: true },
+        { x: page.M + 233, w: 220, text: vals[2] },
+        { x: page.M + 453, w: 497, text: vals[3] },
+        { x: page.M + 950, w: 174, text: vals[4], align: 'right', bold: true }
+      ];
+
+      y += drawPdfTableRow(page.ctx, colsSpec(['#', 'Model', 'Fabric', 'Measurements & Notes', 'Amount (AED)'], true), y, true);
+      const abayas = o.abayas || [];
+      for (let i = 0; i < abayas.length; i++) {
+        const a = abayas[i];
+        const measStr = `L:${a.length || '-'}" C:${a.chest || '-'}" W:${a.waist || '-'}" H:${a.hip || '-'}" SL:${a.sleeve || '-'}" AH:${a.armhole || '-'}"` +
+          (a.sheilaLength ? ` | Sheila: ${a.sheilaLength}"x${a.sheilaWidth}"` : '') +
+          (a.notes ? ` | ${a.notes}` : '');
+        if (y > page.H - 250) {
+          pages.push(page);
+          page = makeA4Page();
+          y = await drawPdfShopHeader(page.ctx, page.W, page.M, logoImg, 'TAX INVOICE (CONT.)', `Invoice #${o.invoiceNo}`);
+          y += drawPdfTableRow(page.ctx, colsSpec(['#', 'Model', 'Fabric', 'Measurements & Notes', 'Amount (AED)'], true), y, true);
+        }
+        y += drawPdfTableRow(page.ctx, colsSpec([
+          String(i + 1),
+          String(a.modelNumber || '-'),
+          String(a.fabric || '-'),
+          measStr,
+          Number(a.price || 0).toFixed(2)
+        ]), y, false, i % 2 === 1 ? '#F8FAFC' : '#FFFFFF');
+      }
+
+      if (y > page.H - 245) {
+        pages.push(page);
+        page = makeA4Page();
+        y = await drawPdfShopHeader(page.ctx, page.W, page.M, logoImg, 'TAX INVOICE (SUMMARY)', `Invoice #${o.invoiceNo}`);
+      }
+      y += 24;
+      const boxW = 430, boxX = page.M + page.CW - boxW;
+      drawPdfRoundRect(page.ctx, boxX, y, boxW, 166, 10, '#FAF8F5', '#C5A059', 2);
+      const rows = [
+        ['Subtotal (Excl. VAT)', money(o.netTotal), false, '#334155'],
+        ['UAE 5% VAT', money(o.vat), false, '#334155'],
+        ['Gross Total (Incl. VAT)', money(o.grossTotal), true, '#0F172A'],
+        ['Advance Paid', money(o.advancePaid), false, '#059669'],
+        ['Balance Due', money(o.balanceDue), true, o.balanceDue > 0.01 ? '#DC2626' : '#059669']
+      ];
+      rows.forEach(([lbl, val, bold, col], idx) => {
+        const ry = y + 16 + idx * 29;
+        page.ctx.font = (bold ? 'bold 17px ' : '15px ') + '-apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
+        page.ctx.fillStyle = col;
+        page.ctx.textAlign = 'left';
+        page.ctx.fillText(lbl, boxX + 18, ry);
+        page.ctx.textAlign = 'right';
+        page.ctx.fillText(val, boxX + boxW - 18, ry);
+      });
+      page.ctx.textAlign = 'left';
+      pages.push(page);
+    }
+
+    if (showKot) {
+      const abayas = o.abayas || [];
+      let page = makeA4Page();
+      let y = await drawPdfShopHeader(
+        page.ctx, page.W, page.M, logoImg,
+        'CUTTING MASTER GATE PASS',
+        `ZERO PRICES • Invoice #${o.invoiceNo}`,
+        `DUE: ${o.dueDate || '-'}`,
+        '#B45309'
+      );
+      drawPdfRoundRect(page.ctx, page.M, y, page.CW, 46, 8, '#FFFBEB', '#C5A059', 1.5);
+      page.ctx.fillStyle = '#0F172A';
+      page.ctx.font = 'bold 16px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
+      page.ctx.fillText(`Customer: ${o.customerName || '-'}   •   Total Pieces: ${abayas.length}   •   Order Due: ${o.dueDate || '-'}`, page.M + 14, y + 14);
+      y += 62;
+
+      for (let i = 0; i < abayas.length; i++) {
+        const a = abayas[i];
+        const imgEntries = [
+          a.photoDataUri ? { lbl: 'Reference Photo', src: a.photoDataUri } : null,
+          a.modelFlatDataUri ? { lbl: 'Model Sketch', src: a.modelFlatDataUri } : null,
+          a.extraFlatDataUri ? { lbl: 'Extra Outline', src: a.extraFlatDataUri } : null
+        ].filter(Boolean);
+        const cardH = imgEntries.length > 0 ? 415 : 190;
+        if (y + cardH > page.H - 72) {
+          pages.push(page);
+          page = makeA4Page();
+          y = await drawPdfShopHeader(page.ctx, page.W, page.M, logoImg, 'CUTTING GATE PASS (CONT.)', `ZERO PRICES • Invoice #${o.invoiceNo}`, `DUE: ${o.dueDate || '-'}`, '#B45309');
+        }
+        drawPdfRoundRect(page.ctx, page.M, y, page.CW, cardH, 10, '#FFFFFF', '#0F172A', 1.5);
+        page.ctx.fillStyle = '#F1F5F9';
+        page.ctx.fillRect(page.M + 2, y + 2, page.CW - 4, 40);
+        page.ctx.fillStyle = '#0F172A';
+        page.ctx.font = 'bold 17px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
+        page.ctx.fillText(`Piece #${i + 1}: ${a.modelNumber || '-'}  •  Fabric: ${a.fabric || '-'}  •  Tailor: ${a.assignedTailor || 'Unassigned'}`, page.M + 16, y + 12);
+
+        page.ctx.font = 'bold 16px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
+        page.ctx.fillText(`Length: ${a.length || '-'}"   |   Chest: ${a.chest || '-'}"   |   Waist: ${a.waist || '-'}"   |   Hip: ${a.hip || '-'}"`, page.M + 16, y + 54);
+        page.ctx.fillText(`Sleeve: ${a.sleeve || '-'}"   |   Armhole: ${a.armhole || '-'}"   |   Neck / Sh: ${a.neckShoulder || '-'}"`, page.M + 16, y + 82);
+        page.ctx.font = '15px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
+        page.ctx.fillStyle = '#334155';
+        const noteLines = wrapPdfText(page.ctx, `Sheila: ${a.sheilaLength || '-'}" × ${a.sheilaWidth || '-'}"` + (a.notes ? `   •   Notes: ${a.notes}` : ''), page.CW - 32);
+        noteLines.slice(0, 2).forEach((ln, li) => page.ctx.fillText(ln, page.M + 16, y + 114 + li * 22));
+
+        if (imgEntries.length > 0) {
+          const imgs = await Promise.all(imgEntries.map(e => loadPdfImage(e.src)));
+          let ix = page.M + 16;
+          const iy = y + 168, boxSize = 210;
+          imgs.forEach((im, idx) => {
+            drawPdfRoundRect(page.ctx, ix, iy, boxSize, boxSize + 24, 8, '#FAF8F5', '#CBD5E1', 1);
+            if (im) {
+              const sc = Math.min((boxSize - 12) / (im.width || 1), (boxSize - 12) / (im.height || 1));
+              const dw = (im.width || 100) * sc, dh = (im.height || 100) * sc;
+              page.ctx.drawImage(im, ix + (boxSize - dw) / 2, iy + 6 + (boxSize - 12 - dh) / 2, dw, dh);
+            }
+            page.ctx.fillStyle = '#475569';
+            page.ctx.font = 'bold 13px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
+            page.ctx.textAlign = 'center';
+            page.ctx.fillText(imgEntries[idx].lbl, ix + boxSize / 2, iy + boxSize + 2);
+            page.ctx.textAlign = 'left';
+            ix += boxSize + 22;
+          });
+        }
+        y += cardH + 18;
+      }
+      pages.push(page);
+    }
+
+    if (showDelivery) {
+      const page = makeA4Page();
+      const stampText = isRef ? 'REFUNDED' : (o.balanceDue <= 0.01 ? 'PAID IN FULL' : 'BALANCE DUE');
+      const stampColor = isRef ? '#DC2626' : (o.balanceDue <= 0.01 ? '#059669' : '#B45309');
+      let y = await drawPdfShopHeader(page.ctx, page.W, page.M, logoImg, 'DELIVERY RECEIPT', `Invoice #${o.invoiceNo} • Due: ${o.dueDate || '-'}`, stampText, stampColor);
+
+      drawPdfRoundRect(page.ctx, page.M, y, page.CW, 110, 10, '#FAF8F5', '#E2E8F0', 1.5);
+      page.ctx.fillStyle = '#0F172A';
+      page.ctx.font = 'bold 18px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
+      page.ctx.fillText(`Customer: ${o.customerName || '-'} (${o.mobile || '-'})`, page.M + 18, y + 18);
+      page.ctx.font = '16px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
+      page.ctx.fillText(`Pieces Delivered: ${(o.abayas || []).length} Abaya(s)   •   Models: ${(o.abayas || []).map(a => a.modelNumber).join(', ') || '-'}`, page.M + 18, y + 50);
+      page.ctx.fillStyle = '#475569';
+      page.ctx.fillText(`Order Status: ${o.status || '-'}   •   Handled by: ${o.staff || '-'}`, page.M + 18, y + 78);
+      y += 136;
+
+      drawPdfRoundRect(page.ctx, page.M, y, page.CW, 130, 10, '#FFFFFF', '#0F172A', 2);
+      const fin = [
+        ['Total (Incl. 5% UAE VAT)', money(o.grossTotal), '#0F172A'],
+        ['Amount Collected', money(o.advancePaid), '#059669'],
+        ['Balance Due on Delivery', money(o.balanceDue), o.balanceDue > 0.01 ? '#DC2626' : '#059669']
+      ];
+      fin.forEach(([l, v, c], idx) => {
+        const fy = y + 18 + idx * 36;
+        page.ctx.font = 'bold 18px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
+        page.ctx.fillStyle = '#0F172A';
+        page.ctx.textAlign = 'left';
+        page.ctx.fillText(l, page.M + 20, fy);
+        page.ctx.fillStyle = c;
+        page.ctx.textAlign = 'right';
+        page.ctx.fillText(v, page.M + page.CW - 20, fy);
+      });
+      page.ctx.textAlign = 'left';
+      y += 220;
+
+      page.ctx.strokeStyle = '#0F172A';
+      page.ctx.lineWidth = 1.5;
+      page.ctx.beginPath();
+      page.ctx.moveTo(page.M + 20, y);
+      page.ctx.lineTo(page.M + 390, y);
+      page.ctx.moveTo(page.M + page.CW - 390, y);
+      page.ctx.lineTo(page.M + page.CW - 20, y);
+      page.ctx.stroke();
+
+      page.ctx.fillStyle = '#334155';
+      page.ctx.font = 'bold 15px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
+      page.ctx.fillText('Customer Signature', page.M + 20, y + 12);
+      page.ctx.fillText('Atelier Representative Signature', page.M + page.CW - 390, y + 12);
+      pages.push(page);
+    }
+
+    addPdfFooters(pages);
+    return pages.map(p => p.canvas);
+  }
+
+  async function renderPosPdfPages(s) {
+    const logoSrc = db.shop.logoDataUri || ('data:image/svg+xml;utf8,' + encodeURIComponent(DEFAULT_LOGO_SVG.trim()));
+    const logoImg = await loadPdfImage(logoSrc);
+    const page = makeA4Page();
+    const ctx = page.ctx;
+    const isRef = s.status === 'Refunded';
+    const cardW = 740, cardX = (page.W - cardW) / 2;
+    let y = 70;
+
+    drawPdfRoundRect(ctx, cardX, y, cardW, 1520, 14, '#FFFFFF', '#0F172A', 2);
+    y += 28;
+    if (logoImg) {
+      const ls = 86;
+      const sc = Math.min(ls / (logoImg.width || 1), ls / (logoImg.height || 1));
+      const dw = (logoImg.width || 86) * sc, dh = (logoImg.height || 86) * sc;
+      ctx.drawImage(logoImg, page.W / 2 - dw / 2, y + (ls - dh) / 2, dw, dh);
+      y += ls + 12;
+    }
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    ctx.fillStyle = '#0F172A';
+    ctx.font = 'bold 28px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
+    ctx.fillText(String(db.shop.name || 'KIFAF COUTURE'), page.W / 2, y);
+    y += 34;
+
+    ctx.fillStyle = '#8A6721';
+    ctx.font = 'bold 22px Tahoma, Arial, sans-serif';
+    ctx.fillText(String(db.shop.nameAr || 'كفاف كوتور'), page.W / 2, y);
+    y += 34;
+
+    ctx.fillStyle = '#475569';
+    ctx.font = '15px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
+    ctx.fillText(`${db.shop.address || ''} • Tel: ${db.shop.phone || ''}`, page.W / 2, y);
+    y += 24;
+    ctx.fillText(`UAE VAT TRN: ${db.shop.trn || '-'}`, page.W / 2, y);
+    y += 32;
+
+    ctx.fillStyle = isRef ? '#DC2626' : '#0F172A';
+    ctx.font = 'bold 20px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
+    ctx.fillText(isRef ? 'TAX RECEIPT [REFUNDED]' : 'POS TAX RECEIPT', page.W / 2, y);
+    y += 30;
+    ctx.fillStyle = '#334155';
+    ctx.font = '15px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
+    ctx.fillText(`Receipt #${s.receiptNo}  •  ${formatDateTime(s.dateIso)}`, page.W / 2, y);
+    y += 24;
+    ctx.fillText(`Staff: ${s.staff || '-'}  •  Payment: ${s.paymentMode || 'Cash'}`, page.W / 2, y);
+    y += 28;
+
+    ctx.setLineDash([8, 6]);
+    ctx.strokeStyle = '#64748B';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(cardX + 32, y);
+    ctx.lineTo(cardX + cardW - 32, y);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    y += 22;
+
+    ctx.textAlign = 'left';
+    (s.items || []).forEach(it => {
+      const lbl = `${it.qty}x ${it.name}${it.modelNumber ? ' (' + it.modelNumber + ')' : ''}`;
+      const amt = (Number(it.price || 0) * Number(it.qty || 1)).toFixed(2) + ' AED';
+      ctx.font = 'bold 16px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
+      ctx.fillStyle = '#0F172A';
+      ctx.textAlign = 'left';
+      const lines = wrapPdfText(ctx, lbl, cardW - 220);
+      lines.forEach((ln, li) => ctx.fillText(ln, cardX + 34, y + li * 22));
+      ctx.textAlign = 'right';
+      ctx.fillText(amt, cardX + cardW - 34, y);
+      y += Math.max(1, lines.length) * 24 + 8;
+    });
+
+    y += 10;
+    ctx.setLineDash([8, 6]);
+    ctx.strokeStyle = '#64748B';
+    ctx.beginPath();
+    ctx.moveTo(cardX + 32, y);
+    ctx.lineTo(cardX + cardW - 32, y);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    y += 22;
+
+    const totals = [
+      ['Subtotal (Excl. VAT)', money(s.subtotal), false],
+      ['UAE 5% VAT', money(s.vat), false],
+      ['TOTAL', money(s.grossTotal), true]
+    ];
+    totals.forEach(([lbl, val, big]) => {
+      ctx.font = (big ? 'bold 22px ' : '17px ') + '-apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
+      ctx.fillStyle = '#0F172A';
+      ctx.textAlign = 'left';
+      ctx.fillText(lbl, cardX + 34, y);
+      ctx.textAlign = 'right';
+      ctx.fillText(val, cardX + cardW - 34, y);
+      y += big ? 40 : 28;
+    });
+
+    y += 30;
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#475569';
+    ctx.font = '15px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
+    ctx.fillText('Thank you for shopping with KIFAF COUTURE', page.W / 2, y);
+    ctx.fillText('شكراً لتسوقكم من كفاف كوتور', page.W / 2, y + 26);
+    ctx.textAlign = 'left';
+
+    addPdfFooters([page]);
+    return [page.canvas];
+  }
+
+  async function renderMonthlyPdfPages(yearMonth) {
+    const logoSrc = db.shop.logoDataUri || ('data:image/svg+xml;utf8,' + encodeURIComponent(DEFAULT_LOGO_SVG.trim()));
+    const logoImg = await loadPdfImage(logoSrc);
+    const activeOrd = db.orders.filter(o => o.status !== 'Refunded' && matchesYearMonth(o.dateIso, o.createdAtMillis, yearMonth));
+    const activePos = db.retailSales.filter(s => s.status !== 'Refunded' && matchesYearMonth(s.dateIso, s.createdAtMillis, yearMonth));
+    const mExp = db.expenses.filter(e => matchesYearMonth(e.dateIso, e.createdAtMillis, yearMonth));
+    const outVat = activeOrd.reduce((s, o) => s + o.vat, 0) + activePos.reduce((s, r) => s + r.vat, 0);
+    const salesGross = activeOrd.reduce((s, o) => s + o.grossTotal, 0) + activePos.reduce((s, r) => s + r.grossTotal, 0);
+    const expTot = mExp.reduce((s, e) => s + e.amount, 0);
+    const inVat = mExp.reduce((s, e) => s + e.vatAmount, 0);
+    const netProfit = (salesGross - outVat) - (expTot - inVat);
+
+    const pages = [];
+    let page = makeA4Page();
+    let y = await drawPdfShopHeader(page.ctx, page.W, page.M, logoImg, 'MONTHLY VAT & P&L REPORT', `${formatMonthLabel(yearMonth)} (${yearMonth})`);
+
+    const sumCols = (a, b, c, isH = false, bold = false) => [
+      { x: page.M, w: 680, text: a, bold: isH || bold },
+      { x: page.M + 680, w: 140, text: b, align: 'center', bold: isH || bold },
+      { x: page.M + 820, w: 304, text: c, align: 'right', bold: isH || bold }
+    ];
+    y += drawPdfTableRow(page.ctx, sumCols('Summary Item', 'Count', 'Amount (AED)', true), y, true);
+    const sumRows = [
+      ['Bespoke Tailoring Sales (Incl. 5% VAT)', String(activeOrd.length), money(activeOrd.reduce((s, o) => s + o.grossTotal, 0)), false],
+      ['POS Retail Sales (Incl. 5% VAT)', String(activePos.length), money(activePos.reduce((s, r) => s + r.grossTotal, 0)), false],
+      ['Total Output VAT (Sales)', '-', money(outVat), true],
+      [`Expenses Total (Input VAT ${money(inVat)})`, String(mExp.length), money(expTot), false],
+      ['Net VAT Payable', '-', money(outVat - inVat), true],
+      ['Estimated Net Profit (Excl. VAT)', '-', money(netProfit), true]
+    ];
+    sumRows.forEach(([a, b, c, bold], idx) => {
+      y += drawPdfTableRow(page.ctx, sumCols(a, b, c, false, bold), y, false, idx % 2 === 1 ? '#F8FAFC' : '#FFFFFF');
+    });
+
+    const ensureSpace = async (needed, sectionTitle) => {
+      if (y + needed > page.H - 80) {
+        pages.push(page);
+        page = makeA4Page();
+        y = await drawPdfShopHeader(page.ctx, page.W, page.M, logoImg, 'MONTHLY VAT REPORT (CONT.)', `${formatMonthLabel(yearMonth)} (${yearMonth})`);
+        if (sectionTitle) {
+          page.ctx.fillStyle = '#0F172A';
+          page.ctx.font = 'bold 18px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
+          page.ctx.fillText(sectionTitle + ' (cont.)', page.M, y);
+          y += 28;
+        }
+        return true;
+      }
+      return false;
+    };
+
+    const drawSection = async (title, headers, rows, widths) => {
+      y += 24;
+      await ensureSpace(110, '');
+      page.ctx.fillStyle = '#0F172A';
+      page.ctx.font = 'bold 18px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
+      page.ctx.fillText(title, page.M, y);
+      y += 28;
+
+      const makeRow = (vals, isH = false) => {
+        let cx = page.M;
+        return vals.map((v, idx) => {
+          const obj = { x: cx, w: widths[idx], text: String(v), align: idx >= headers.length - 3 ? 'right' : 'left', bold: isH || idx === 0 };
+          cx += widths[idx];
+          return obj;
+        });
+      };
+      y += drawPdfTableRow(page.ctx, makeRow(headers, true), y, true);
+      if (!rows.length) {
+        y += drawPdfTableRow(page.ctx, [{ x: page.M, w: page.CW, text: 'No entries for this month', align: 'center' }], y, false);
+        return;
+      }
+      for (let i = 0; i < rows.length; i++) {
+        const broke = await ensureSpace(60, title);
+        if (broke) y += drawPdfTableRow(page.ctx, makeRow(headers, true), y, true);
+        y += drawPdfTableRow(page.ctx, makeRow(rows[i], false), y, false, i % 2 === 1 ? '#F8FAFC' : '#FFFFFF');
+      }
+    };
+
+    await drawSection(
+      `Bespoke Orders (${activeOrd.length})`,
+      ['Invoice', 'Date', 'Customer', 'Net', '5% VAT', 'Gross'],
+      activeOrd.map(o => ['#' + o.invoiceNo, String(o.dateIso || '').slice(0, 10), o.customerName || '-', o.netTotal.toFixed(2), o.vat.toFixed(2), o.grossTotal.toFixed(2)]),
+      [150, 140, 394, 140, 140, 160]
+    );
+    await drawSection(
+      `POS Retail Sales (${activePos.length})`,
+      ['Receipt', 'Date', 'Mode', 'Net', '5% VAT', 'Gross'],
+      activePos.map(r => [r.receiptNo, String(r.dateIso || '').slice(0, 10), r.paymentMode || 'Cash', r.subtotal.toFixed(2), r.vat.toFixed(2), r.grossTotal.toFixed(2)]),
+      [210, 150, 324, 140, 140, 160]
+    );
+    await drawSection(
+      `Atelier Expenses (${mExp.length})`,
+      ['Title', 'Category', 'Mode', 'Input VAT', 'Total'],
+      mExp.map(e => [e.title, e.category, e.paymentMode, e.vatAmount.toFixed(2), e.amount.toFixed(2)]),
+      [374, 230, 180, 160, 180]
+    );
+
+    pages.push(page);
+    addPdfFooters(pages);
+    return pages.map(p => p.canvas);
+  }
+
+  async function renderBarcodePdfPages(p) {
+    const page = makeA4Page();
+    const ctx = page.ctx;
+    const tagW = 540, tagH = 320;
+    const tx = (page.W - tagW) / 2, ty = 120;
+    drawPdfRoundRect(ctx, tx, ty, tagW, tagH, 12, '#FFFFFF', '#0F172A', 2.5);
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    ctx.fillStyle = '#0F172A';
+    ctx.font = 'bold 24px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
+    ctx.fillText(String(db.shop.name || 'KIFAF COUTURE'), page.W / 2, ty + 20);
+
+    ctx.fillStyle = '#334155';
+    ctx.font = 'bold 17px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
+    ctx.fillText(`${p.modelNumber || '-'}  •  ${p.name || '-'}`, page.W / 2, ty + 54);
+
+    // Draw razor-sharp Code 39 vector bars directly on canvas
+    const clean = '*' + String(p.barcode || p.modelNumber || 'KFF').toUpperCase().replace(/[^0-9A-Z\-. $/+%]/g, '') + '*';
+    let units = 0;
+    for (let i = 0; i < clean.length; i++) {
+      const pat = CODE39[clean[i]] || CODE39[' '];
+      for (let j = 0; j < 9; j++) units += (pat[j] === 'w' ? 3 : 1.3);
+      units += 1.6;
+    }
+    const maxBarW = tagW - 72;
+    const scaleX = Math.min(3.2, maxBarW / Math.max(1, units));
+    const totalW = units * scaleX;
+    let bx = page.W / 2 - totalW / 2;
+    const by = ty + 94, bh = 112;
+    ctx.fillStyle = '#0F172A';
+    for (let i = 0; i < clean.length; i++) {
+      const pat = CODE39[clean[i]] || CODE39[' '];
+      for (let j = 0; j < 9; j++) {
+        const w = (pat[j] === 'w' ? 3 : 1.3) * scaleX;
+        if (j % 2 === 0) ctx.fillRect(bx, by, w, bh);
+        bx += w;
+      }
+      bx += 1.6 * scaleX;
+    }
+
+    ctx.fillStyle = '#0F172A';
+    ctx.font = 'bold 18px monospace';
+    ctx.fillText(String(p.barcode || ''), page.W / 2, by + bh + 12);
+
+    ctx.fillStyle = '#8A6721';
+    ctx.font = 'bold 24px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
+    ctx.fillText(`${money(p.sellPrice)}  (+5% VAT)`, page.W / 2, by + bh + 44);
+    ctx.textAlign = 'left';
+
+    addPdfFooters([page]);
+    return [page.canvas];
+  }
+
+  async function canvasToJpegBytes(canvas) {
+    if (canvas.toBlob) {
+      const blob = await new Promise(res => canvas.toBlob(res, 'image/jpeg', 0.92));
+      if (blob) {
+        if (blob.arrayBuffer) return new Uint8Array(await blob.arrayBuffer());
+        return await new Promise((res, rej) => {
+          const fr = new FileReader();
+          fr.onload = () => res(new Uint8Array(fr.result));
+          fr.onerror = rej;
+          fr.readAsArrayBuffer(blob);
+        });
+      }
+    }
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.92);
+    const b64 = dataUrl.split(',')[1] || '';
+    const bin = atob(b64);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+
+  async function buildPdfBlobFromJpegs(pagesData) {
+    const encoder = new TextEncoder();
+    const chunks = [];
+    let byteLen = 0;
+    const pushBytes = (u8) => { chunks.push(u8); byteLen += u8.length; };
+    const pushStr = (s) => pushBytes(encoder.encode(s));
+
+    // PDF 1.4 Header + binary marker
+    pushBytes(new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2D, 0x31, 0x2E, 0x34, 0x0A, 0x25, 0xE2, 0xE3, 0xCF, 0xD3, 0x0A]));
+
+    const n = pagesData.length;
+    const totalObjs = 2 + n * 3;
+    const offsets = new Array(totalObjs + 1).fill(0);
+
+    offsets[1] = byteLen;
+    pushStr('1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n');
+
+    const kidRefs = pagesData.map((_, i) => `${3 + i * 3} 0 R`).join(' ');
+    offsets[2] = byteLen;
+    pushStr(`2 0 obj\n<< /Type /Pages /Count ${n} /Kids [ ${kidRefs} ] >>\nendobj\n`);
+
+    for (let i = 0; i < n; i++) {
+      const pg = pagesData[i];
+      const pageObjId = 3 + i * 3;
+      const imgObjId = 4 + i * 3;
+      const contObjId = 5 + i * 3;
+      const streamStr = `q\n595.28 0 0 841.89 0 0 cm\n/Im${i} Do\nQ\n`;
+      const streamBytes = encoder.encode(streamStr);
+
+      offsets[pageObjId] = byteLen;
+      pushStr(`${pageObjId} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 841.89] /Resources << /XObject << /Im${i} ${imgObjId} 0 R >> >> /Contents ${contObjId} 0 R >>\nendobj\n`);
+
+      offsets[imgObjId] = byteLen;
+      pushStr(`${imgObjId} 0 obj\n<< /Type /XObject /Subtype /Image /Width ${pg.width} /Height ${pg.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${pg.jpegBytes.length} >>\nstream\n`);
+      pushBytes(pg.jpegBytes);
+      pushStr('\nendstream\nendobj\n');
+
+      offsets[contObjId] = byteLen;
+      pushStr(`${contObjId} 0 obj\n<< /Length ${streamBytes.length} >>\nstream\n`);
+      pushBytes(streamBytes);
+      pushStr('\nendstream\nendobj\n');
+    }
+
+    const xrefOffset = byteLen;
+    pushStr(`xref\n0 ${totalObjs + 1}\n0000000000 65535 f \n`);
+    for (let id = 1; id <= totalObjs; id++) {
+      pushStr(String(offsets[id]).padStart(10, '0') + ' 00000 n \n');
+    }
+    pushStr(`trailer\n<< /Size ${totalObjs + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`);
+
+    return new Blob(chunks, { type: 'application/pdf' });
+  }
+
+  async function canvasesToPdfBlob(canvases) {
+    const pagesData = [];
+    for (const canvas of canvases) {
+      pagesData.push({
+        width: canvas.width,
+        height: canvas.height,
+        jpegBytes: await canvasToJpegBytes(canvas)
+      });
+    }
+    return buildPdfBlobFromJpegs(pagesData);
+  }
+
+  function getPdfSpecKey(spec) {
+    if (!spec) return 'empty:' + (lastPrintDoc.title || '');
+    return JSON.stringify(spec) + ':' + (db.shop.name || '') + ':' + (db.shop.trn || '');
+  }
+
+  async function generatePdfForSpec(spec) {
+    let canvases = null;
+    if (spec?.kind === 'order') {
+      const o = db.orders.find(x => x.id === spec.orderId);
+      if (o) canvases = await renderOrderPdfPages(o, spec.tab || 'all');
+    } else if (spec?.kind === 'pos') {
+      const s = db.retailSales.find(x => x.id === spec.saleId);
+      if (s) canvases = await renderPosPdfPages(s);
+    } else if (spec?.kind === 'monthly') {
+      canvases = await renderMonthlyPdfPages(spec.yearMonth || vatYearMonth);
+    } else if (spec?.kind === 'barcode') {
+      const p = db.products.find(x => x.id === spec.productId);
+      if (p) canvases = await renderBarcodePdfPages(p);
+    }
+    if (!canvases || !canvases.length) {
+      const p = makeA4Page();
+      p.ctx.fillStyle = '#0F172A';
+      p.ctx.font = 'bold 24px sans-serif';
+      p.ctx.fillText(String(db.shop.name || 'KIFAF COUTURE'), p.M, p.M);
+      p.ctx.font = '16px sans-serif';
+      p.ctx.fillText(String(lastPrintDoc.title || 'Document'), p.M, p.M + 40);
+      canvases = [p.canvas];
+    }
+    return canvasesToPdfBlob(canvases);
+  }
+
+  async function ensurePdfReady(spec = lastPrintSpec) {
+    const key = getPdfSpecKey(spec);
+    if (cachedPdfState.key === key && cachedPdfState.blob && cachedPdfState.url) {
+      return cachedPdfState;
+    }
+    const blob = await generatePdfForSpec(spec);
+    const prevUrl = cachedPdfState.url;
+    if (prevUrl) setTimeout(() => { try { URL.revokeObjectURL(prevUrl); } catch (e) {} }, 60000);
+    const filename = safePdfFilename(lastPrintDoc.title);
+    const url = URL.createObjectURL(blob);
+    cachedPdfState = { key, blob, url, filename };
+    return cachedPdfState;
+  }
+
+  function prewarmCurrentPdf(spec) {
+    lastPrintSpec = spec;
+    setTimeout(() => {
+      ensurePdfReady(spec).catch(() => {});
+    }, 30);
+  }
+
+  function openPrintFallbackModal(htmlContent, title, isIosFallback = false) {
+    const notice = isIosFallback
+      ? 'On iPhone / mobile viewers, tap <strong>📤 AirPrint / Share PDF</strong> (choose <em>Print</em> in the iOS menu) or <strong>👁 Open PDF</strong>, or save the <strong>.pdf</strong> file directly.'
+      : 'Use <strong>⬇ Save PDF</strong> to download a genuine <strong>.pdf</strong> bill, <strong>📤 AirPrint / Share</strong> to print directly from phone/tablet, or <strong>🖨 Print Now</strong>.';
     showModal(`
-      <div class="modal-head"><h3>🖨 Print / Save Document</h3><button class="btn btn-sm btn-outline" onclick="app.closeModal()">✕</button></div>
+      <div class="modal-head"><h3>🖨 Print &amp; Save PDF</h3><button class="btn btn-sm btn-outline" onclick="app.closeModal()">✕</button></div>
       <div class="modal-body">
         <div style="background:#FFFBEB;border:1px solid var(--gold);color:#92400E;padding:9px 12px;border-radius:10px;font-size:12px;">
-          If your current viewer/browser blocked the native Print popup, use <strong>Open Print Window</strong> or <strong>Download Printable File</strong> (and open it in Chrome/Safari to Print or Save PDF).
+          ${notice}
         </div>
         <div style="border:1px solid var(--sand);border-radius:10px;padding:12px;background:#fff;max-height:360px;overflow-y:auto;">
           ${htmlContent}
         </div>
       </div>
       <div class="modal-foot">
-        <button class="btn btn-outline-blue" onclick="app.downloadLastPrint()">⬇ Download Printable (.html)</button>
-        <button class="btn btn-gold" onclick="app.openPrintWindow()">↗ Open Print Window</button>
-        <button class="btn btn-blue" onclick="window.print()">🖨 Print Now</button>
+        <button class="btn btn-outline-blue" onclick="app.downloadCurrentPdf()">⬇ Save PDF</button>
+        <button class="btn btn-gold" onclick="app.shareOrAirPrintPdf()">📤 AirPrint / Share PDF</button>
+        <button class="btn btn-emerald" onclick="app.openCurrentPdfTab()">👁 Open PDF</button>
+        <button class="btn btn-blue" onclick="app.retryNativePrint()">🖨 Print Now</button>
       </div>
     `, true);
   }
 
-  function triggerPrintHtml(htmlContent, docTitle = 'KIFAF_Document') {
+  function triggerPrintHtml(htmlContent, docTitle = 'KIFAF_Document', spec = null) {
     lastPrintDoc = { html: htmlContent, title: docTitle };
+    if (spec) {
+      lastPrintSpec = spec;
+      ensurePdfReady(spec).catch(() => {});
+    }
     const sheet = document.getElementById('print-sheet');
     if (!sheet) return;
     sheet.innerHTML = htmlContent;
     void sheet.offsetHeight;
+
+    // On iPhone PWA / Chrome iOS / In-App WebView / file:// QuickLook, window.print() is blocked or silent -> open real AirPrint/PDF sheet directly
+    if (isIosDevice() && isAppleWebViewOrStandalone()) {
+      openPrintFallbackModal(htmlContent, docTitle, true);
+      return;
+    }
 
     let printEventSeen = false;
     const markSeen = () => { printEventSeen = true; };
@@ -3314,7 +4127,7 @@
     try {
       window.print();
     } catch (e) {
-      openPrintFallbackModal(htmlContent, docTitle);
+      openPrintFallbackModal(htmlContent, docTitle, isIosDevice());
       return;
     }
     const elapsed = performance.now() - t0;
@@ -3322,10 +4135,10 @@
     setTimeout(() => {
       window.removeEventListener('beforeprint', markSeen);
       window.removeEventListener('afterprint', markSeen);
-      if (!printEventSeen && elapsed < 35 && document.hasFocus()) {
-        openPrintFallbackModal(htmlContent, docTitle);
+      if (!printEventSeen && elapsed < 120 && document.hasFocus()) {
+        openPrintFallbackModal(htmlContent, docTitle, isIosDevice());
       }
-    }, 450);
+    }, 360);
   }
 
   function buildDocHtml(o, tab) {
@@ -3778,21 +4591,20 @@
       const s = db.retailSales.find(x => x.id === saleId);
       if (!s) return;
       const isRef = s.status === 'Refunded';
-      lastPrintDoc = {
-        title: 'KIFAF_POS_' + s.receiptNo,
-        html: `<div class="print-doc" style="max-width:340px;margin:0 auto;">
-          <div style="text-align:center;border-bottom:1px dashed #000;padding-bottom:6px;">
-            <strong style="font-size:15px;">${esc(db.shop.name)}</strong><br/>
-            <span style="font-size:11px;">TRN: ${esc(db.shop.trn)} • ${esc(s.receiptNo)}</span>
-          </div>
-          ${(s.items||[]).map(i => `<div style="display:flex;justify-content:space-between;font-size:12px;margin-top:4px;"><span>${i.qty}× ${esc(i.name)}</span><span>${(i.price*i.qty).toFixed(2)}</span></div>`).join('')}
-          <div style="border-top:1px dashed #000;margin-top:8px;padding-top:6px;font-size:12px;">
-            <div style="display:flex;justify-content:space-between;"><span>Subtotal</span><span>${money(s.subtotal)}</span></div>
-            <div style="display:flex;justify-content:space-between;"><span>5% VAT</span><span>${money(s.vat)}</span></div>
-            <div style="display:flex;justify-content:space-between;font-weight:900;"><span>TOTAL</span><span>${money(s.grossTotal)}</span></div>
-          </div>
-        </div>`
-      };
+      const receiptHtml = `<div class="print-doc" style="max-width:340px;margin:0 auto;">
+        <div style="text-align:center;border-bottom:1px dashed #000;padding-bottom:6px;">
+          <strong style="font-size:15px;">${esc(db.shop.name)}</strong><br/>
+          <span style="font-size:11px;">TRN: ${esc(db.shop.trn)} • ${esc(s.receiptNo)}</span>
+        </div>
+        ${(s.items||[]).map(i => `<div style="display:flex;justify-content:space-between;font-size:12px;margin-top:4px;"><span>${i.qty}× ${esc(i.name)}</span><span>${(i.price*i.qty).toFixed(2)}</span></div>`).join('')}
+        <div style="border-top:1px dashed #000;margin-top:8px;padding-top:6px;font-size:12px;">
+          <div style="display:flex;justify-content:space-between;"><span>Subtotal</span><span>${money(s.subtotal)}</span></div>
+          <div style="display:flex;justify-content:space-between;"><span>5% VAT</span><span>${money(s.vat)}</span></div>
+          <div style="display:flex;justify-content:space-between;font-weight:900;"><span>TOTAL</span><span>${money(s.grossTotal)}</span></div>
+        </div>
+      </div>`;
+      lastPrintDoc = { title: 'KIFAF_POS_' + s.receiptNo, html: receiptHtml };
+      prewarmCurrentPdf({ kind: 'pos', saleId: s.id });
       showModal(`
         <div class="modal-head"><h3>POS Tax Receipt • ${esc(s.receiptNo)}</h3><button class="btn btn-sm btn-outline" onclick="app.closeModal()">✕</button></div>
         <div class="modal-body">
@@ -3815,30 +4627,84 @@
         </div>
         <div class="modal-foot">
           <button class="btn btn-emerald" onclick="app.whatsappPos('${s.id}')">WhatsApp</button>
-          <button class="btn btn-outline-blue" onclick="app.downloadLastPrint()">⬇ Save Print</button>
-          <button class="btn btn-blue" onclick="app.printPosReceipt('${s.id}')">🖨 Print / PDF</button>
+          <button class="btn btn-outline-blue" onclick="app.downloadCurrentPdf()">⬇ Save PDF</button>
+          <button class="btn btn-gold" onclick="app.shareOrAirPrintPdf()">📤 AirPrint / PDF</button>
+          <button class="btn btn-blue" onclick="app.printPosReceipt('${s.id}')">🖨 Print</button>
         </div>
       `);
     },
-    openPrintWindow() {
-      if (!lastPrintDoc.html) { toast('Nothing ready to print'); return; }
-      const fullHtml = buildStandalonePrintHtml(lastPrintDoc.html, lastPrintDoc.title || 'KIFAF Print');
-      const win = window.open('', '_blank');
-      if (win) {
-        win.document.open();
-        win.document.write(fullHtml);
-        win.document.close();
-        try { win.focus(); } catch (e) {}
-      } else {
-        app.downloadLastPrint();
-        toast('Popup blocked — downloaded printable HTML file instead');
+    showPdfReadyModal(st) {
+      showModal(`
+        <div class="modal-head"><h3>📄 PDF Ready • ${esc(st.filename)}</h3><button class="btn btn-sm btn-outline" onclick="app.closeModal()">✕</button></div>
+        <div class="modal-body">
+          <div style="background:#ECFDF5;border:1px solid var(--emerald);color:#065F46;padding:10px 12px;border-radius:10px;font-size:12.5px;">
+            Your <strong>.pdf</strong> file is ready. On iPhone/iPad, tap <strong>📤 AirPrint / Share PDF</strong> and choose <strong>Print</strong> (or Save to Files).
+          </div>
+        </div>
+        <div class="modal-foot">
+          <a class="btn btn-outline-blue" href="${st.url}" download="${esc(st.filename)}">⬇ Save .pdf</a>
+          <a class="btn btn-emerald" href="${st.url}" target="_blank" rel="noopener">👁 Open PDF</a>
+          <button class="btn btn-gold" onclick="app.shareOrAirPrintPdf()">📤 AirPrint / Share PDF</button>
+        </div>
+      `);
+    },
+    async downloadCurrentPdf() {
+      const key = getPdfSpecKey(lastPrintSpec);
+      if (cachedPdfState.key === key && cachedPdfState.blob) {
+        if (isIosDevice() && isAppleWebViewOrStandalone()) {
+          app.showPdfReadyModal(cachedPdfState);
+          return;
+        }
+        downloadBlobFile(cachedPdfState.filename, cachedPdfState.blob);
+        toast('Saved PDF: ' + cachedPdfState.filename);
+        return;
+      }
+      toast('Generating PDF...');
+      try {
+        const st = await ensurePdfReady(lastPrintSpec);
+        if (isIosDevice()) {
+          app.showPdfReadyModal(st);
+        } else {
+          downloadBlobFile(st.filename, st.blob);
+          toast('Saved PDF: ' + st.filename);
+        }
+      } catch (e) {
+        toast('Could not generate PDF');
       }
     },
-    downloadLastPrint() {
-      if (!lastPrintDoc.html) { toast('Nothing ready to download'); return; }
-      const safeName = String(lastPrintDoc.title || 'KIFAF_Document').replace(/[^a-zA-Z0-9_\-]+/g, '_');
-      downloadTextFile(safeName + '.html', buildStandalonePrintHtml(lastPrintDoc.html, lastPrintDoc.title), 'text/html');
-      toast('Printable file downloaded — open in Chrome/Safari to Print or Save PDF');
+    async shareOrAirPrintPdf() {
+      const key = getPdfSpecKey(lastPrintSpec);
+      let st = (cachedPdfState.key === key && cachedPdfState.blob) ? cachedPdfState : null;
+      if (!st) {
+        toast('Preparing PDF for Print / AirPrint...');
+        try { st = await ensurePdfReady(lastPrintSpec); } catch (e) { toast('PDF error'); return; }
+      }
+      try {
+        const file = new File([st.blob], st.filename, { type: 'application/pdf' });
+        if (navigator.share && (!navigator.canShare || navigator.canShare({ files: [file] }))) {
+          await navigator.share({ files: [file], title: st.filename });
+          return;
+        }
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;
+        app.showPdfReadyModal(st);
+        return;
+      }
+      const w = window.open(st.url, '_blank');
+      if (!w) app.showPdfReadyModal(st);
+    },
+    async openCurrentPdfTab() {
+      const key = getPdfSpecKey(lastPrintSpec);
+      let st = (cachedPdfState.key === key && cachedPdfState.blob) ? cachedPdfState : null;
+      if (!st) {
+        toast('Opening PDF...');
+        try { st = await ensurePdfReady(lastPrintSpec); } catch (e) { toast('PDF error'); return; }
+      }
+      const w = window.open(st.url, '_blank');
+      if (!w) app.showPdfReadyModal(st);
+    },
+    retryNativePrint() {
+      try { window.print(); } catch (e) { app.shareOrAirPrintPdf(); }
     },
     printPosReceipt(saleId) {
       const s = db.retailSales.find(x => x.id === saleId);
@@ -3856,7 +4722,7 @@
             <div style="display:flex;justify-content:space-between;font-weight:900;"><span>TOTAL</span><span>${money(s.grossTotal)}</span></div>
           </div>
         </div>
-      `, 'KIFAF_POS_' + s.receiptNo);
+      `, 'KIFAF_POS_' + s.receiptNo, { kind: 'pos', saleId: s.id });
     },
     whatsappPos(saleId) {
       const s = db.retailSales.find(x => x.id === saleId);
@@ -4198,6 +5064,7 @@
       if (isCuttingMaster() && tab !== 'kot') tab = 'kot';
       const docHtml = buildDocHtml(o, tab);
       lastPrintDoc = { html: docHtml, title: 'KIFAF_Order_' + o.invoiceNo + '_' + tab };
+      prewarmCurrentPdf({ kind: 'order', orderId: o.id, tab });
       showModal(`
         <div class="modal-head"><h3>3-in-1 Print Center • #${esc(o.invoiceNo)}</h3><button class="btn btn-sm btn-outline" onclick="app.closeModal()">✕</button></div>
         <div class="modal-body">
@@ -4211,14 +5078,15 @@
         <div class="modal-foot">
           <button class="btn btn-emerald" onclick="app.whatsappOrder('${o.id}', '${tab}')">WhatsApp</button>
           ${!isCuttingMaster() ? `<button class="btn btn-outline-emerald" onclick="app.whatsappCustomerStatus('${o.id}')">📲 ${o.status === 'Ready Pickup' ? 'WA Ready ✨' : 'WA Status (EN+AR)'}</button>` : ''}
-          <button class="btn btn-outline-blue" onclick="app.downloadLastPrint()">⬇ Save Print</button>
-          <button class="btn btn-blue" onclick="app.printOrderDoc('${o.id}', '${tab}')">🖨 Print / Save PDF</button>
+          <button class="btn btn-outline-blue" onclick="app.downloadCurrentPdf()">⬇ Save PDF</button>
+          <button class="btn btn-gold" onclick="app.shareOrAirPrintPdf()">📤 AirPrint / PDF</button>
+          <button class="btn btn-blue" onclick="app.printOrderDoc('${o.id}', '${tab}')">🖨 Print</button>
         </div>
       `, true);
     },
     printOrderDoc(orderId, tab) {
       const o = db.orders.find(x => x.id === orderId);
-      if (o) triggerPrintHtml(buildDocHtml(o, tab), 'KIFAF_Order_' + o.invoiceNo + '_' + tab);
+      if (o) triggerPrintHtml(buildDocHtml(o, tab), 'KIFAF_Order_' + o.invoiceNo + '_' + tab, { kind: 'order', orderId: o.id, tab });
     },
     whatsappCustomerStatus(orderId) {
       const o = db.orders.find(x => x.id === orderId);
@@ -4248,7 +5116,7 @@
     setDashTab(t) { dashTab = t; renderApp(); },
     setDashPeriod(p) { dashPeriod = p; renderApp(); },
     shiftVatMonth(d) { vatYearMonth = shiftYearMonth(vatYearMonth, d); renderApp(); },
-    printMonthlyReport(isPdf) {
+    buildMonthlyReportHtml() {
       const activeOrd = db.orders.filter(o => o.status !== 'Refunded' && matchesYearMonth(o.dateIso, o.createdAtMillis, vatYearMonth));
       const activePos = db.retailSales.filter(s => s.status !== 'Refunded' && matchesYearMonth(s.dateIso, s.createdAtMillis, vatYearMonth));
       const mExp = db.expenses.filter(e => matchesYearMonth(e.dateIso, e.createdAtMillis, vatYearMonth));
@@ -4257,8 +5125,7 @@
       const expTot = mExp.reduce((s,e)=>s+e.amount,0);
       const inVat = mExp.reduce((s,e)=>s+e.vatAmount,0);
       const netProfit = (salesGross - outVat) - (expTot - inVat);
-      if (isPdf) toast('Select "Save as PDF" in the print dialog to save the PDF');
-      triggerPrintHtml(`
+      return `
         <div class="print-doc">
           <div style="display:flex;justify-content:space-between;border-bottom:2px solid #0F172A;padding-bottom:8px;">
             <div>
@@ -4299,7 +5166,25 @@
             ${mExp.map(e => `<tr><td>${esc(e.title)}</td><td>${esc(e.category)}</td><td>${esc(e.paymentMode)}</td><td>${e.vatAmount.toFixed(2)}</td><td>${e.amount.toFixed(2)}</td></tr>`).join('') || '<tr><td colspan="5">None</td></tr>'}
           </table>
         </div>
-      `, 'KIFAF_Monthly_VAT_Report_' + vatYearMonth);
+      `;
+    },
+    shareMonthlyPdf() {
+      const html = this.buildMonthlyReportHtml();
+      lastPrintDoc = { html, title: 'KIFAF_Monthly_VAT_Report_' + vatYearMonth };
+      lastPrintSpec = { kind: 'monthly', yearMonth: vatYearMonth };
+      app.shareOrAirPrintPdf();
+    },
+    printMonthlyReport(isPdf) {
+      const html = this.buildMonthlyReportHtml();
+      const title = 'KIFAF_Monthly_VAT_Report_' + vatYearMonth;
+      const spec = { kind: 'monthly', yearMonth: vatYearMonth };
+      lastPrintDoc = { html, title };
+      lastPrintSpec = spec;
+      if (isPdf) {
+        app.downloadCurrentPdf();
+        return;
+      }
+      triggerPrintHtml(html, title, spec);
     },
     downloadMonthlyCsv() {
       const mOrd = db.orders.filter(o => o.status !== 'Refunded' && matchesYearMonth(o.dateIso, o.createdAtMillis, vatYearMonth));
@@ -4487,6 +5372,7 @@
           <strong style="font-size:12px;">${money(p.sellPrice)}</strong>
         </div>`
       };
+      prewarmCurrentPdf({ kind: 'barcode', productId: p.id });
       showModal(`
         <div class="modal-head"><h3>Barcode Label Printer • ${esc(p.modelNumber)}</h3><button class="btn btn-sm btn-outline" onclick="app.closeModal()">✕</button></div>
         <div class="modal-body">
@@ -4504,8 +5390,9 @@
           </div>
         </div>
         <div class="modal-foot">
-          <button class="btn btn-outline-blue" onclick="app.downloadLastPrint()">⬇ Save Tag</button>
-          <button class="btn btn-blue" onclick="app.printBarcodeTag('${p.id}')">🖨 Print Barcode Tag</button>
+          <button class="btn btn-outline-blue" onclick="app.downloadCurrentPdf()">⬇ Save Tag PDF</button>
+          <button class="btn btn-gold" onclick="app.shareOrAirPrintPdf()">📤 AirPrint / PDF</button>
+          <button class="btn btn-blue" onclick="app.printBarcodeTag('${p.id}')">🖨 Print Tag</button>
         </div>
       `);
     },
@@ -4520,7 +5407,7 @@
           <div style="font-size:10px;letter-spacing:2px;">${esc(p.barcode)}</div>
           <strong style="font-size:12px;">${money(p.sellPrice)}</strong>
         </div>
-      `, 'KIFAF_Tag_' + p.modelNumber);
+      `, 'KIFAF_Tag_' + p.modelNumber, { kind: 'barcode', productId: p.id });
     },
 
     // SETTINGS
@@ -4602,7 +5489,8 @@
         try {
           const parsed = JSON.parse(reader.result);
           if (!parsed.shop || !Array.isArray(parsed.orders)) throw new Error('Invalid backup file');
-          db = { ...createInitialState(), ...parsed };
+          const def = createInitialState();
+          db = mergeImportedSnapshot({ ...def, products: [], orders: [], retailSales: [], expenses: [], deletedBills: [] }, parsed);
           saveState(); renderApp(); toast('Backup restored!');
         } catch (err) { toast('Invalid backup JSON'); }
       };
@@ -4844,14 +5732,19 @@
     }
   }
 
-  function downloadTextFile(filename, content, mime) {
-    const blob = new Blob([content], { type: mime });
+  function downloadBlobFile(filename, blob) {
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
+    const url = URL.createObjectURL(blob);
+    a.href = url;
     a.download = filename;
+    a.rel = 'noopener';
     document.body.appendChild(a);
     a.click();
-    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+    setTimeout(() => { try { URL.revokeObjectURL(url); } catch (e) {} a.remove(); }, 60000);
+  }
+
+  function downloadTextFile(filename, content, mime) {
+    downloadBlobFile(filename, new Blob([content], { type: mime }));
   }
 
   // BOOT & BACKGROUND 2-WAY CLOUD SYNC

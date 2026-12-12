@@ -46,12 +46,16 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Dialpad
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Keyboard
+import androidx.compose.material.icons.filled.PanTool
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.ZoomIn
+import androidx.compose.material.icons.filled.ZoomOut
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -68,6 +72,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -84,11 +89,13 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -127,6 +134,7 @@ import com.example.util.AtelierPrintManager
 import com.example.util.CanvasStroke
 import java.io.File
 import java.util.Locale
+import kotlin.math.hypot
 import kotlin.math.min
 import kotlin.math.roundToInt
 
@@ -1239,11 +1247,41 @@ private fun FullScreenSketchDialog(
     onClose: () -> Unit
 ) {
     val activePoints = remember { mutableStateListOf<Pair<Float, Float>>() }
+    var zoomScale by remember { mutableFloatStateOf(1f) }
+    var panOffset by remember { mutableStateOf(Offset.Zero) }
+    var isPanMode by remember { mutableStateOf(false) }
+    var sheetPxSize by remember { mutableStateOf(IntSize.Zero) }
+
     val activeColor = when (selectedTool) {
         "red" -> 0xFFDC2626L
         "gold" -> 0xFFB45309L
         "eraser" -> 0x00000000L
         else -> 0xFF0F172AL
+    }
+    val effectiveStrokeWidth = if (selectedTool == "eraser") {
+        (18f / zoomScale).coerceIn(5f, 18f)
+    } else {
+        penWidth
+    }
+
+    fun updateZoom(targetZoom: Float) {
+        val oldZoom = zoomScale
+        val newZoom = targetZoom.coerceIn(1f, 5f)
+        if (newZoom <= 1.01f) {
+            zoomScale = 1f
+            panOffset = Offset.Zero
+        } else {
+            val w = sheetPxSize.width.toFloat().coerceAtLeast(1f)
+            val h = sheetPxSize.height.toFloat().coerceAtLeast(1f)
+            val ratio = newZoom / oldZoom
+            val maxX = ((w * newZoom - w) / 2f).coerceAtLeast(0f)
+            val maxY = ((h * newZoom - h) / 2f).coerceAtLeast(0f)
+            zoomScale = newZoom
+            panOffset = Offset(
+                (panOffset.x * ratio).coerceIn(-maxX, maxX),
+                (panOffset.y * ratio).coerceIn(-maxY, maxY)
+            )
+        }
     }
 
     Dialog(
@@ -1277,7 +1315,7 @@ private fun FullScreenSketchDialog(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "Write measurements & notes • Eraser keeps photo safe",
+                                text = "Pinch or + to zoom for fine details • Eraser keeps photo safe",
                                 color = GoldLight,
                                 fontSize = 10.5.sp,
                                 maxLines = 1,
@@ -1324,7 +1362,132 @@ private fun FullScreenSketchDialog(
                     }
                 }
 
-                // Maximum square drawing sheet
+                // Zoom & Pan Control Strip
+                Surface(
+                    color = PureWhite,
+                    border = BorderStroke(1.dp, SandBorder)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = { updateZoom(zoomScale - 0.5f) },
+                                enabled = zoomScale > 1.05f,
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier
+                                    .height(36.dp)
+                                    .testTag("sketch_zoom_out_button")
+                            ) {
+                                Icon(Icons.Default.ZoomOut, contentDescription = "Zoom Out", modifier = Modifier.size(18.dp))
+                            }
+                            Surface(
+                                modifier = Modifier
+                                    .height(36.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { updateZoom(1f) }
+                                    .testTag("sketch_zoom_reset_button"),
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (zoomScale > 1.05f) AtelierBlueSoft else IvoryPaper,
+                                border = BorderStroke(1.dp, if (zoomScale > 1.05f) AtelierBlue else SandBorder)
+                            ) {
+                                Box(
+                                    modifier = Modifier.padding(horizontal = 10.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "${(zoomScale * 100f).roundToInt()}%",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = if (zoomScale > 1.05f) AtelierBlue else NavyObsidian
+                                    )
+                                }
+                            }
+                            OutlinedButton(
+                                onClick = { updateZoom(zoomScale + 0.5f) },
+                                enabled = zoomScale < 4.95f,
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier
+                                    .height(36.dp)
+                                    .testTag("sketch_zoom_in_button")
+                            ) {
+                                Icon(Icons.Default.ZoomIn, contentDescription = "Zoom In", modifier = Modifier.size(18.dp))
+                            }
+                        }
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Surface(
+                                modifier = Modifier
+                                    .height(36.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { isPanMode = false }
+                                    .testTag("sketch_mode_draw_button"),
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (!isPanMode) AtelierBlue else IvoryPaper,
+                                border = BorderStroke(1.dp, if (!isPanMode) AtelierBlue else SandBorder)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Default.Edit,
+                                        contentDescription = "Draw Mode",
+                                        modifier = Modifier.size(15.dp),
+                                        tint = if (!isPanMode) PureWhite else NavyObsidian
+                                    )
+                                    Text(
+                                        "Draw",
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (!isPanMode) PureWhite else NavyObsidian
+                                    )
+                                }
+                            }
+                            Surface(
+                                modifier = Modifier
+                                    .height(36.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { isPanMode = true }
+                                    .testTag("sketch_mode_pan_button"),
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (isPanMode) GoldDark else IvoryPaper,
+                                border = BorderStroke(1.dp, if (isPanMode) GoldDark else SandBorder)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Default.PanTool,
+                                        contentDescription = "Move Canvas",
+                                        modifier = Modifier.size(15.dp),
+                                        tint = if (isPanMode) PureWhite else NavyObsidian
+                                    )
+                                    Text(
+                                        "Move",
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isPanMode) PureWhite else NavyObsidian
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Maximum square drawing sheet with clipped zoom/pan transform layer
                 BoxWithConstraints(
                     modifier = Modifier
                         .weight(1f)
@@ -1336,31 +1499,101 @@ private fun FullScreenSketchDialog(
                     Surface(
                         modifier = Modifier
                             .size(sheetSize)
-                            .pointerInput(selectedTool, penWidth) {
+                            .onSizeChanged { sheetPxSize = it }
+                            .pointerInput(selectedTool, penWidth, isPanMode) {
                                 awaitEachGesture {
-                                    val down = awaitFirstDown(requireUnconsumed = false)
-                                    down.consume()
+                                    val firstDown = awaitFirstDown(requireUnconsumed = false)
+                                    firstDown.consume()
+                                    var didMultitouch = false
+                                    var prevPinchDist = 0f
+                                    var prevCentroid = firstDown.position
+                                    var prevSinglePos = firstDown.position
+
                                     activePoints.clear()
                                     val w = size.width.toFloat().coerceAtLeast(1f)
                                     val h = size.height.toFloat().coerceAtLeast(1f)
-                                    activePoints.add((down.position.x / w).coerceIn(0f, 1f) to (down.position.y / h).coerceIn(0f, 1f))
-                                    drag(down.id) { change ->
-                                        change.consume()
-                                        activePoints.add(
-                                            (change.position.x / w).coerceIn(0f, 1f) to (change.position.y / h).coerceIn(0f, 1f)
-                                        )
+
+                                    fun toNorm(pos: Offset): Pair<Float, Float> {
+                                        val cx = w / 2f
+                                        val cy = h / 2f
+                                        val lx = cx + (pos.x - cx - panOffset.x) / zoomScale
+                                        val ly = cy + (pos.y - cy - panOffset.y) / zoomScale
+                                        return (lx / w).coerceIn(0f, 1f) to (ly / h).coerceIn(0f, 1f)
                                     }
-                                    if (activePoints.isNotEmpty()) {
+
+                                    if (!isPanMode) {
+                                        activePoints.add(toNorm(firstDown.position))
+                                    }
+
+                                    while (true) {
+                                        val event = awaitPointerEvent()
+                                        val pressed = event.changes.filter { it.pressed }
+                                        if (pressed.isEmpty()) break
+
+                                        if (pressed.size >= 2) {
+                                            if (!didMultitouch) {
+                                                didMultitouch = true
+                                                activePoints.clear()
+                                            }
+                                            val p1 = pressed[0].position
+                                            val p2 = pressed[1].position
+                                            val dist = hypot(p2.x - p1.x, p2.y - p1.y).coerceAtLeast(1f)
+                                            val centroid = Offset((p1.x + p2.x) / 2f, (p1.y + p2.y) / 2f)
+                                            if (prevPinchDist > 0f) {
+                                                val factor = (dist / prevPinchDist).coerceIn(0.75f, 1.35f)
+                                                val oldZoom = zoomScale
+                                                val newZoom = (oldZoom * factor).coerceIn(1f, 5f)
+                                                val panDelta = centroid - prevCentroid
+                                                val cx = w / 2f
+                                                val cy = h / 2f
+                                                if (newZoom <= 1.01f) {
+                                                    zoomScale = 1f
+                                                    panOffset = Offset.Zero
+                                                } else {
+                                                    val rawPanX = (centroid.x + panDelta.x - cx) - ((centroid.x - cx - panOffset.x) / oldZoom) * newZoom
+                                                    val rawPanY = (centroid.y + panDelta.y - cy) - ((centroid.y - cy - panOffset.y) / oldZoom) * newZoom
+                                                    val maxX = ((w * newZoom - w) / 2f).coerceAtLeast(0f)
+                                                    val maxY = ((h * newZoom - h) / 2f).coerceAtLeast(0f)
+                                                    zoomScale = newZoom
+                                                    panOffset = Offset(rawPanX.coerceIn(-maxX, maxX), rawPanY.coerceIn(-maxY, maxY))
+                                                }
+                                            }
+                                            prevPinchDist = dist
+                                            prevCentroid = centroid
+                                            pressed.forEach { it.consume() }
+                                        } else {
+                                            val ch = pressed.first()
+                                            ch.consume()
+                                            if (didMultitouch) {
+                                                prevSinglePos = ch.position
+                                                continue
+                                            }
+                                            if (isPanMode) {
+                                                val delta = ch.position - prevSinglePos
+                                                val maxX = ((w * zoomScale - w) / 2f).coerceAtLeast(0f)
+                                                val maxY = ((h * zoomScale - h) / 2f).coerceAtLeast(0f)
+                                                panOffset = Offset(
+                                                    (panOffset.x + delta.x).coerceIn(-maxX, maxX),
+                                                    (panOffset.y + delta.y).coerceIn(-maxY, maxY)
+                                                )
+                                            } else {
+                                                activePoints.add(toNorm(ch.position))
+                                            }
+                                            prevSinglePos = ch.position
+                                        }
+                                    }
+
+                                    if (!didMultitouch && !isPanMode && activePoints.isNotEmpty()) {
                                         onAddStroke(
                                             CanvasStroke(
                                                 points = activePoints.toList(),
                                                 colorArgb = activeColor,
-                                                strokeWidth = if (selectedTool == "eraser") 18f else penWidth,
+                                                strokeWidth = effectiveStrokeWidth,
                                                 isEraser = selectedTool == "eraser"
                                             )
                                         )
-                                        activePoints.clear()
                                     }
+                                    activePoints.clear()
                                 }
                             },
                         shape = RoundedCornerShape(14.dp),
@@ -1368,15 +1601,33 @@ private fun FullScreenSketchDialog(
                         border = BorderStroke(2.dp, BurnishedGold),
                         shadowElevation = 6.dp
                     ) {
-                        SketchCanvasLayers(
-                            drawAbayaGuide = drawAbayaGuide,
-                            baseBitmap = baseBitmap,
-                            strokes = strokes,
-                            activePoints = activePoints,
-                            activeColorArgb = activeColor,
-                            activeStrokeWidth = if (selectedTool == "eraser") 18f else penWidth,
-                            activeIsEraser = selectedTool == "eraser"
-                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(RoundedCornerShape(14.dp))
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .graphicsLayer {
+                                        scaleX = zoomScale
+                                        scaleY = zoomScale
+                                        translationX = panOffset.x
+                                        translationY = panOffset.y
+                                        transformOrigin = TransformOrigin.Center
+                                    }
+                            ) {
+                                SketchCanvasLayers(
+                                    drawAbayaGuide = drawAbayaGuide,
+                                    baseBitmap = baseBitmap,
+                                    strokes = strokes,
+                                    activePoints = activePoints,
+                                    activeColorArgb = activeColor,
+                                    activeStrokeWidth = effectiveStrokeWidth,
+                                    activeIsEraser = selectedTool == "eraser"
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -1394,15 +1645,15 @@ private fun FullScreenSketchDialog(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            ToolChip("Red", Color(0xFFDC2626), selectedTool == "red", widthDp = 46) { onSelectTool("red") }
-                            ToolChip("Black", Color(0xFF0F172A), selectedTool == "black", widthDp = 50) { onSelectTool("black") }
-                            ToolChip("Gold", Color(0xFFB45309), selectedTool == "gold", widthDp = 48) { onSelectTool("gold") }
-                            ToolChip("Eraser", MutedSlate, selectedTool == "eraser", widthDp = 56) { onSelectTool("eraser") }
+                            ToolChip("Red", Color(0xFFDC2626), selectedTool == "red", widthDp = 46) { isPanMode = false; onSelectTool("red") }
+                            ToolChip("Black", Color(0xFF0F172A), selectedTool == "black", widthDp = 50) { isPanMode = false; onSelectTool("black") }
+                            ToolChip("Gold", Color(0xFFB45309), selectedTool == "gold", widthDp = 48) { isPanMode = false; onSelectTool("gold") }
+                            ToolChip("Eraser", MutedSlate, selectedTool == "eraser", widthDp = 56) { isPanMode = false; onSelectTool("eraser") }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            PenSizeChip("Fine", penWidth <= 2.6f) { onSelectPenWidth(2.4f) }
-                            PenSizeChip("Med", penWidth in 2.7f..4.6f) { onSelectPenWidth(3.5f) }
-                            PenSizeChip("Bold", penWidth > 4.6f) { onSelectPenWidth(6.0f) }
+                            PenSizeChip("Fine", penWidth <= 2.2f) { isPanMode = false; onSelectPenWidth(1.5f) }
+                            PenSizeChip("Med", penWidth in 2.21f..4.6f) { isPanMode = false; onSelectPenWidth(3.2f) }
+                            PenSizeChip("Bold", penWidth > 4.6f) { isPanMode = false; onSelectPenWidth(5.8f) }
                         }
                     }
                 }

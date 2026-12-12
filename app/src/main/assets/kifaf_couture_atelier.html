@@ -291,12 +291,23 @@
     border: 1.3px solid var(--slate-border); border-radius: 12px; background: var(--white);
     overflow: hidden;
   }
+  .draw-zoom-bar {
+    background: var(--ivory); border-bottom: 1px solid var(--sand); padding: 7px 10px;
+    display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: space-between;
+  }
   .draw-canvas-wrap {
     position: relative; width: 100%; aspect-ratio: 1 / 1; max-height: 290px;
-    background: var(--white); touch-action: none; user-select: none;
+    background: var(--white); touch-action: none; user-select: none; overflow: hidden;
+    -webkit-user-select: none; -webkit-touch-callout: none;
   }
+  .draw-zoom-stage {
+    position: relative; width: 100%; height: 100%;
+    transform-origin: center center; will-change: transform;
+  }
+  .draw-zoom-stage canvas,
   .draw-canvas-wrap canvas {
     position: absolute; inset: 0; width: 100%; height: 100%; display: block;
+    touch-action: none;
   }
   .draw-toolbar {
     background: var(--ivory); border-top: 1px solid var(--sand); padding: 8px;
@@ -2520,18 +2531,30 @@
   const padState = {};
 
   function initLayeredPad(idx, kind, prefix = '') {
+    const isFull = prefix === 'full-';
     const key = `${prefix}${kind}-${idx}`;
     if (!padState[key]) {
-      padState[key] = { color: '#0F172A', width: 3, eraser: false, history: [] };
+      padState[key] = { color: '#0F172A', width: 3.2, eraser: false, history: [], zoom: 1, panX: 0, panY: 0, panMode: false };
     }
     const st = padState[key];
+    if (isFull) {
+      st.zoom = 1;
+      st.panX = 0;
+      st.panY = 0;
+      st.panMode = false;
+    }
+
     const ab = bespokeDraft.abayas[idx];
     const bgCanvas = document.getElementById(`${prefix}bg-${kind}-${idx}`);
     const fgCanvas = document.getElementById(`${prefix}fg-${kind}-${idx}`);
+    const stage = document.getElementById(`${prefix}stage-${kind}-${idx}`);
+    const wrap = isFull ? document.getElementById(`full-wrap-${kind}-${idx}`) : fgCanvas?.closest('.draw-canvas-wrap');
+    const zb = document.getElementById(`${prefix}zb-${kind}-${idx}`);
     const tb = document.getElementById(`${prefix}tb-${kind}-${idx}`);
-    if (!bgCanvas || !fgCanvas) return;
+    if (!bgCanvas || !fgCanvas || !wrap) return;
 
-    const S = 340;
+    const S = isFull ? 540 : 340;
+    const strokeScale = S / 340;
     bgCanvas.width = S; bgCanvas.height = S;
     fgCanvas.width = S; fgCanvas.height = S;
 
@@ -2545,7 +2568,7 @@
     } else if (ab.sketchBaseDataUri) {
       const img = new Image();
       img.onload = () => {
-        const s = Math.min((S - 18) / img.width, (S - 18) / img.height);
+        const s = Math.min((S - 18 * strokeScale) / img.width, (S - 18 * strokeScale) / img.height);
         const dw = img.width * s, dh = img.height * s;
         bgCtx.drawImage(img, (S - dw) / 2, (S - dh) / 2, dw, dh);
       };
@@ -2570,7 +2593,7 @@
       const fCtx = flat.getContext('2d');
       fCtx.drawImage(bgCanvas, 0, 0);
       fCtx.drawImage(fgCanvas, 0, 0);
-      const flatJpg = flat.toDataURL('image/jpeg', 0.8);
+      const flatJpg = flat.toDataURL('image/jpeg', 0.85);
       if (kind === 'model') {
         ab.modelPenDataUri = pen;
         ab.modelFlatDataUri = flatJpg;
@@ -2580,40 +2603,179 @@
       }
     };
 
-    let drawing = false;
-    let lastPt = null;
-    const getPos = (e) => {
-      const rect = fgCanvas.getBoundingClientRect();
-      const clientX = e.touches ? e.touches[0].clientX : e.clientX;
-      const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+    const applyTransform = () => {
+      if (!stage) return;
+      stage.style.transform = `translate(${st.panX.toFixed(1)}px, ${st.panY.toFixed(1)}px) scale(${st.zoom.toFixed(3)})`;
+    };
+
+    const clampPan = (px, py, z) => {
+      const wr = wrap.getBoundingClientRect();
+      const maxX = Math.max(0, (wr.width * (z - 1)) / 2);
+      const maxY = Math.max(0, (wr.height * (z - 1)) / 2);
       return {
-        x: ((clientX - rect.left) / rect.width) * S,
-        y: ((clientY - rect.top) / rect.height) * S
+        x: Math.min(maxX, Math.max(-maxX, px)),
+        y: Math.min(maxY, Math.max(-maxY, py))
       };
     };
 
-    const startDraw = (e) => {
-      e.preventDefault();
+    const renderZoomBar = () => {
+      if (!zb) return;
+      const pct = Math.round(st.zoom * 100);
+      zb.innerHTML = `
+        <div style="display:flex;gap:5px;align-items:center;">
+          <button class="btn btn-sm btn-outline" data-zact="out" ${st.zoom <= 1.05 ? 'disabled' : ''}>−</button>
+          <button class="btn btn-sm ${st.zoom > 1.05 ? 'btn-blue' : 'btn-outline'}" data-zact="reset" style="min-width:56px;">${pct}%</button>
+          <button class="btn btn-sm btn-outline" data-zact="in" ${st.zoom >= 4.95 ? 'disabled' : ''}>+</button>
+        </div>
+        <div style="display:flex;gap:5px;align-items:center;">
+          <button class="btn btn-sm ${!st.panMode ? 'btn-blue' : 'btn-outline'}" data-zact="draw">✏ Draw</button>
+          <button class="btn btn-sm ${st.panMode ? 'btn-gold' : 'btn-outline'}" data-zact="pan">✋ Move</button>
+        </div>
+      `;
+      zb.querySelector('[data-zact="out"]').onclick = () => setZoom(st.zoom - 0.5);
+      zb.querySelector('[data-zact="in"]').onclick = () => setZoom(st.zoom + 0.5);
+      zb.querySelector('[data-zact="reset"]').onclick = () => setZoom(1);
+      zb.querySelector('[data-zact="draw"]').onclick = () => { st.panMode = false; renderZoomBar(); };
+      zb.querySelector('[data-zact="pan"]').onclick = () => { st.panMode = true; renderZoomBar(); };
+    };
+
+    const setZoom = (targetZoom, pivotClientX = null, pivotClientY = null, panDx = 0, panDy = 0) => {
+      const oldZoom = st.zoom;
+      const newZoom = Math.min(5, Math.max(1, targetZoom));
+      if (newZoom <= 1.01) {
+        st.zoom = 1;
+        st.panX = 0;
+        st.panY = 0;
+      } else {
+        const wr = wrap.getBoundingClientRect();
+        const cx = wr.left + wr.width / 2;
+        const cy = wr.top + wr.height / 2;
+        const dx = (pivotClientX != null ? pivotClientX : cx) - cx;
+        const dy = (pivotClientY != null ? pivotClientY : cy) - cy;
+        const rawX = (dx + panDx) - ((dx - st.panX) / oldZoom) * newZoom;
+        const rawY = (dy + panDy) - ((dy - st.panY) / oldZoom) * newZoom;
+        const clamped = clampPan(rawX, rawY, newZoom);
+        st.zoom = newZoom;
+        st.panX = clamped.x;
+        st.panY = clamped.y;
+      }
+      applyTransform();
+      renderZoomBar();
+    };
+
+    const activePointers = new Map();
+    let drawing = false;
+    let panDragging = false;
+    let isPinching = false;
+    let strokePointCount = 0;
+    let lastPt = null;
+    let lastClient = null;
+    let prevPinchDist = 0;
+    let prevPinchMid = null;
+
+    const getPos = (clientX, clientY) => {
+      const rect = fgCanvas.getBoundingClientRect();
+      return {
+        x: Math.min(S, Math.max(0, ((clientX - rect.left) / (rect.width || 1)) * S)),
+        y: Math.min(S, Math.max(0, ((clientY - rect.top) / (rect.height || 1)) * S))
+      };
+    };
+
+    const activeWidthPx = () => {
+      if (st.eraser) return Math.max(6, (18 / st.zoom) * strokeScale);
+      return st.width * strokeScale;
+    };
+
+    const restoreLastSnapshot = () => {
+      const prev = st.history.pop();
+      fgCtx.clearRect(0, 0, S, S);
+      if (prev) {
+        const im = new Image();
+        im.onload = () => { fgCtx.drawImage(im, 0, 0, S, S); };
+        im.src = prev;
+      }
+    };
+
+    const onPtrDown = (e) => {
+      if (e.cancelable) e.preventDefault();
+      try { wrap.setPointerCapture?.(e.pointerId); } catch (_) {}
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+      if (isFull && activePointers.size >= 2) {
+        if (drawing && strokePointCount <= 4) {
+          restoreLastSnapshot();
+        }
+        drawing = false;
+        panDragging = false;
+        isPinching = true;
+        lastPt = null;
+        const pts = Array.from(activePointers.values());
+        prevPinchDist = Math.max(1, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y));
+        prevPinchMid = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 };
+        return;
+      }
+
+      if (isPinching) return;
+
+      if (isFull && st.panMode) {
+        panDragging = true;
+        lastClient = { x: e.clientX, y: e.clientY };
+        return;
+      }
+
       st.history.push(fgCanvas.toDataURL('image/png'));
-      if (st.history.length > 20) st.history.shift();
+      if (st.history.length > 25) st.history.shift();
       drawing = true;
-      lastPt = getPos(e);
+      strokePointCount = 1;
+      lastPt = getPos(e.clientX, e.clientY);
+      const wPx = activeWidthPx();
       fgCtx.save();
       fgCtx.globalCompositeOperation = st.eraser ? 'destination-out' : 'source-over';
       fgCtx.fillStyle = st.color;
       fgCtx.beginPath();
-      fgCtx.arc(lastPt.x, lastPt.y, (st.eraser ? 14 : st.width) / 2, 0, Math.PI * 2);
+      fgCtx.arc(lastPt.x, lastPt.y, wPx / 2, 0, Math.PI * 2);
       fgCtx.fill();
       fgCtx.restore();
     };
-    const moveDraw = (e) => {
-      if (!drawing) return;
-      e.preventDefault();
-      const pt = getPos(e);
+
+    const onPtrMove = (e) => {
+      if (!activePointers.has(e.pointerId)) return;
+      if (e.cancelable) e.preventDefault();
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+      if (isFull && activePointers.size >= 2) {
+        const pts = Array.from(activePointers.values());
+        const dist = Math.max(1, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y));
+        const mid = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 };
+        if (prevPinchDist > 0 && prevPinchMid) {
+          const factor = Math.min(1.35, Math.max(0.75, dist / prevPinchDist));
+          const panDx = mid.x - prevPinchMid.x;
+          const panDy = mid.y - prevPinchMid.y;
+          setZoom(st.zoom * factor, mid.x, mid.y, panDx, panDy);
+        }
+        prevPinchDist = dist;
+        prevPinchMid = mid;
+        return;
+      }
+
+      if (isPinching) return;
+
+      if (panDragging && lastClient) {
+        const clamped = clampPan(st.panX + (e.clientX - lastClient.x), st.panY + (e.clientY - lastClient.y), st.zoom);
+        st.panX = clamped.x;
+        st.panY = clamped.y;
+        lastClient = { x: e.clientX, y: e.clientY };
+        applyTransform();
+        return;
+      }
+
+      if (!drawing || !lastPt) return;
+      const pt = getPos(e.clientX, e.clientY);
+      strokePointCount++;
       fgCtx.save();
       fgCtx.globalCompositeOperation = st.eraser ? 'destination-out' : 'source-over';
       fgCtx.strokeStyle = st.color;
-      fgCtx.lineWidth = st.eraser ? 18 : st.width;
+      fgCtx.lineWidth = activeWidthPx();
       fgCtx.lineCap = 'round';
       fgCtx.lineJoin = 'round';
       fgCtx.beginPath();
@@ -2623,23 +2785,53 @@
       fgCtx.restore();
       lastPt = pt;
     };
-    const endDraw = () => {
-      if (!drawing) return;
-      drawing = false;
-      commitPad();
+
+    const onPtrUp = (e) => {
+      activePointers.delete(e.pointerId);
+      if (panDragging) {
+        panDragging = false;
+        lastClient = null;
+      }
+      if (drawing) {
+        drawing = false;
+        lastPt = null;
+        commitPad();
+      }
+      if (activePointers.size === 0) {
+        isPinching = false;
+        prevPinchDist = 0;
+        prevPinchMid = null;
+      }
     };
 
-    fgCanvas.onpointerdown = startDraw;
-    fgCanvas.onpointermove = moveDraw;
-    window.addEventListener('pointerup', endDraw);
+    wrap.onpointerdown = onPtrDown;
+    wrap.onpointermove = onPtrMove;
+    wrap.onpointerup = onPtrUp;
+    wrap.onpointercancel = onPtrUp;
+    wrap.ontouchstart = (e) => { if (e.cancelable) e.preventDefault(); };
+    wrap.ontouchmove = (e) => { if (e.cancelable) e.preventDefault(); };
+    if (isFull) {
+      wrap.onwheel = (e) => {
+        e.preventDefault();
+        const delta = e.deltaY < 0 ? 0.35 : -0.35;
+        setZoom(st.zoom + delta, e.clientX, e.clientY);
+      };
+    }
 
     const renderTb = () => {
       if (!tb) return;
       const colors = ['#0F172A', '#DC2626', '#1D4ED8', '#A17F3D'];
+      const widths = [
+        { label: 'Fine', w: 1.5 },
+        { label: 'Med', w: 3.2 },
+        { label: 'Bold', w: 5.8 }
+      ];
       tb.innerHTML = `
-        <div style="display:flex;gap:5px;align-items:center;">
+        <div style="display:flex;gap:5px;align-items:center;flex-wrap:wrap;">
           ${colors.map(c => `<button class="color-dot ${!st.eraser && st.color === c ? 'active' : ''}" style="background:${c};" data-col="${c}"></button>`).join('')}
           <button class="btn btn-sm ${st.eraser ? 'btn-blue' : 'btn-outline'}" data-act="eraser">Eraser</button>
+          ${isFull ? `<span style="width:1px;height:18px;background:var(--sand);margin:0 2px;"></span>` +
+            widths.map(x => `<button class="btn btn-sm ${!st.eraser && Math.abs(st.width - x.w) < 0.7 ? 'btn-blue' : 'btn-outline'}" data-pw="${x.w}">${x.label}</button>`).join('') : ''}
         </div>
         <div style="display:flex;gap:4px;">
           <button class="btn btn-sm btn-outline" data-act="undo">Undo</button>
@@ -2647,9 +2839,12 @@
         </div>
       `;
       tb.querySelectorAll('[data-col]').forEach(btn => {
-        btn.onclick = () => { st.eraser = false; st.color = btn.dataset.col; renderTb(); };
+        btn.onclick = () => { st.eraser = false; st.panMode = false; st.color = btn.dataset.col; renderTb(); renderZoomBar(); };
       });
-      tb.querySelector('[data-act="eraser"]').onclick = () => { st.eraser = !st.eraser; renderTb(); };
+      tb.querySelectorAll('[data-pw]').forEach(btn => {
+        btn.onclick = () => { st.eraser = false; st.panMode = false; st.width = Number(btn.dataset.pw); renderTb(); renderZoomBar(); };
+      });
+      tb.querySelector('[data-act="eraser"]').onclick = () => { st.eraser = !st.eraser; st.panMode = false; renderTb(); renderZoomBar(); };
       tb.querySelector('[data-act="undo"]').onclick = () => {
         const prev = st.history.pop();
         fgCtx.clearRect(0, 0, S, S);
@@ -2667,6 +2862,8 @@
         commitPad();
       };
     };
+    applyTransform();
+    renderZoomBar();
     renderTb();
   }
 
@@ -4862,12 +5059,21 @@
     },
     openFullCanvas(idx, kind) {
       showModal(`
-        <div class="modal-head"><h3>Fullscreen ${kind === 'model' ? 'Model Sketch' : 'Abaya Outline'} • Abaya #${idx+1}</h3><button class="btn btn-sm btn-outline" onclick="app.closeModal();app.refreshBespoke();">Done</button></div>
-        <div class="modal-body">
-          <div class="draw-box" style="max-width:460px;width:100%;margin:0 auto;">
-            <div class="draw-canvas-wrap" style="max-height:460px;">
-              <canvas id="full-bg-${kind}-${idx}"></canvas>
-              <canvas id="full-fg-${kind}-${idx}"></canvas>
+        <div class="modal-head">
+          <div>
+            <h3>Fullscreen ${kind === 'model' ? 'Model Sketch' : 'Abaya Outline'} • Abaya #${idx+1}</h3>
+            <div class="muted" style="font-size:11px;">Pinch or + to zoom for fine details • Hand button or 2 fingers to move</div>
+          </div>
+          <button class="btn btn-sm btn-gold" onclick="app.closeModal();app.refreshBespoke();">Done</button>
+        </div>
+        <div class="modal-body" style="padding:10px 12px;">
+          <div class="draw-box" style="max-width:560px;width:100%;margin:0 auto;">
+            <div class="draw-zoom-bar" id="full-zb-${kind}-${idx}"></div>
+            <div class="draw-canvas-wrap" id="full-wrap-${kind}-${idx}" style="width:min(calc(100% - 16px), 62vh, 520px);max-height:none;border:2px solid var(--gold);border-radius:10px;margin:8px auto;">
+              <div class="draw-zoom-stage" id="full-stage-${kind}-${idx}">
+                <canvas id="full-bg-${kind}-${idx}"></canvas>
+                <canvas id="full-fg-${kind}-${idx}"></canvas>
+              </div>
             </div>
             <div class="draw-toolbar" id="full-tb-${kind}-${idx}"></div>
           </div>

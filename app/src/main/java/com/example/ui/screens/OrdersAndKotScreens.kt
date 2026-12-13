@@ -122,6 +122,7 @@ fun OrdersAndDeliveryScreen(
     onSyncCloud: () -> Unit,
     onNewOrderClick: () -> Unit,
     onStartOrderForCustomer: (CustomerSummary) -> Unit,
+    onStartOrderWithPiece: (CustomerSummary, BespokeAbayaItem, Boolean) -> Unit,
     onOpenPrint: (OrderEntity, DocPrintTab) -> Unit,
     onOpenSettlement: (OrderEntity) -> Unit,
     onRefundOrder: (OrderEntity, Double, String) -> Unit,
@@ -221,7 +222,14 @@ fun OrdersAndDeliveryScreen(
             item {
                 DueDateNotificationBanner(
                     urgentTwoDayOrders = orderStats.urgentTwoDayOrders,
-                    onOrderClick = { o -> onOpenPrint(o, DocPrintTab.ALL) }
+                    onOrderClick = { o -> onOpenPrint(o, DocPrintTab.ALL) },
+                    onSendReminder = { o ->
+                        AtelierPrintManager.shareToWhatsApp(
+                            context = context,
+                            rawPhone = o.mobile,
+                            message = AtelierPrintManager.buildDueReminderWhatsAppMessage(shop, o)
+                        )
+                    }
                 )
             }
         }
@@ -600,6 +608,25 @@ fun OrdersAndDeliveryScreen(
                                 Text(waStatusLabel, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                             }
                             if (!isDel && !isRefunded) {
+                                OutlinedButton(
+                                    onClick = {
+                                        AtelierPrintManager.shareToWhatsApp(
+                                            context = context,
+                                            rawPhone = o.mobile,
+                                            message = AtelierPrintManager.buildDueReminderWhatsAppMessage(shop, o)
+                                        )
+                                    },
+                                    border = BorderStroke(1.2.dp, GoldDark),
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        containerColor = AmberSoft,
+                                        contentColor = GoldDark
+                                    ),
+                                    modifier = Modifier.testTag("whatsapp_reminder_${o.invoiceNo}")
+                                ) {
+                                    Icon(Icons.Default.NotificationsActive, contentDescription = null, modifier = Modifier.size(15.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("⏰ Reminder", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                                }
                                 Button(
                                     onClick = { onOpenSettlement(o) },
                                     colors = ButtonDefaults.buttonColors(containerColor = AtelierBlue),
@@ -645,8 +672,10 @@ fun OrdersAndDeliveryScreen(
         CustomerDetailsDialog(
             shop = shop,
             customer = customer,
+            parseAbayas = parseAbayas,
             onDismiss = { selectedCustomer = null },
             onNewOrderForCustomer = onStartOrderForCustomer,
+            onApplyPieceToOrder = onStartOrderWithPiece,
             onOpenPrint = onOpenPrint,
             onShareOrderPdf = { orderItem, tab ->
                 AtelierPrintManager.shareBespokePdfToWhatsApp(

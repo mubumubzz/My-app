@@ -4,6 +4,7 @@ import android.content.Context
 import com.example.util.BackupSummary
 import com.example.util.FullBackupManager
 import com.example.util.HtmlReplicaExporter
+import com.example.util.IntercomCallDto
 import com.example.util.SketchAndImageUtils
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.Types
@@ -21,7 +22,8 @@ data class CloudSyncOutcome(
     val pushedCount: Int = 0,
     val pulledNewCount: Int = 0,
     val pushFailures: Int = 0,
-    val lastPushError: String? = null
+    val lastPushError: String? = null,
+    val intercomCalls: List<IntercomCallDto> = emptyList()
 )
 
 class AtelierRepository(
@@ -928,9 +930,28 @@ class AtelierRepository(
                 pushedCount = pushedCount,
                 pulledNewCount = pulledNewCount,
                 pushFailures = pushFailures,
-                lastPushError = lastPushError
+                lastPushError = lastPushError,
+                intercomCalls = snapshot.intercomCalls
             )
         }
+    }
+
+    suspend fun pushIntercomCall(webhookUrl: String, call: IntercomCallDto): Result<Unit> {
+        val payload = mapOf(
+            "type" to if (call.isReply) "INTERCOM_REPLY" else "INTERCOM_CALL",
+            "id" to call.id,
+            "senderName" to call.senderName,
+            "senderRole" to call.senderRole,
+            "targetRole" to call.targetRole,
+            "targetName" to call.targetName,
+            "message" to call.message,
+            "orderRef" to call.orderRef,
+            "audioB64" to call.audioB64,
+            "createdAtMillis" to call.createdAtMillis,
+            "date" to call.dateIso,
+            "isReply" to call.isReply
+        )
+        return cloudSync.pushPayloadDetailed(webhookUrl, payload)
     }
 
     private fun parseIsoMillis(iso: String): Long {

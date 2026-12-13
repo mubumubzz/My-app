@@ -1,5 +1,6 @@
 package com.example.data
 
+import com.example.util.IntercomCallDto
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -16,7 +17,8 @@ data class CloudPullSnapshot(
     val expenses: List<CloudExpenseDto>,
     val deletedOrderIds: Set<String>,
     val deletedSaleIds: Set<String>,
-    val deletedExpenseIds: Set<String>
+    val deletedExpenseIds: Set<String>,
+    val intercomCalls: List<IntercomCallDto> = emptyList()
 )
 
 data class CloudRetailSaleDto(
@@ -184,6 +186,7 @@ class CloudSyncService {
                     val byInvoice = linkedMapOf<String, CloudOrderDto>()
                     val byReceipt = linkedMapOf<String, CloudRetailSaleDto>()
                     val byExpense = linkedMapOf<String, CloudExpenseDto>()
+                    val byIntercom = linkedMapOf<String, IntercomCallDto>()
                     val deletedOrderIds = linkedSetOf<String>()
                     val deletedSaleIds = linkedSetOf<String>()
                     val deletedExpenseIds = linkedSetOf<String>()
@@ -193,6 +196,28 @@ class CloudSyncService {
                         val obj = array.optJSONObject(i) ?: continue
                         val rowType = obj.optString("type").trim().uppercase()
                         if (rowType == "PING") continue
+
+                        if (rowType == "INTERCOM_CALL" || rowType == "INTERCOM_REPLY") {
+                            val callId = obj.optString("id").trim()
+                            if (callId.isEmpty()) continue
+                            val millis = obj.optLong("createdAtMillis", 0L).let {
+                                if (it > 0L) it else System.currentTimeMillis()
+                            }
+                            byIntercom[callId] = IntercomCallDto(
+                                id = callId,
+                                senderName = obj.optString("senderName", "Staff").ifEmpty { "Staff" },
+                                senderRole = obj.optString("senderRole", "front_desk").ifEmpty { "front_desk" },
+                                targetRole = obj.optString("targetRole", "cutting_master").ifEmpty { "cutting_master" },
+                                targetName = obj.optString("targetName", "Cutting Master").ifEmpty { "Cutting Master" },
+                                message = obj.optString("message", "Calling").ifEmpty { "Calling" },
+                                orderRef = obj.optString("orderRef", ""),
+                                audioB64 = obj.optString("audioB64", ""),
+                                createdAtMillis = millis,
+                                dateIso = obj.optString("date").ifEmpty { obj.optString("createdAt") },
+                                isReply = rowType == "INTERCOM_REPLY" || obj.optBoolean("isReply", false)
+                            )
+                            continue
+                        }
 
                         if (rowType == "BILL_DELETED" || rowType == "EXPENSE_DELETED") {
                             val billType = obj.optString("billType")
@@ -406,7 +431,8 @@ class CloudSyncService {
                         expenses = byExpense.values.toList().reversed(),
                         deletedOrderIds = deletedOrderIds,
                         deletedSaleIds = deletedSaleIds,
-                        deletedExpenseIds = deletedExpenseIds
+                        deletedExpenseIds = deletedExpenseIds,
+                        intercomCalls = byIntercom.values.sortedByDescending { it.createdAtMillis }.take(30)
                     )
                 }
             }

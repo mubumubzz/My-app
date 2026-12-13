@@ -21,13 +21,17 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.border
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
@@ -41,10 +45,15 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -53,6 +62,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import coil.compose.AsyncImage
+import com.example.data.BespokeAbayaItem
 import com.example.data.CustomerSummary
 import com.example.data.CustomerVipTier
 import com.example.data.OrderEntity
@@ -77,6 +88,7 @@ import com.example.ui.theme.SandBorder
 import com.example.ui.theme.SlateBorder
 import com.example.util.AtelierPrintManager
 import com.example.util.DocPrintTab
+import java.io.File
 
 enum class CustomerFilterMode(val label: String) {
     ALL("All Clients"),
@@ -248,7 +260,7 @@ fun LazyListScope.customersDirectoryItems(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(statusText, fontWeight = FontWeight.Bold, fontSize = 11.5.sp, color = statusFg)
-                            Text("View Details →", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = statusFg)
+                            Text("All Orders & Drawings →", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = statusFg)
                         }
                     }
 
@@ -353,20 +365,24 @@ private fun CustomerStatPill(
 fun CustomerDetailsDialog(
     shop: ShopSettingsEntity,
     customer: CustomerSummary,
+    parseAbayas: (OrderEntity) -> List<BespokeAbayaItem>,
     onDismiss: () -> Unit,
     onNewOrderForCustomer: (CustomerSummary) -> Unit,
+    onApplyPieceToOrder: ((CustomerSummary, BespokeAbayaItem, Boolean) -> Unit)? = null,
     onOpenPrint: (OrderEntity, DocPrintTab) -> Unit,
     onShareOrderPdf: (OrderEntity, DocPrintTab) -> Unit = { _, _ -> },
-    onOpenSettlement: (OrderEntity) -> Unit
+    onOpenSettlement: (OrderEntity) -> Unit,
+    isFromBespokeDraft: Boolean = false
 ) {
     val context = LocalContext.current
+    var zoomedImagePath by remember { mutableStateOf<String?>(null) }
 
     Dialog(onDismissRequest = onDismiss) {
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 500.dp)
-                .heightIn(max = 660.dp),
+                .widthIn(max = 540.dp)
+                .heightIn(max = 700.dp),
             shape = RoundedCornerShape(16.dp),
             color = PureWhite
         ) {
@@ -393,7 +409,7 @@ fun CustomerDetailsDialog(
                             VipTierBadge(tier = customer.vipTier)
                         }
                         Text(
-                            text = "${customer.mobile} • ${customer.orderCount} Bespoke Order(s)",
+                            text = "${customer.mobile} • ${customer.orders.size} Total Separate Order(s)",
                             color = GoldLight,
                             fontSize = 11.5.sp
                         )
@@ -414,30 +430,7 @@ fun CustomerDetailsDialog(
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         CustomerStatPill("Total Paid", AtelierPrintManager.formatMoney(customer.totalPaid), EmeraldSuccess, Modifier.weight(1f))
                         CustomerStatPill("Balance Due", AtelierPrintManager.formatMoney(customer.totalBalanceDue), if (customer.totalBalanceDue > 0) CrimsonError else EmeraldSuccess, Modifier.weight(1f))
-                        CustomerStatPill("Total Billed", AtelierPrintManager.formatMoney(customer.totalSpend), GoldDark, Modifier.weight(1f))
-                    }
-
-                    // Saved UAE Measurements
-                    val m = customer.lastMeasurements
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = IvoryPaper,
-                        border = BorderStroke(1.dp, SandBorder)
-                    ) {
-                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("SAVED 7 UAE MEASUREMENTS", fontSize = 10.sp, fontWeight = FontWeight.Black, color = AtelierBlue)
-                            Text(
-                                text = "Len ${m.length} • Chest ${m.chest} • Waist ${m.waist} • Hip ${m.hip} • Sleeve ${m.sleeve} • Arm ${m.armhole} • Neck ${m.neckShoulder}",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = NavyObsidian
-                            )
-                            Text(
-                                text = "Sheila: ${customer.lastSheilaLength} × ${customer.lastSheilaWidth}",
-                                fontSize = 10.5.sp,
-                                color = MutedSlate
-                            )
-                        }
+                        CustomerStatPill("${customer.orderCount} Active", AtelierPrintManager.formatMoney(customer.totalSpend), GoldDark, Modifier.weight(1f))
                     }
 
                     // Quick Customer Actions
@@ -452,35 +445,44 @@ fun CustomerDetailsDialog(
                             },
                             modifier = Modifier.weight(1f)
                         ) {
-                            Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(15.dp))
                             Spacer(modifier = Modifier.width(5.dp))
                             Text("WhatsApp", fontSize = 11.5.sp, maxLines = 1, softWrap = false)
                         }
-                        Button(
-                            onClick = {
-                                onDismiss()
-                                onNewOrderForCustomer(customer)
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = GoldDark, contentColor = PureWhite),
-                            modifier = Modifier.weight(1.3f).testTag("customer_new_order_btn")
-                        ) {
-                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(15.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("New Order (Auto-Fill)", fontSize = 11.5.sp, maxLines = 1, softWrap = false)
+                        if (!isFromBespokeDraft) {
+                            Button(
+                                onClick = {
+                                    onDismiss()
+                                    onNewOrderForCustomer(customer)
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = GoldDark, contentColor = PureWhite),
+                                modifier = Modifier.weight(1.3f).testTag("customer_new_order_btn")
+                            ) {
+                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(15.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("New Clean Order", fontSize = 11.5.sp, maxLines = 1, softWrap = false)
+                            }
                         }
                     }
 
-                    Text("Order History (${customer.orders.size})", fontWeight = FontWeight.Black, fontSize = 13.5.sp, color = NavyObsidian)
+                    Text(
+                        text = "All Separate Orders (${customer.orders.size}) — Models, Sizes & Drawings",
+                        fontWeight = FontWeight.Black,
+                        fontSize = 13.sp,
+                        color = NavyObsidian
+                    )
 
-                    customer.orders.forEach { o ->
+                    customer.orders.forEachIndexed { orderIdx, o ->
                         val isDelivered = o.status == OrderStatus.DELIVERED
                         val isReady = o.status == OrderStatus.READY_FOR_DISPATCH
                         val isRefunded = o.status == OrderStatus.REFUNDED
+                        val pieces = remember(o.invoiceNo, o.abayasJson) { parseAbayas(o) }
+
                         Surface(
-                            shape = RoundedCornerShape(10.dp),
+                            shape = RoundedCornerShape(12.dp),
                             color = PureWhite,
                             border = BorderStroke(
-                                width = if (isReady || isRefunded) 1.5.dp else 1.dp,
+                                width = if (isReady || isRefunded) 1.5.dp else 1.2.dp,
                                 color = when {
                                     isRefunded -> CrimsonError.copy(alpha = 0.6f)
                                     isReady -> EmeraldSuccess
@@ -489,13 +491,25 @@ fun CustomerDetailsDialog(
                                 }
                             )
                         ) {
-                            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text("#${o.invoiceNo} • Due ${o.deliveryDate}", fontWeight = FontWeight.Black, fontSize = 12.5.sp, color = NavyObsidian)
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "Order ${orderIdx + 1}: #${o.invoiceNo}",
+                                            fontWeight = FontWeight.Black,
+                                            fontSize = 13.sp,
+                                            color = NavyObsidian
+                                        )
+                                        Text(
+                                            text = "Ordered: ${AtelierPrintManager.formatDateTime(o.dateIso)} • Due: ${o.deliveryDate.ifBlank { "-" }}",
+                                            fontSize = 10.5.sp,
+                                            color = MutedSlate
+                                        )
+                                    }
                                     Surface(
                                         shape = RoundedCornerShape(999.dp),
                                         color = when {
@@ -507,7 +521,7 @@ fun CustomerDetailsDialog(
                                         Text(
                                             text = when {
                                                 isRefunded -> "REFUNDED"
-                                                isReady -> "READY FOR PICKUP"
+                                                isReady -> "READY PICKUP"
                                                 else -> o.status
                                             },
                                             fontSize = 10.sp,
@@ -521,6 +535,7 @@ fun CustomerDetailsDialog(
                                         )
                                     }
                                 }
+
                                 Text(
                                     text = if (isRefunded) {
                                         "Refunded: ${AtelierPrintManager.formatMoney(o.refundAmount)}" +
@@ -532,54 +547,224 @@ fun CustomerDetailsDialog(
                                     color = if (isRefunded || o.balanceDue > 0) CrimsonError else EmeraldSuccess,
                                     fontWeight = FontWeight.SemiBold
                                 )
-                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    OutlinedButton(
-                                        onClick = { onOpenPrint(o, DocPrintTab.ALL) },
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                        modifier = Modifier.height(34.dp)
+
+                                pieces.forEachIndexed { pieceIdx, ab ->
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = IvoryPaper,
+                                        border = BorderStroke(1.dp, SandBorder)
                                     ) {
-                                        Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(14.dp))
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text("Print", fontSize = 11.sp)
+                                        Column(
+                                            modifier = Modifier.padding(9.dp),
+                                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    text = "Piece #${pieceIdx + 1} • Model ${ab.modelNumber} (${ab.fabric})",
+                                                    fontWeight = FontWeight.Black,
+                                                    fontSize = 11.5.sp,
+                                                    color = AtelierBlue,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                                Text(
+                                                    text = AtelierPrintManager.formatMoney(ab.price),
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 11.sp,
+                                                    color = NavyObsidian
+                                                )
+                                            }
+                                            Text(
+                                                text = "Tailor: ${ab.assignedTailor}",
+                                                fontSize = 10.5.sp,
+                                                color = MutedSlate
+                                            )
+                                            Text(
+                                                text = "Sizes: Len ${ab.m.length} | Chest ${ab.m.chest} | Waist ${ab.m.waist} | Hip ${ab.m.hip} | Sleeve ${ab.m.sleeve} | Arm ${ab.m.armhole} | Neck ${ab.m.neckShoulder}",
+                                                fontSize = 10.5.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = NavyObsidian
+                                            )
+                                            Text(
+                                                text = "Sheila: ${ab.sheilaLength} × ${ab.sheilaWidth}" +
+                                                    if (ab.notes.isNotBlank()) " | Notes: ${ab.notes}" else "",
+                                                fontSize = 10.5.sp,
+                                                color = MutedSlate
+                                            )
+
+                                            val pieceVisuals = listOf(
+                                                "Photo" to ab.photoPath,
+                                                "Model Sketch" to ab.modelSketchPath,
+                                                "Extra Drawing" to ab.extraChartPath
+                                            ).filter { (_, p) -> p.isNotBlank() && File(p).exists() }
+
+                                            if (pieceVisuals.isNotEmpty()) {
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .horizontalScroll(rememberScrollState()),
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                ) {
+                                                    pieceVisuals.forEach { (lbl, path) ->
+                                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                                            AsyncImage(
+                                                                model = File(path),
+                                                                contentDescription = "$lbl (tap to zoom)",
+                                                                contentScale = ContentScale.Fit,
+                                                                modifier = Modifier
+                                                                    .size(72.dp)
+                                                                    .clip(RoundedCornerShape(8.dp))
+                                                                    .background(PureWhite)
+                                                                    .border(1.dp, SlateBorder, RoundedCornerShape(8.dp))
+                                                                    .clickable { zoomedImagePath = path }
+                                                            )
+                                                            Text(lbl, fontSize = 9.sp, color = MutedSlate, fontWeight = FontWeight.SemiBold)
+                                                        }
+                                                    }
+                                                }
+                                            }
+
+                                            if (onApplyPieceToOrder != null) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                ) {
+                                                    OutlinedButton(
+                                                        onClick = {
+                                                            onDismiss()
+                                                            onApplyPieceToOrder(customer, ab, false)
+                                                        },
+                                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                                        modifier = Modifier.weight(1f).height(32.dp)
+                                                    ) {
+                                                        Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(13.dp))
+                                                        Spacer(modifier = Modifier.width(3.dp))
+                                                        Text("Sizes Only", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                                                    }
+                                                    Button(
+                                                        onClick = {
+                                                            onDismiss()
+                                                            onApplyPieceToOrder(customer, ab, true)
+                                                        },
+                                                        colors = ButtonDefaults.buttonColors(containerColor = GoldDark, contentColor = PureWhite),
+                                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                                        modifier = Modifier.weight(1f).height(32.dp)
+                                                    ) {
+                                                        Text("Reorder Model", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                                                    }
+                                                }
+                                            }
+                                        }
                                     }
-                                    Button(
-                                        onClick = { onShareOrderPdf(o, DocPrintTab.CUSTOMER) },
-                                        colors = ButtonDefaults.buttonColors(containerColor = EmeraldSuccess),
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                        modifier = Modifier.height(34.dp)
-                                    ) {
-                                        Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(14.dp))
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text("Customer PDF", fontSize = 11.sp)
-                                    }
-                                    OutlinedButton(
-                                        onClick = { onShareOrderPdf(o, DocPrintTab.KOT) },
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                        modifier = Modifier.height(34.dp)
-                                    ) {
-                                        Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(14.dp))
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text("Master PDF", fontSize = 11.sp)
-                                    }
-                                    if (!isDelivered && !isRefunded) {
-                                        Button(
-                                            onClick = {
-                                                onDismiss()
-                                                onOpenSettlement(o)
-                                            },
-                                            colors = ButtonDefaults.buttonColors(containerColor = AtelierBlue),
+                                }
+
+                                if (!isFromBespokeDraft) {
+                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        OutlinedButton(
+                                            onClick = { onOpenPrint(o, DocPrintTab.ALL) },
                                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                                             modifier = Modifier.height(34.dp)
                                         ) {
-                                            Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(14.dp))
+                                            Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(14.dp))
                                             Spacer(modifier = Modifier.width(4.dp))
-                                            Text("Settle & Deliver", fontSize = 11.sp)
+                                            Text("Print", fontSize = 11.sp)
+                                        }
+                                        Button(
+                                            onClick = { onShareOrderPdf(o, DocPrintTab.CUSTOMER) },
+                                            colors = ButtonDefaults.buttonColors(containerColor = EmeraldSuccess),
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                            modifier = Modifier.height(34.dp)
+                                        ) {
+                                            Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(14.dp))
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text("Customer PDF", fontSize = 11.sp)
+                                        }
+                                        OutlinedButton(
+                                            onClick = { onShareOrderPdf(o, DocPrintTab.KOT) },
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                            modifier = Modifier.height(34.dp)
+                                        ) {
+                                            Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(14.dp))
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text("Master PDF", fontSize = 11.sp)
+                                        }
+                                        if (!isDelivered && !isRefunded) {
+                                            OutlinedButton(
+                                                onClick = {
+                                                    AtelierPrintManager.shareToWhatsApp(
+                                                        context = context,
+                                                        rawPhone = o.mobile,
+                                                        message = AtelierPrintManager.buildDueReminderWhatsAppMessage(shop, o)
+                                                    )
+                                                },
+                                                border = BorderStroke(1.dp, GoldDark),
+                                                colors = ButtonDefaults.outlinedButtonColors(
+                                                    containerColor = AmberSoft,
+                                                    contentColor = GoldDark
+                                                ),
+                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                                modifier = Modifier.height(34.dp)
+                                            ) {
+                                                Icon(Icons.Default.NotificationsActive, contentDescription = null, modifier = Modifier.size(14.dp))
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Text("WA Reminder", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                            }
+                                            Button(
+                                                onClick = {
+                                                    onDismiss()
+                                                    onOpenSettlement(o)
+                                                },
+                                                colors = ButtonDefaults.buttonColors(containerColor = AtelierBlue),
+                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                                modifier = Modifier.height(34.dp)
+                                            ) {
+                                                Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(14.dp))
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Text("Settle & Deliver", fontSize = 11.sp)
+                                            }
                                         }
                                     }
                                 }
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+
+    zoomedImagePath?.let { path ->
+        Dialog(onDismissRequest = { zoomedImagePath = null }) {
+            Surface(
+                modifier = Modifier.fillMaxWidth().widthIn(max = 460.dp),
+                shape = RoundedCornerShape(16.dp),
+                color = PureWhite
+            ) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Customer Saved Drawing / Photo", fontWeight = FontWeight.Black, fontSize = 14.sp, color = NavyObsidian)
+                        IconButton(onClick = { zoomedImagePath = null }) {
+                            Icon(Icons.Default.Clear, contentDescription = "Close preview")
+                        }
+                    }
+                    AsyncImage(
+                        model = File(path),
+                        contentDescription = "Zoomed saved drawing",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(340.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(PureWhite)
+                            .border(1.dp, SlateBorder, RoundedCornerShape(10.dp))
+                    )
                 }
             }
         }

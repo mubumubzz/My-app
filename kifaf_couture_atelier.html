@@ -492,6 +492,10 @@
     </div>
     <div class="topbar-actions">
       <div class="hdr-notif-wrap">
+        <button class="hdr-icon-btn" id="hdr-intercom-btn" onclick="app.openIntercomModal()" title="Atelier Intercom (Salesman ↔ Cutting Master)">📞</button>
+        <span class="hdr-notif-badge hidden" id="hdr-intercom-badge">0</span>
+      </div>
+      <div class="hdr-notif-wrap">
         <button class="hdr-icon-btn" id="hdr-notif-btn" onclick="app.openNotificationsModal()" title="Notifications & Due Alerts">🔔</button>
         <span class="hdr-notif-badge hidden" id="hdr-notif-badge">0</span>
       </div>
@@ -502,6 +506,7 @@
     </div>
   </header>
 
+  <div id="intercom-alert-banner" class="kot-alert-banner hidden" style="background:linear-gradient(90deg,#991B1B,#B91C1C);border-bottom-color:var(--gold);"></div>
   <div id="kot-alert-banner" class="kot-alert-banner hidden"></div>
 
   <div class="body-row">
@@ -621,6 +626,8 @@
       retailSales: [],
       expenses: [],
       deletedBills: [],
+      intercomCalls: [],
+      intercomPhones: {},
       lastAppliedSnapshotId: '',
       cloudSync: { status: 'Ready', lastSyncedAt: '', isError: false }
     };
@@ -725,6 +732,11 @@
       if (k && !deletedSet.has(k)) expMap.set(k, e);
     });
 
+    const icMap = new Map();
+    [...(Array.isArray(baseState.intercomCalls) ? baseState.intercomCalls : []), ...(Array.isArray(imp.intercomCalls) ? imp.intercomCalls : [])]
+      .forEach(c => { if (c && c.id) icMap.set(String(c.id), c); });
+    const mergedPhones = { ...(baseState.intercomPhones || {}), ...(imp.intercomPhones || {}) };
+
     return {
       ...def,
       ...baseState,
@@ -737,6 +749,8 @@
       retailSales: [...saleMap.values()].sort((a, b) => (b.createdAtMillis || 0) - (a.createdAtMillis || 0)),
       expenses: [...expMap.values()].sort((a, b) => (b.createdAtMillis || 0) - (a.createdAtMillis || 0)),
       deletedBills: [...deletedSet],
+      intercomCalls: [...icMap.values()].sort((a, b) => (b.createdAtMillis || 0) - (a.createdAtMillis || 0)).slice(0, 40),
+      intercomPhones: mergedPhones,
       lastAppliedSnapshotId: imp.snapshotId || baseState.lastAppliedSnapshotId || ''
     };
   }
@@ -785,6 +799,8 @@
           retailSales: Array.isArray(parsed.retailSales) ? parsed.retailSales : [],
           expenses: Array.isArray(parsed.expenses) ? parsed.expenses : [],
           deletedBills: Array.isArray(parsed.deletedBills) ? parsed.deletedBills : [],
+          intercomCalls: Array.isArray(parsed.intercomCalls) ? parsed.intercomCalls : [],
+          intercomPhones: (parsed.intercomPhones && typeof parsed.intercomPhones === 'object') ? parsed.intercomPhones : {},
           lastAppliedSnapshotId: parsed.lastAppliedSnapshotId || ''
         };
         if (imp && imp.snapshotId && imp.snapshotId !== state.lastAppliedSnapshotId) {
@@ -910,6 +926,173 @@
   let bannerAlert = null;
   let hasCompletedInitialCloudSync = false;
 
+  const seenIntercomIds = new Set((db.intercomCalls || []).map(c => c.id));
+  const localSentIntercomIds = new Set();
+  let unreadIntercomCount = 0;
+  let incomingIntercomBanner = null;
+  let isIntercomModalOpen = false;
+  let intercomTargetKey = 'cutting_master';
+  let intercomRecorder = null;
+  let intercomRecStream = null;
+  let intercomRecChunks = [];
+  let intercomRecSeconds = 0;
+  let intercomRecTimer = null;
+  let intercomPendingAudio = '';
+
+  function isIntercomTargetForMe(c, st) {
+    if (!c || !st) return false;
+    if (c.targetRole === 'all') return true;
+    if (c.targetRole === st.role) return true;
+    if (c.targetRole === 'front_desk' && st.role === 'admin') return true;
+    if (c.targetName && st.name && c.targetName.toLowerCase() === st.name.toLowerCase()) return true;
+    return false;
+  }
+
+  function renderIntercomUi() {
+    const badge = document.getElementById('hdr-intercom-badge');
+    if (badge) {
+      if (unreadIntercomCount > 0) {
+        badge.textContent = String(unreadIntercomCount);
+        badge.classList.remove('hidden');
+      } else {
+        badge.classList.add('hidden');
+      }
+    }
+    const banner = document.getElementById('intercom-alert-banner');
+    if (banner) {
+      if (incomingIntercomBanner && activeStaff) {
+        const c = incomingIntercomBanner;
+        banner.classList.remove('hidden');
+        banner.innerHTML = `
+          <div style="display:flex;align-items:center;gap:8px;min-width:0;flex:1;">
+            <span style="font-size:18px;">📞</span>
+            <div style="min-width:0;">
+              <div style="font-weight:900;color:var(--gold);font-size:11.5px;">INTERCOM CALL: ${esc(c.senderName)} → ${esc(c.targetName)}${c.orderRef ? ' (#' + esc(c.orderRef) + ')' : ''}</div>
+              <div style="font-size:12px;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(c.message)}</div>
+            </div>
+          </div>
+          <div style="display:flex;gap:6px;flex-shrink:0;align-items:center;">
+            ${c.audioB64 ? `<button class="btn btn-sm btn-gold" onclick="app.playIntercomCallAudio('${esc(c.id)}')">▶ Play Voice</button>` : ''}
+            <button class="btn btn-sm btn-emerald" onclick="app.quickReplyIntercom('${esc(c.id)}')">✓ Coming</button>
+            <button class="btn btn-sm btn-outline" onclick="app.openIntercomModal()">Open</button>
+            <button class="btn btn-sm btn-outline" style="background:rgba(255,255,255,0.14);color:#fff;border-color:rgba(255,255,255,0.35);" onclick="app.dismissIntercomBanner()">✕</button>
+          </div>
+        `;
+      } else {
+        banner.classList.add('hidden');
+        banner.innerHTML = '';
+      }
+    }
+  }
+
+  function getIntercomTargets() {
+    const base = [
+      { key: 'cutting_master', label: 'Cutting Master', role: 'cutting_master' },
+      { key: 'front_desk', label: 'Front Desk / Sales', role: 'front_desk' },
+      { key: 'all', label: 'All Staff', role: 'all' }
+    ];
+    const staffExtra = (db.staff || [])
+      .filter(s => s && s.id !== activeStaff?.id)
+      .map(s => ({ key: 'staff_' + s.id, label: s.name, role: s.role }));
+    return [...base, ...staffExtra];
+  }
+
+  function renderIntercomModalBody() {
+    const host = document.getElementById('intercom-modal-inner');
+    if (!host) return;
+    const prevMsg = document.getElementById('ic-msg-inp')?.value ?? '';
+    const prevOrd = document.getElementById('ic-ord-inp')?.value ?? '';
+    const targets = getIntercomTargets();
+    const sel = targets.find(t => t.key === intercomTargetKey) || targets[0];
+    intercomTargetKey = sel.key;
+    const savedPhone = (db.intercomPhones || {})[sel.key] || '';
+    const cleanWa = savedPhone ? sanitizePhoneForWa(savedPhone) : '';
+    const isRec = !!(intercomRecorder && intercomRecorder.state === 'recording');
+
+    const presets = isCuttingMaster()
+      ? ['Order # Ready for Fitting ✓', 'Need Fabric / Trim Approval', 'Customer Measurement Issue', 'Coming to Counter Now']
+      : ['Customer at Counter — Come Now', 'Alteration Urgent Request', 'Check Measurement / Sketch', 'Customer Asking Order Status'];
+
+    const calls = Array.isArray(db.intercomCalls) ? db.intercomCalls : [];
+
+    host.innerHTML = `
+      <div class="modal-head" style="background:linear-gradient(90deg,var(--navy),#1E293B);color:#fff;padding:14px 16px;">
+        <div>
+          <h3 style="color:var(--gold);margin:0;">📞 Atelier Intercom &amp; Walkie-Talkie</h3>
+          <div style="font-size:11px;color:var(--gold-light);">Salesman ↔ Cutting Master Live Ring, Voice Notes &amp; Direct Call</div>
+        </div>
+        <button class="btn btn-sm btn-outline" style="background:rgba(255,255,255,0.14);color:#fff;border-color:rgba(255,255,255,0.35);" onclick="app.closeModal()">✕</button>
+      </div>
+      <div class="modal-body" style="gap:10px;">
+        <div>
+          <div style="font-size:11px;font-weight:900;color:var(--muted);margin-bottom:5px;">SELECT RECIPIENT</div>
+          <div class="pill-row">
+            ${targets.map(t => `
+              <button class="pill ${t.key === sel.key ? 'active' : ''}" onclick="app.selectIntercomTarget('${esc(t.key)}')">${esc(t.label)}</button>
+            `).join('')}
+          </div>
+        </div>
+
+        <div style="background:var(--ivory);border:1px solid var(--sand);border-radius:10px;padding:9px 12px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+          <div>
+            <div style="font-size:11px;font-weight:800;color:var(--muted);">Direct Mobile • ${esc(sel.label)}</div>
+            <strong style="font-size:12.5px;color:var(--navy);">${savedPhone ? esc(savedPhone) : 'No number saved yet'}</strong>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            ${savedPhone ? `<a class="btn btn-sm btn-emerald" href="tel:${esc(savedPhone)}">📞 Call Phone</a>` : ''}
+            ${cleanWa ? `<a class="btn btn-sm btn-outline-emerald" target="_blank" href="https://wa.me/${cleanWa}">💬 WA</a>` : ''}
+            <button class="btn btn-sm btn-outline-blue" onclick="app.editIntercomPhonePrompt('${esc(sel.key)}', '${esc(sel.label)}')">${savedPhone ? '✎ Edit' : '+ Save #'} </button>
+          </div>
+        </div>
+
+        <div>
+          <div style="font-size:11px;font-weight:900;color:var(--muted);margin-bottom:5px;">1-TAP QUICK RING (${esc(sel.label)})</div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            ${presets.map(p => `
+              <button class="btn btn-sm btn-gold" style="font-size:11px;" onclick="app.sendIntercomCall('${esc(p)}')">🔔 ${esc(p)}</button>
+            `).join('')}
+          </div>
+        </div>
+
+        <div class="grid-3" style="align-items:end;">
+          <div class="field"><label>Order # (Optional)</label><input id="ic-ord-inp" class="input" placeholder="e.g. KFF-1012" value="${esc(prevOrd)}"/></div>
+          <div class="field" style="grid-column:span 2;"><label>Custom Intercom Message</label><input id="ic-msg-inp" class="input" placeholder="Type quick instruction..." value="${esc(prevMsg)}"/></div>
+        </div>
+
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button id="ic-rec-btn" class="btn ${isRec ? 'btn-crimson' : 'btn-outline-blue'}" style="flex:1;min-width:170px;" onclick="app.toggleIntercomRecord()">
+            ${isRec ? `⏹ Stop &amp; Send (${intercomRecSeconds}s / 10s)` : '🎙 Record Voice Note (10s)'}
+          </button>
+          <button class="btn btn-emerald" style="flex:1;min-width:150px;" onclick="app.sendIntercomCall()">
+            🔔 Send Ring &amp; Message
+          </button>
+        </div>
+
+        <div style="font-size:11.5px;font-weight:900;color:var(--navy);border-top:1px solid var(--sand);padding-top:8px;">RECENT INTERCOM CALLS (${calls.length})</div>
+        <div style="display:flex;flex-direction:column;gap:8px;max-height:260px;overflow-y:auto;">
+          ${calls.length === 0 ? `<div class="muted" style="text-align:center;padding:14px;">No intercom calls yet — tap a quick ring or record a voice note above.</div>` : calls.slice(0, 20).map(c => {
+            const targetedToMe = isIntercomTargetForMe(c, activeStaff);
+            return `
+              <div style="background:${targetedToMe ? '#FFFBEB' : 'var(--ivory)'};border:1px solid ${targetedToMe ? 'var(--gold)' : 'var(--sand)'};border-radius:10px;padding:9px 11px;display:flex;flex-direction:column;gap:5px;">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+                  <strong style="font-size:12px;color:var(--navy);">${c.isReply ? '↩ Reply' : '📞 Call'}: ${esc(c.senderName)} → ${esc(c.targetName)}</strong>
+                  <span class="muted" style="font-size:10.5px;">${esc(formatDateTime(c.dateIso || c.createdAtMillis))}</span>
+                </div>
+                <div style="font-size:12.5px;font-weight:700;color:#1E293B;">
+                  ${esc(c.message)} ${c.orderRef ? `<span class="badge badge-blue">#${esc(c.orderRef)}</span>` : ''}
+                </div>
+                ${c.audioB64 ? `<audio controls preload="none" src="${c.audioB64}" style="width:100%;height:34px;margin-top:2px;"></audio>` : ''}
+                <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                  <button class="btn btn-sm btn-outline-emerald" onclick="app.quickReplyIntercom('${esc(c.id)}')">↩ Reply "Coming / Noted"</button>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      </div>
+    `;
+  }
+
   function pushNotificationItem(item) {
     if (!item || !item.key) return;
     if (notificationInbox.some(x => x.key === item.key)) return;
@@ -966,6 +1149,7 @@
         banner.innerHTML = '';
       }
     }
+    renderIntercomUi();
   }
 
   function checkAndToastDueAlerts(playSound = false) {
@@ -1025,9 +1209,12 @@
       <div class="card" style="background:#FEF2F2;border:1.5px solid var(--crimson);display:flex;flex-direction:column;gap:6px;">
         <div style="color:var(--crimson);font-weight:900;font-size:13px;">🔔 Due Date Alert! (${stats.urgent2Days.length} order${stats.urgent2Days.length === 1 ? '' : 's'} ≤2 Days / Date Reached)</div>
         ${stats.urgent2Days.slice(0, 4).map(info => `
-          <div onclick="app.openDocPrintCenter('${info.order.id}', 'customer')" style="cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:8px;background:rgba(255,255,255,0.82);padding:7px 10px;border-radius:8px;">
+          <div onclick="app.openDocPrintCenter('${info.order.id}', 'customer')" style="cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:8px;background:rgba(255,255,255,0.82);padding:7px 10px;border-radius:8px;flex-wrap:wrap;">
             <strong style="font-size:12px;">#${esc(info.order.invoiceNo)} • ${esc(info.order.customerName)}</strong>
-            <span style="font-size:11.5px;font-weight:900;color:var(--crimson);">${esc(info.formattedDate)} (${esc(info.badgeText)})</span>
+            <div style="display:flex;align-items:center;gap:6px;">
+              <span style="font-size:11.5px;font-weight:900;color:var(--crimson);">${esc(info.formattedDate)} (${esc(info.badgeText)})</span>
+              <button class="btn btn-sm btn-emerald" style="padding:3px 8px;font-size:10.5px;" onclick="event.stopPropagation();app.whatsappDueReminder('${info.order.id}')">⏰ WA</button>
+            </div>
           </div>
         `).join('')}
       </div>
@@ -1049,7 +1236,7 @@
         </div>
         <div style="display:flex;justify-content:space-between;background:var(--navy);color:#fff;padding:7px 10px;border-radius:8px;font-size:11px;font-weight:900;">
           <span>ORDER / CLIENT</span>
-          <span style="color:var(--gold);">DUE DATE</span>
+          <span style="color:var(--gold);">DUE DATE / REMINDER</span>
         </div>
         ${rows.length === 0 ? `
           <div class="muted" style="background:var(--ivory);padding:12px;border-radius:8px;text-align:center;">
@@ -1057,13 +1244,16 @@
           </div>
         ` : rows.map(info => `
           <div onclick="app.openDocPrintCenter('${info.order.id}', 'customer')" style="cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:8px;padding:7px 6px;border-bottom:1px solid var(--sand);">
-            <div style="min-width:0;">
+            <div style="min-width:0;flex:1;">
               <div style="font-weight:800;font-size:12.5px;">#${esc(info.order.invoiceNo)} • ${esc(info.order.customerName)}</div>
               <div class="muted" style="font-size:11px;">${esc(info.order.status)} • ${esc(info.order.mobile)}</div>
             </div>
-            <div style="text-align:right;flex-shrink:0;">
-              <div style="font-weight:800;font-size:11.5px;">${esc(info.formattedDate)}</div>
-              <span class="badge ${info.badgeClass}">${esc(info.badgeText)}</span>
+            <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+              <div style="text-align:right;">
+                <div style="font-weight:800;font-size:11.5px;">${esc(info.formattedDate)}</div>
+                <span class="badge ${info.badgeClass}">${esc(info.badgeText)}</span>
+              </div>
+              <button class="btn btn-sm btn-emerald" style="padding:4px 8px;font-size:10.5px;" onclick="event.stopPropagation();app.whatsappDueReminder('${info.order.id}')" title="Send WhatsApp Reminder">⏰ WA</button>
             </div>
           </div>
         `).join('')}
@@ -1179,6 +1369,23 @@
     } catch (e) {}
   }
 
+  function playIntercomRing() {
+    try {
+      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      [660, 880, 660, 880, 1046.5].forEach((freq, i) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.value = freq;
+        gain.gain.setValueAtTime(0.18, ctx.currentTime + i * 0.14);
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + i * 0.14 + 0.24);
+        osc.connect(gain); gain.connect(ctx.destination);
+        osc.start(ctx.currentTime + i * 0.14);
+        osc.stop(ctx.currentTime + i * 0.14 + 0.25);
+      });
+    } catch (e) {}
+  }
+
   function playScanBeep() {
     try {
       const ctx = new (window.AudioContext || window.webkitAudioContext)();
@@ -1287,6 +1494,46 @@
       `• موعد الاستلام المتوقع: ${due}`;
   }
 
+  function buildBilingualDueReminderWaMsg(o) {
+    const shopName = db.shop.name || 'KIFAF COUTURE';
+    const shopAr = db.shop.nameAr || shopName;
+    const balNum = Math.max(0, Number(o.balanceDue || 0));
+    const balStr = balNum.toFixed(2);
+    const paidEn = balNum <= 0.01 ? 'Paid in Full ✅' : `${balStr} AED`;
+    const paidAr = balNum <= 0.01 ? 'مدفوع بالكامل ✅' : `${balStr} درهم`;
+    const due = o.dueDate || '-';
+    const dInfo = evaluateOrderDue(o);
+    const days = dInfo ? dInfo.days : 999;
+    const headEn = o.status === 'Ready Pickup'
+      ? `Friendly Pickup Reminder: Your bespoke order *#${o.invoiceNo}* is *READY for collection*! 🛍️`
+      : (days <= 0
+        ? `Delivery Reminder: Your bespoke order *#${o.invoiceNo}* delivery date (*${due}*) has arrived ✨`
+        : `Delivery Reminder: Your bespoke order *#${o.invoiceNo}* is scheduled for delivery on *${due}* ✨`);
+    const headAr = o.status === 'Ready Pickup'
+      ? `تذكير لطيف بالاستلام: طلبكم رقم *#${o.invoiceNo}* لدى *${shopAr}* *جاهز للاستلام* الآن 🛍️✨`
+      : (days <= 0
+        ? `تذكير بموعد التسليم: حل موعد تسليم طلبكم رقم *#${o.invoiceNo}* (*${due}*) لدى *${shopAr}* ✨`
+        : `تذكير بموعد التسليم: موعد استلام طلبكم رقم *#${o.invoiceNo}* لدى *${shopAr}* هو *${due}* ✨`);
+    const addrEn = db.shop.address ? `\n📍 ${db.shop.address}${db.shop.phone ? ' | Tel: ' + db.shop.phone : ''}` : '';
+    return `⏰ *${shopName} — Reminder / تذكير* ✨\n` +
+      `Dear *${o.customerName}*,\n${headEn}\n` +
+      `• Status: ${o.status}\n• Balance Due: ${paidEn}${addrEn}\n` +
+      `Please let us know when you would like to visit us!\n\n` +
+      `──────────\n` +
+      `عزيزتنا *${o.customerName}*،\n${headAr}\n` +
+      `• المتبقي للدفع: ${paidAr}\nيسعدنا تواصلكم وتحديد الوقت المناسب لتشريفكم 🤍`;
+  }
+
+  function findMatchedCustomerSummary(name, mobile) {
+    const pk = normalizePhone(mobile);
+    const nm = String(name || '').trim().toLowerCase();
+    if (!pk && !nm) return null;
+    return buildCustomerSummaries().find(c =>
+      (pk && normalizePhone(c.mobile) === pk) ||
+      (nm && c.customerName.trim().toLowerCase() === nm)
+    ) || null;
+  }
+
   function buildCustomerSummaries() {
     const map = new Map();
     const sorted = [...db.orders].sort((a, b) => (b.createdAtMillis || 0) - (a.createdAtMillis || 0));
@@ -1369,13 +1616,39 @@
     return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${(x+4).toFixed(1)} ${height}" style="width:100%;max-width:220px;height:${height}px;display:block;margin:0 auto;">${bars.join('')}</svg>`;
   }
 
-  // OFFLINE PURE-JS BARCODE DECODER (Code 39 + EAN-13/UPC-A for Safari/Windows/Firefox)
+  // OFFLINE PURE-JS BARCODE DECODER (Code 39 + Code 128 + EAN-13/UPC-A + EAN-8 for iPhone/Safari/Windows/Chrome)
   const REVERSE_CODE39 = Object.fromEntries(Object.entries(CODE39).map(([k, v]) => [v, k]));
   const EAN_L_CODES = { '3211':'0','2221':'1','2122':'2','1411':'3','1132':'4','1231':'5','1114':'6','1312':'7','1213':'8','3112':'9' };
   const EAN_G_CODES = { '1123':'0','1222':'1','2212':'2','1141':'3','2311':'4','1321':'5','4111':'6','2131':'7','3121':'8','2113':'9' };
   const EAN_PARITY_MAP = { 'LLLLLL':'0','LLGLGG':'1','LLGGLG':'2','LLGGGL':'3','LGLLGG':'4','LGGLLG':'5','LGGGLL':'6','LGLGLG':'7','LGLGGL':'8','LGGLGL':'9' };
+  const CODE128_PATTERNS = [
+    '212222','222122','222221','121223','121322','131222','122213','122312','132212','221213',
+    '221312','231212','112232','122132','122231','113222','123122','123221','223211','221132',
+    '221231','213212','223112','312131','311222','321122','321221','312212','322112','322211',
+    '212123','212321','232121','111323','131123','131321','112313','132113','132311','211313',
+    '231113','231311','112133','112331','132131','113123','113321','133121','313121','211331',
+    '231131','213113','213311','213131','311123','311321','331121','312113','312311','332111',
+    '314111','221411','431111','111224','111422','121124','121421','141122','141221','112214',
+    '112412','122114','122411','142112','142211','241211','221114','413111','241112','134111',
+    '111242','121142','121241','114212','124112','124211','411212','421112','421211','212141',
+    '214121','412121','111143','111341','131141','114113','114311','411113','411311','113141',
+    '114131','311141','411131','211412','211214','211232','2331112'
+  ];
+  const REVERSE_CODE128 = Object.fromEntries(CODE128_PATTERNS.slice(0, 106).map((p, idx) => [p, idx]));
 
-  function buildScanlineRuns(vals, mode = 'adaptive') {
+  function sharpenScanline(vals) {
+    const n = vals.length;
+    const out = new Float32Array(n);
+    out[0] = vals[0];
+    out[n - 1] = vals[n - 1];
+    for (let i = 1; i < n - 1; i++) {
+      const v = vals[i] * 1.6 - 0.3 * (vals[i - 1] + vals[i + 1]);
+      out[i] = v < 0 ? 0 : (v > 255 ? 255 : v);
+    }
+    return out;
+  }
+
+  function buildScanlineRuns(vals, mode = 'adaptive', bias = 0) {
     const n = vals.length;
     if (n < 60) return [];
     let minV = 255, maxV = 0;
@@ -1383,13 +1656,13 @@
       if (vals[i] < minV) minV = vals[i];
       if (vals[i] > maxV) maxV = vals[i];
     }
-    if (maxV - minV < 26) return [];
+    if (maxV - minV < 22) return [];
 
     let thrArr = null;
-    let globalThr = (minV + maxV) * 0.5;
+    let globalThr = (minV + maxV) * 0.5 + bias;
     if (mode === 'otsu') {
       const hist = new Int32Array(256);
-      for (let i = 0; i < n; i++) hist[vals[i] | 0]++;
+      for (let i = 0; i < n; i++) hist[Math.min(255, Math.max(0, vals[i] | 0))]++;
       let sum = 0;
       for (let t = 0; t < 256; t++) sum += t * hist[t];
       let sumB = 0, wB = 0, varMax = -1, bestT1 = 128, bestT2 = 128;
@@ -1405,24 +1678,24 @@
         if (vBetween > varMax) { varMax = vBetween; bestT1 = t; bestT2 = t; }
         else if (vBetween === varMax) { bestT2 = t; }
       }
-      globalThr = (bestT1 + bestT2) * 0.5;
+      globalThr = (bestT1 + bestT2) * 0.5 + bias;
     } else {
-      const win = Math.max(20, Math.floor(n / 10));
+      const win = Math.max(18, Math.floor(n / 9));
       const pref = new Float64Array(n + 1);
       for (let i = 0; i < n; i++) pref[i + 1] = pref[i] + vals[i];
       thrArr = new Float32Array(n);
       for (let i = 0; i < n; i++) {
         const l = Math.max(0, i - win);
         const r = Math.min(n, i + win + 1);
-        thrArr[i] = ((pref[r] - pref[l]) / (r - l)) - 7;
+        thrArr[i] = ((pref[r] - pref[l]) / (r - l)) - 5 + bias;
       }
     }
 
     const runs = [];
-    let curDark = vals[0] < (thrArr ? thrArr[0] : globalThr);
+    let curDark = vals[0] < (thrArr ? Math.min(thrArr[0], maxV - 8) : globalThr);
     let curLen = 1;
     for (let i = 1; i < n; i++) {
-      const t = thrArr ? Math.min(thrArr[i], maxV - 10) : globalThr;
+      const t = thrArr ? Math.min(thrArr[i], maxV - 8) : globalThr;
       const d = vals[i] < t;
       if (d === curDark) {
         curLen++;
@@ -1443,7 +1716,7 @@
     const sorted = [...w9].sort((a, b) => a - b);
     const nAvg = (sorted[0] + sorted[1] + sorted[2] + sorted[3] + sorted[4] + sorted[5]) / 6;
     const wAvg = (sorted[6] + sorted[7] + sorted[8]) / 3;
-    if (nAvg <= 0 || sorted[6] <= sorted[5] * 1.32 || wAvg < nAvg * 1.6 || sorted[8] > sorted[0] * 7.5) return null;
+    if (nAvg <= 0 || sorted[6] <= sorted[5] * 1.15 || wAvg < nAvg * 1.38 || sorted[8] > sorted[0] * 8.5) return null;
     const cut = (sorted[5] + sorted[6]) / 2;
     let pat = '';
     for (let k = 0; k < 9; k++) pat += (w9[k] >= cut ? 'w' : 'n');
@@ -1459,23 +1732,121 @@
         if (!startRes || startRes.ch !== '*') continue;
         let pos = i + 9;
         const chars = [];
-        let ok = true;
         while (pos + 9 < dirRuns.length) {
           const gap = dirRuns[pos];
-          if (gap.dark || gap.len > startRes.wAvg * 3.0) { ok = false; break; }
+          if (gap.dark || gap.len > startRes.wAvg * 3.5) break;
           pos += 1;
           const nextRes = classifyCode39Char(dirRuns, pos);
-          if (!nextRes) { ok = false; break; }
+          if (!nextRes) break;
           if (nextRes.ch === '*') {
             if (chars.length >= 2) return chars.join('');
-            ok = false;
             break;
           }
           chars.push(nextRes.ch);
           pos += 9;
-          if (chars.length > 36) { ok = false; break; }
+          if (chars.length > 36) break;
         }
-        if (ok && chars.length >= 2 && pos >= dirRuns.length) continue;
+      }
+    }
+    return null;
+  }
+
+  function decodeCode128Symbol(runs, startIdx) {
+    if (startIdx + 5 >= runs.length || !runs[startIdx].dark) return null;
+    const r6 = [
+      runs[startIdx].len, runs[startIdx + 1].len, runs[startIdx + 2].len,
+      runs[startIdx + 3].len, runs[startIdx + 4].len, runs[startIdx + 5].len
+    ];
+    const tot = r6[0] + r6[1] + r6[2] + r6[3] + r6[4] + r6[5];
+    if (tot < 6) return null;
+    const mod = tot / 11;
+    const norm = r6.map(x => Math.min(4, Math.max(1, Math.round(x / mod))));
+    let pat = norm.join('');
+    if (REVERSE_CODE128[pat] !== undefined) return REVERSE_CODE128[pat];
+    const sum = norm[0] + norm[1] + norm[2] + norm[3] + norm[4] + norm[5];
+    if (sum === 10 || sum === 12) {
+      const diff = 11 - sum;
+      let bestK = -1, bestErr = 999;
+      for (let k = 0; k < 6; k++) {
+        const cand = norm[k] + diff;
+        if (cand < 1 || cand > 4) continue;
+        const err = Math.abs(r6[k] / mod - cand);
+        if (err < bestErr) { bestErr = err; bestK = k; }
+      }
+      if (bestK >= 0) {
+        norm[bestK] += diff;
+        pat = norm.join('');
+        if (REVERSE_CODE128[pat] !== undefined) return REVERSE_CODE128[pat];
+      }
+    }
+    return null;
+  }
+
+  function decodeCode128FromRuns(runs) {
+    for (const dirRuns of [runs, [...runs].reverse()]) {
+      for (let i = 0; i + 25 <= dirRuns.length; i++) {
+        if (!dirRuns[i].dark) continue;
+        const startSym = decodeCode128Symbol(dirRuns, i);
+        if (startSym !== 103 && startSym !== 104 && startSym !== 105) continue;
+        let codeSet = startSym === 103 ? 'A' : (startSym === 104 ? 'B' : 'C');
+        const syms = [];
+        let pos = i + 6;
+        let foundStop = false;
+        while (pos + 6 < dirRuns.length && syms.length < 44) {
+          if (pos + 7 <= dirRuns.length) {
+            const s7 = dirRuns.slice(pos, pos + 7).map(r => r.len);
+            const t7 = s7.reduce((a, b) => a + b, 0);
+            const m7 = t7 / 13;
+            const stopPat = s7.map(x => Math.min(4, Math.max(1, Math.round(x / m7)))).join('');
+            if (stopPat === '2331112') {
+              foundStop = true;
+              break;
+            }
+          }
+          const sym = decodeCode128Symbol(dirRuns, pos);
+          if (sym == null) break;
+          syms.push(sym);
+          pos += 6;
+        }
+        if (!foundStop || syms.length < 2) continue;
+        const checkSym = syms.pop();
+        let sum = startSym;
+        for (let idx = 0; idx < syms.length; idx++) sum += syms[idx] * (idx + 1);
+        if ((sum % 103) !== checkSym) continue;
+
+        let text = '', shiftNext = false;
+        for (const s of syms) {
+          if (codeSet === 'C') {
+            if (s === 100) codeSet = 'B';
+            else if (s === 101) codeSet = 'A';
+            else if (s < 100) text += String(s).padStart(2, '0');
+          } else if (codeSet === 'B') {
+            if (s === 99) codeSet = 'C';
+            else if (s === 101) codeSet = 'A';
+            else if (s === 98) shiftNext = true;
+            else if (s < 96) {
+              if (shiftNext) {
+                text += String.fromCharCode(s < 64 ? s + 32 : s - 64);
+                shiftNext = false;
+              } else {
+                text += String.fromCharCode(s + 32);
+              }
+            }
+          } else {
+            if (s === 99) codeSet = 'C';
+            else if (s === 100) codeSet = 'B';
+            else if (s === 98) shiftNext = true;
+            else if (s < 96) {
+              if (shiftNext) {
+                text += String.fromCharCode(s + 32);
+                shiftNext = false;
+              } else if (s < 64) {
+                text += String.fromCharCode(s + 32);
+              }
+            }
+          }
+        }
+        if (text.trim().length >= 2) return text.trim();
       }
     }
     return null;
@@ -1492,13 +1863,13 @@
         if (!dirRuns[i].dark) continue;
         const g1 = dirRuns[i].len, g2 = dirRuns[i + 1].len, g3 = dirRuns[i + 2].len;
         const modL = (g1 + g2 + g3) / 3;
-        if (modL < 0.7 || Math.max(g1, g2, g3) > modL * 1.9 || Math.min(g1, g2, g3) < modL * 0.4) continue;
+        if (modL < 0.65 || Math.max(g1, g2, g3) > modL * 2.0 || Math.min(g1, g2, g3) < modL * 0.38) continue;
 
         const cPos = i + 27;
         const ePos = i + 56;
         const cgAvg = (dirRuns[cPos].len + dirRuns[cPos + 1].len + dirRuns[cPos + 2].len + dirRuns[cPos + 3].len + dirRuns[cPos + 4].len) / 5;
         const egAvg = (dirRuns[ePos].len + dirRuns[ePos + 1].len + dirRuns[ePos + 2].len) / 3;
-        if (cgAvg < modL * 0.5 || cgAvg > modL * 1.9 || egAvg < modL * 0.5 || egAvg > modL * 1.9) continue;
+        if (cgAvg < modL * 0.45 || cgAvg > modL * 2.0 || egAvg < modL * 0.45 || egAvg > modL * 2.0) continue;
 
         let parity = '', leftDigits = '', rightDigits = '', valid = true;
         for (let k = 0; k < 6; k++) {
@@ -1532,24 +1903,76 @@
     return null;
   }
 
-  function decodeBarcodeFromCanvas(canvas, ctx) {
+  function decodeEan8FromRuns(runs) {
+    for (const dirRuns of [runs, [...runs].reverse()]) {
+      for (let i = 0; i + 43 <= dirRuns.length; i++) {
+        if (!dirRuns[i].dark) continue;
+        const g1 = dirRuns[i].len, g2 = dirRuns[i + 1].len, g3 = dirRuns[i + 2].len;
+        const modL = (g1 + g2 + g3) / 3;
+        if (modL < 0.65 || Math.max(g1, g2, g3) > modL * 2.0 || Math.min(g1, g2, g3) < modL * 0.38) continue;
+        const cPos = i + 19;
+        const ePos = i + 40;
+        const cgAvg = (dirRuns[cPos].len + dirRuns[cPos + 1].len + dirRuns[cPos + 2].len + dirRuns[cPos + 3].len + dirRuns[cPos + 4].len) / 5;
+        const egAvg = (dirRuns[ePos].len + dirRuns[ePos + 1].len + dirRuns[ePos + 2].len) / 3;
+        if (cgAvg < modL * 0.45 || cgAvg > modL * 2.0 || egAvg < modL * 0.45 || egAvg > modL * 2.0) continue;
+
+        let digits = '', valid = true;
+        for (let k = 0; k < 4; k++) {
+          const b = i + 3 + k * 4;
+          const m = (dirRuns[b].len + dirRuns[b + 1].len + dirRuns[b + 2].len + dirRuns[b + 3].len) / 7;
+          const pat = quantizeEanDigitRuns([dirRuns[b].len, dirRuns[b + 1].len, dirRuns[b + 2].len, dirRuns[b + 3].len], m);
+          if (EAN_L_CODES[pat]) digits += EAN_L_CODES[pat];
+          else { valid = false; break; }
+        }
+        if (!valid) continue;
+        for (let k = 0; k < 4; k++) {
+          const b = i + 24 + k * 4;
+          const m = (dirRuns[b].len + dirRuns[b + 1].len + dirRuns[b + 2].len + dirRuns[b + 3].len) / 7;
+          const pat = quantizeEanDigitRuns([dirRuns[b].len, dirRuns[b + 1].len, dirRuns[b + 2].len, dirRuns[b + 3].len], m);
+          if (EAN_L_CODES[pat]) digits += EAN_L_CODES[pat];
+          else { valid = false; break; }
+        }
+        if (!valid) continue;
+        let sum = 0;
+        for (let d = 0; d < 7; d++) sum += Number(digits[d]) * (d % 2 === 0 ? 3 : 1);
+        const chk = (10 - (sum % 10)) % 10;
+        if (chk === Number(digits[7])) return digits;
+      }
+    }
+    return null;
+  }
+
+  function decodeBarcodeFromCanvas(canvas, ctx, opts = {}) {
     const w = canvas.width, h = canvas.height;
-    if (w < 60 || h < 60) return null;
+    if (w < 60 || h < 40) return null;
     const imgData = ctx.getImageData(0, 0, w, h).data;
+    const deep = opts.deep !== false;
+
+    const tryRuns = (runs) => {
+      if (runs.length < 18) return null;
+      return decodeCode39FromRuns(runs)
+        || decodeCode128FromRuns(runs)
+        || decodeEan13FromRuns(runs)
+        || decodeEan8FromRuns(runs);
+    };
 
     const tryLine = (vals) => {
-      for (const mode of ['adaptive', 'otsu']) {
-        const runs = buildScanlineRuns(vals, mode);
-        if (runs.length < 18) continue;
-        const c39 = decodeCode39FromRuns(runs);
-        if (c39) return c39;
-        const ean = decodeEan13FromRuns(runs);
-        if (ean) return ean;
+      const sharp = sharpenScanline(vals);
+      const passes = deep
+        ? [['adaptive', 0], ['otsu', 0], ['adaptive', -8], ['adaptive', 8], ['otsu', -10], ['otsu', 10]]
+        : [['adaptive', 0], ['otsu', 0], ['adaptive', 8]];
+      for (const arr of [vals, sharp]) {
+        for (const [mode, bias] of passes) {
+          const found = tryRuns(buildScanlineRuns(arr, mode, bias));
+          if (found) return found;
+        }
       }
       return null;
     };
 
-    const yFracs = [0.5, 0.42, 0.58, 0.34, 0.66, 0.25, 0.75];
+    const yFracs = deep
+      ? [0.50, 0.46, 0.54, 0.41, 0.59, 0.36, 0.64, 0.30, 0.70, 0.24, 0.76, 0.18, 0.82]
+      : [0.50, 0.43, 0.57, 0.35, 0.65, 0.26, 0.74];
     for (const yf of yFracs) {
       const y = Math.min(h - 2, Math.max(1, Math.floor(h * yf)));
       const vals = new Float32Array(w);
@@ -1565,20 +1988,36 @@
       if (found) return found;
     }
 
-    const xFracs = [0.5, 0.38, 0.62];
-    for (const xf of xFracs) {
-      const x = Math.min(w - 2, Math.max(1, Math.floor(w * xf)));
-      const vals = new Float32Array(h);
-      for (let y = 0; y < h; y++) {
-        let lum = 0;
-        for (let dx = -1; dx <= 1; dx++) {
-          const p = (y * w + (x + dx)) * 4;
-          lum += imgData[p] * 0.299 + imgData[p + 1] * 0.587 + imgData[p + 2] * 0.114;
-        }
-        vals[y] = lum / 3;
+    // Slight tilt scanlines (-7 deg, +7 deg) for hand-held tags
+    const tilts = deep ? [-0.12, 0.12, -0.20, 0.20] : [-0.12, 0.12];
+    for (const slope of tilts) {
+      const vals = new Float32Array(w);
+      const cy = h * 0.5;
+      for (let x = 0; x < w; x++) {
+        const yy = Math.min(h - 1, Math.max(0, Math.round(cy + (x - w * 0.5) * slope)));
+        const p = (yy * w + x) * 4;
+        vals[x] = imgData[p] * 0.299 + imgData[p + 1] * 0.587 + imgData[p + 2] * 0.114;
       }
       const found = tryLine(vals);
       if (found) return found;
+    }
+
+    if (deep) {
+      const xFracs = [0.50, 0.40, 0.60, 0.30, 0.70];
+      for (const xf of xFracs) {
+        const x = Math.min(w - 2, Math.max(1, Math.floor(w * xf)));
+        const vals = new Float32Array(h);
+        for (let y = 0; y < h; y++) {
+          let lum = 0;
+          for (let dx = -1; dx <= 1; dx++) {
+            const p = (y * w + (x + dx)) * 4;
+            lum += imgData[p] * 0.299 + imgData[p + 1] * 0.587 + imgData[p + 2] * 0.114;
+          }
+          vals[y] = lum / 3;
+        }
+        const found = tryLine(vals);
+        if (found) return found;
+      }
     }
     return null;
   }
@@ -1691,6 +2130,7 @@
       const ordersMap = new Map(db.orders.map(o => [normalizeBillKey(o.invoiceNo), o]));
       const salesMap = new Map(db.retailSales.map(s => [normalizeBillKey(s.receiptNo), s]));
       const expMap = new Map(db.expenses.map(e => [normalizeBillKey(e.id), e]));
+      const intercomMap = new Map((db.intercomCalls || []).map(c => [String(c.id), c]));
 
       // Fold oldest -> newest matching CloudSyncService.kt
       for (let i = rows.length - 1; i >= 0; i--) {
@@ -1698,6 +2138,26 @@
         if (!obj || typeof obj !== 'object') continue;
         const type = String(obj.type || (obj.receiptNo ? 'POS_SALE' : 'BESPOKE_ORDER')).trim().toUpperCase();
         if (type === 'PING') continue;
+
+        if (type === 'INTERCOM_CALL' || type === 'INTERCOM_REPLY') {
+          const cid = String(obj.id || '').trim();
+          if (!cid) continue;
+          const ms = Number(obj.createdAtMillis) || (Date.parse(obj.date || obj.createdAt) || Date.now());
+          intercomMap.set(cid, {
+            id: cid,
+            senderName: String(obj.senderName || 'Staff'),
+            senderRole: String(obj.senderRole || 'front_desk'),
+            targetRole: String(obj.targetRole || 'cutting_master'),
+            targetName: String(obj.targetName || 'Cutting Master'),
+            message: String(obj.message || 'Calling'),
+            orderRef: String(obj.orderRef || ''),
+            audioB64: String(obj.audioB64 || ''),
+            createdAtMillis: ms,
+            dateIso: String(obj.date || obj.createdAt || ''),
+            isReply: type === 'INTERCOM_REPLY' || Boolean(obj.isReply)
+          });
+          continue;
+        }
 
         if (type === 'BILL_DELETED' || type === 'EXPENSE_DELETED') {
           const billType = String(obj.billType || (type === 'EXPENSE_DELETED' ? 'EXPENSE' : '')).trim().toUpperCase();
@@ -1907,6 +2367,30 @@
       db.orders = [...ordersMap.values()].sort((a, b) => (b.createdAtMillis || 0) - (a.createdAtMillis || 0));
       db.retailSales = [...salesMap.values()].sort((a, b) => (b.createdAtMillis || 0) - (a.createdAtMillis || 0));
       db.expenses = [...expMap.values()].sort((a, b) => (b.createdAtMillis || 0) - (a.createdAtMillis || 0));
+      db.intercomCalls = [...intercomMap.values()].sort((a, b) => (b.createdAtMillis || 0) - (a.createdAtMillis || 0)).slice(0, 40);
+
+      const nowMs = Date.now();
+      const freshIntercom = db.intercomCalls.filter(c => {
+        if (seenIntercomIds.has(c.id)) return false;
+        seenIntercomIds.add(c.id);
+        if (localSentIntercomIds.has(c.id)) return false;
+        if (!hasCompletedInitialCloudSync && (nowMs - (c.createdAtMillis || 0)) > 180000) return false;
+        return isIntercomTargetForMe(c, activeStaff);
+      });
+      if (freshIntercom.length > 0 && activeStaff) {
+        const latestIc = freshIntercom[0];
+        incomingIntercomBanner = latestIc;
+        if (!isIntercomModalOpen) unreadIntercomCount += freshIntercom.length;
+        playIntercomRing();
+        sendOsNotification(`Intercom Call • ${latestIc.senderName}`, latestIc.message + (latestIc.orderRef ? ` (#${latestIc.orderRef})` : ''), 'ic_' + latestIc.id);
+        toast(`📞 Intercom from ${latestIc.senderName}: ${latestIc.message}`);
+        pushNotificationItem({
+          key: 'ic_' + latestIc.id,
+          kind: 'intercom',
+          title: `Intercom • ${latestIc.senderName} → ${latestIc.targetName}`,
+          body: latestIc.message + (latestIc.orderRef ? ` (#${latestIc.orderRef})` : '')
+        });
+      }
 
       const newlyArrivedKot = db.orders.filter(o =>
         !prevOrderKeys.has(normalizeBillKey(o.invoiceNo)) &&
@@ -1939,6 +2423,7 @@
         isError: false
       };
       saveState();
+      if (isIntercomModalOpen) renderIntercomModalBody();
       renderApp();
       checkAndToastDueAlerts(false);
       if (!silent) toast('Cloud sync completed');
@@ -2362,6 +2847,19 @@
               <input id="cust-mobile-inp" class="input" value="${esc(bespokeDraft.mobile)}" placeholder="e.g. +971 50 ..." />
             </div>
           </div>
+          ${(() => {
+            const matchedC = findMatchedCustomerSummary(bespokeDraft.customerName, bespokeDraft.mobile);
+            if (!matchedC) return '';
+            return `
+              <div style="margin-top:10px;background:#ECFDF5;border:1.5px solid var(--emerald);border-radius:10px;padding:9px 12px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+                <div style="min-width:0;">
+                  <div style="font-size:12.5px;font-weight:900;color:#065F46;">📋 Returning Client: ${esc(matchedC.customerName)} (${matchedC.totalOrders} Past Order${matchedC.totalOrders === 1 ? '' : 's'} • ${matchedC.totalAbayas} Abayas)</div>
+                  <div style="font-size:11px;color:#047857;">View all previous models, measurements &amp; drawings separately and pick any one to copy cleanly.</div>
+                </div>
+                <button class="btn btn-sm btn-emerald" onclick="app.openCustomerDetail('${esc(matchedC.key)}', true)">History &amp; Models →</button>
+              </div>
+            `;
+          })()}
         </div>
 
         ${bespokeDraft.abayas.map((ab, idx) => `
@@ -2985,6 +3483,7 @@
                 <div style="display:flex;gap:6px;flex-wrap:wrap;border-top:1px solid var(--sand);padding-top:8px;">
                   <button class="btn btn-sm btn-blue" onclick="app.openDocPrintCenter('${o.id}', 'customer')">🖨 3-in-1 Docs / PDF</button>
                   <button class="btn btn-sm ${o.status === 'Ready Pickup' ? 'btn-gold' : 'btn-outline-emerald'}" onclick="app.whatsappCustomerStatus('${o.id}')">📲 ${o.status === 'Ready Pickup' ? 'WA Ready ✨' : o.status === 'Delivered' ? 'WA Receipt' : 'WA Status'}</button>
+                  ${(!isRef && o.status !== 'Delivered') ? `<button class="btn btn-sm btn-outline-gold" onclick="app.whatsappDueReminder('${o.id}')">⏰ Reminder</button>` : ''}
                   ${(!isRef && o.status !== 'Delivered') ? `<button class="btn btn-sm btn-emerald" onclick="app.openSettleOrderModal('${o.id}')">✓ Settle &amp; Deliver</button>` : ''}
                   ${isAdmin() ? `
                     ${!isRef ? `<button class="btn btn-sm btn-outline-crimson" onclick="app.refundOrderConfirm('${o.id}')">Refund</button>` : ''}
@@ -4483,7 +4982,12 @@
     scanBarcodeCode(code, fromSearch = false, fromScannerModal = false) {
       const clean = String(code || '').trim().toLowerCase();
       if (!clean) return false;
-      const prod = db.products.find(p => p.barcode.toLowerCase() === clean || p.modelNumber.toLowerCase() === clean);
+      const upcTrim = (clean.length === 13 && clean.startsWith('0')) ? clean.slice(1) : '';
+      const prod = db.products.find(p => {
+        const pb = String(p.barcode || '').trim().toLowerCase();
+        const pm = String(p.modelNumber || '').trim().toLowerCase();
+        return pb === clean || pm === clean || (upcTrim && pb === upcTrim);
+      });
       const resBox = document.getElementById('scan-result-box');
       if (prod) {
         playScanBeep();
@@ -4514,18 +5018,25 @@
       showModal(`
         <div class="modal-head"><h3>Barcode Scanner (Camera &amp; Photo)</h3><button class="btn btn-sm btn-outline" onclick="app.closeModal()">✕</button></div>
         <div class="modal-body">
-          <div id="cam-scan-wrap" style="background:#0F172A;border-radius:12px;overflow:hidden;position:relative;min-height:200px;display:flex;align-items:center;justify-content:center;">
-            <video id="cam-video" autoplay muted playsinline webkit-playsinline style="width:100%;max-height:250px;object-fit:cover;display:block;"></video>
+          <div id="cam-scan-wrap" style="background:#0F172A;border-radius:12px;overflow:hidden;position:relative;min-height:210px;display:flex;align-items:center;justify-content:center;">
+            <video id="cam-video" autoplay muted playsinline webkit-playsinline style="width:100%;max-height:260px;object-fit:cover;display:block;transition:transform 0.15s;"></video>
+            <div style="position:absolute;inset:22% 10%;border:2px dashed rgba(212,175,55,0.75);border-radius:8px;pointer-events:none;"></div>
             <div class="scan-laser-line"></div>
-            <div id="cam-status" style="position:absolute;bottom:6px;left:8px;right:8px;background:rgba(15,23,42,0.78);color:#E6C88B;font-size:11.5px;font-weight:700;padding:6px 10px;border-radius:8px;text-align:center;">Starting camera...</div>
+            <div id="cam-status" style="position:absolute;bottom:6px;left:8px;right:8px;background:rgba(15,23,42,0.82);color:#E6C88B;font-size:11.5px;font-weight:700;padding:6px 10px;border-radius:8px;text-align:center;">Starting camera...</div>
+          </div>
+
+          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+            <button class="btn btn-sm btn-gold" style="flex:1;min-width:130px;" onclick="app.snapLiveVideoFrame()">🎯 Focus &amp; Read Now</button>
+            <button class="btn btn-sm btn-outline" id="cam-zoom-btn" onclick="app.cycleCamZoom()">🔍 Zoom 1x</button>
+            <button class="btn btn-sm btn-outline hidden" id="cam-torch-btn" onclick="app.toggleCamTorch()">🔦 Light</button>
           </div>
 
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <label class="btn btn-blue" style="flex:1;min-width:165px;cursor:pointer;">
+            <label class="btn btn-blue" style="flex:1;min-width:160px;cursor:pointer;">
               📷 Snap Barcode Photo
               <input type="file" accept="image/*" capture="environment" class="hidden" onchange="app.scanBarcodeFromFile(this)"/>
             </label>
-            <label class="btn btn-outline-blue" style="flex:1;min-width:150px;cursor:pointer;">
+            <label class="btn btn-outline-blue" style="flex:1;min-width:145px;cursor:pointer;">
               🖼 Scan From Image
               <input type="file" accept="image/*" class="hidden" onchange="app.scanBarcodeFromFile(this)"/>
             </label>
@@ -4549,6 +5060,86 @@
       `);
       startCameraBarcodeLoop();
     },
+    async snapLiveVideoFrame() {
+      const video = document.getElementById('cam-video');
+      const stEl = document.getElementById('cam-status');
+      if (!video || video.readyState < 2 || !video.videoWidth) {
+        toast('Camera not ready yet — try "📷 Snap Barcode Photo"');
+        return;
+      }
+      if (stEl) stEl.textContent = 'Analyzing high-resolution frame...';
+      try {
+        const track = window._camStream?.getVideoTracks?.()[0];
+        if (track && typeof ImageCapture !== 'undefined') {
+          try {
+            const ic = new ImageCapture(track);
+            const blob = await ic.takePhoto();
+            const code = await decodeBarcodeFromImageFile(blob);
+            if (code) {
+              if (stEl) stEl.textContent = 'Scanned: ' + code;
+              const cont = document.getElementById('scan-cont-chk')?.checked;
+              if (app.scanBarcodeCode(code, false, true) && !cont) setTimeout(() => app.stopCamClose(), 320);
+              return;
+            }
+          } catch (_) {}
+        }
+        const vw = video.videoWidth, vh = video.videoHeight;
+        const c = document.createElement('canvas');
+        c.width = vw; c.height = vh;
+        const ctx = c.getContext('2d', { willReadFrequently: true });
+        ctx.drawImage(video, 0, 0, vw, vh);
+        let detected = null;
+        if (window._activeBarcodeDet) {
+          try {
+            const found = await window._activeBarcodeDet.detect(c);
+            if (found?.length && found[0].rawValue) detected = found[0].rawValue;
+          } catch (_) {}
+        }
+        if (!detected) detected = decodeBarcodeFromCanvas(c, ctx, { deep: true });
+        if (detected) {
+          if (stEl) stEl.textContent = 'Scanned: ' + detected;
+          const cont = document.getElementById('scan-cont-chk')?.checked;
+          if (app.scanBarcodeCode(detected, false, true) && !cont) setTimeout(() => app.stopCamClose(), 320);
+        } else {
+          if (stEl) stEl.textContent = 'No barcode locked — hold tag inside dashed gold box or tap "📷 Snap Barcode Photo"';
+        }
+      } catch (_) {}
+    },
+    async cycleCamZoom() {
+      window._camZoomIdx = ((window._camZoomIdx || 0) + 1) % 3;
+      const zoomLevel = [1, 1.6, 2.3][window._camZoomIdx];
+      const btn = document.getElementById('cam-zoom-btn');
+      if (btn) btn.textContent = `🔍 Zoom ${zoomLevel}x`;
+      const video = document.getElementById('cam-video');
+      const track = window._camStream?.getVideoTracks?.()[0];
+      let hwApplied = false;
+      if (track && track.getCapabilities) {
+        try {
+          const caps = track.getCapabilities();
+          if (caps.zoom) {
+            const z = Math.min(caps.zoom.max, Math.max(caps.zoom.min, caps.zoom.min + (zoomLevel - 1) * 0.8));
+            await track.applyConstraints({ advanced: [{ zoom: z }] });
+            hwApplied = true;
+          }
+        } catch (_) {}
+      }
+      window._camCssZoom = hwApplied ? 1 : zoomLevel;
+      if (video && !hwApplied) {
+        video.style.transform = zoomLevel > 1 ? `scale(${zoomLevel})` : 'none';
+      }
+    },
+    async toggleCamTorch() {
+      const track = window._camStream?.getVideoTracks?.()[0];
+      if (!track) return;
+      window._camTorchOn = !window._camTorchOn;
+      try {
+        await track.applyConstraints({ advanced: [{ torch: window._camTorchOn }] });
+        const btn = document.getElementById('cam-torch-btn');
+        if (btn) btn.className = `btn btn-sm ${window._camTorchOn ? 'btn-gold' : 'btn-outline'}`;
+      } catch (_) {
+        toast('Flash light not supported on this device');
+      }
+    },
     async scanBarcodeFromFile(input) {
       const f = input.files?.[0];
       if (!f) return;
@@ -4568,7 +5159,7 @@
           if (resBox) {
             resBox.className = '';
             resBox.style.cssText = 'padding:8px 10px;border-radius:9px;background:#FFFBEB;border:1px solid var(--gold);color:#92400E;font-size:12px;font-weight:700;';
-            resBox.textContent = 'No clear Code 39 / EAN-13 barcode detected in that photo. Try cropping closer or typing code below.';
+            resBox.textContent = 'No clear Code 39 / Code 128 / EAN barcode detected in that photo. Try cropping closer or typing code below.';
           }
         }
       } catch (e) {
@@ -4744,11 +5335,16 @@
     stopCamClose() {
       window._camLoopToken = (window._camLoopToken || 0) + 1;
       if (window._camStream) { window._camStream.getTracks().forEach(t => t.stop()); window._camStream = null; }
+      isIntercomModalOpen = false;
       closeModal();
     },
     closeModal() {
       window._camLoopToken = (window._camLoopToken || 0) + 1;
       if (window._camStream) { window._camStream.getTracks().forEach(t => t.stop()); window._camStream = null; }
+      if (intercomRecorder && intercomRecorder.state !== 'inactive') { try { intercomRecorder.stop(); } catch (_) {} }
+      if (intercomRecStream) { intercomRecStream.getTracks().forEach(t => t.stop()); intercomRecStream = null; }
+      if (intercomRecTimer) { clearInterval(intercomRecTimer); intercomRecTimer = null; }
+      isIntercomModalOpen = false;
       closeModal();
     },
     checkoutPos() {
@@ -5087,13 +5683,47 @@
       if (!c) return;
       bespokeDraft.customerName = c.customerName;
       bespokeDraft.mobile = c.mobile;
-      if (c.lastMeasurements && bespokeDraft.abayas[0]) {
-        ['length','chest','waist','hip','sleeve','armhole','neckShoulder','sheilaLength','sheilaWidth'].forEach(k => {
-          bespokeDraft.abayas[0][k] = c.lastMeasurements[k] || '';
-        });
-      }
       renderApp();
-      toast('Loaded client & measurements');
+      toast(`Client loaded (${c.totalOrders} past orders in History ↑)`);
+    },
+    applyPastPieceToDraft(orderId, pieceIdx, copyModelAndDrawing = false, openBespoke = false) {
+      const o = db.orders.find(x => x.id === orderId);
+      const piece = o?.abayas?.[pieceIdx];
+      if (!o || !piece) return;
+      if (openBespoke) {
+        workspace = 'bespoke';
+        bespokeDraft = createFreshDraft();
+        bespokeDraft.customerName = o.customerName || '';
+        bespokeDraft.mobile = o.mobile || '';
+      } else {
+        if (!bespokeDraft.customerName) bespokeDraft.customerName = o.customerName || '';
+        if (!bespokeDraft.mobile) bespokeDraft.mobile = o.mobile || '';
+      }
+      const target = bespokeDraft.abayas[0] || createBlankAbaya(0);
+      ['length','chest','waist','hip','sleeve','armhole','neckShoulder','sheilaLength','sheilaWidth'].forEach(k => {
+        target[k] = piece[k] || '';
+      });
+      if (copyModelAndDrawing) {
+        target.modelNumber = piece.modelNumber || 'CUSTOM';
+        target.barcode = piece.barcode || '';
+        target.selectedModelLabel = piece.selectedModelLabel || piece.modelNumber || '';
+        target.fabric = piece.fabric || 'Japanese Royal Nada';
+        target.price = Number(piece.price) || 0;
+        target.assignedTailor = piece.assignedTailor || target.assignedTailor;
+        target.tailorPieceRate = Number(piece.tailorPieceRate) || 45;
+        target.notes = piece.notes || '';
+        target.photoDataUri = piece.photoDataUri || '';
+        target.sketchBaseDataUri = piece.sketchBaseDataUri || '';
+        target.modelPenDataUri = piece.modelPenDataUri || '';
+        target.modelFlatDataUri = piece.modelFlatDataUri || '';
+        target.extraPenDataUri = piece.extraPenDataUri || '';
+        target.extraFlatDataUri = piece.extraFlatDataUri || '';
+      }
+      bespokeDraft.abayas = [target];
+      closeModal();
+      isIntercomModalOpen = false;
+      renderApp();
+      toast(copyModelAndDrawing ? `Reordered ${piece.modelNumber} + drawings into draft` : `Copied #${o.invoiceNo} sizes only`);
     },
     resetDraft() { bespokeDraft = createFreshDraft(); renderApp(); },
     submitBespokeOrder() {
@@ -5228,39 +5858,91 @@
       postCloudPayload({ type: 'BILL_DELETED', billType: 'BESPOKE', billId: o.invoiceNo, invoiceNo: o.invoiceNo });
       toast('Order #' + o.invoiceNo + ' deleted');
     },
-    openCustomerDetail(key) {
+    openCustomerDetail(key, fromBespoke = false) {
       const c = buildCustomerSummaries().find(x => x.key === key);
       if (!c) return;
-      const m = c.lastMeasurements || {};
       const cleanPhone = sanitizePhoneForWa(c.mobile);
       const greet = encodeURIComponent(`✨ *${db.shop.name}* ✨\nDear *${c.customerName}*, warm greetings from *${db.shop.name}*!\n──────────\nعزيزتنا *${c.customerName}*، تحية طيبة من *${db.shop.nameAr || db.shop.name}* ✨🤍`);
       showModal(`
-        <div class="modal-head"><h3>${esc(c.customerName)} ${vipBadgeHtml(c.vipTier)}</h3><button class="btn btn-sm btn-outline" onclick="app.closeModal()">✕</button></div>
-        <div class="modal-body">
-          <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;">
+        <div class="modal-head"><h3>${esc(c.customerName)} ${vipBadgeHtml(c.vipTier)} • ${c.orders.length} Order${c.orders.length === 1 ? '' : 's'}</h3><button class="btn btn-sm btn-outline" onclick="app.closeModal()">✕</button></div>
+        <div class="modal-body" style="gap:10px;">
+          <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;background:var(--ivory);padding:10px 12px;border-radius:10px;border:1px solid var(--sand);">
             <div>Mobile: <strong>${esc(c.mobile)}</strong></div>
+            <div>Orders: <strong>${c.totalOrders}</strong> (${c.totalAbayas} Abayas)</div>
             <div>Total Spend: <strong style="color:var(--gold-dark);">${money(c.totalSpent)}</strong></div>
           </div>
-          <div style="background:var(--ivory);padding:10px;border-radius:10px;border:1px solid var(--sand);">
-            <strong>Saved Measurements:</strong><br/>
-            L:${esc(m.length||'-')}" • C:${esc(m.chest||'-')}" • W:${esc(m.waist||'-')}" • H:${esc(m.hip||'-')}" • SL:${esc(m.sleeve||'-')}" • AH:${esc(m.armhole||'-')}" • N/S:${esc(m.neckShoulder||'-')}"
-          </div>
-          <div><strong>Order History (${c.orders.length})</strong></div>
-          ${c.orders.map(o => `
-            <div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--sand);">
-              <span>#${esc(o.invoiceNo)} • ${esc(o.status)}</span>
-              <strong>${money(o.grossTotal)}</strong>
-            </div>
-          `).join('')}
+          <div style="font-weight:900;font-size:13px;color:var(--navy);">SEPARATE ORDER HISTORY — MODELS, MEASUREMENTS &amp; DRAWINGS</div>
+          ${c.orders.map((o, ordIdx) => {
+            const stBadge = o.status === 'Delivered' ? 'badge-emerald' : (o.status === 'Ready Pickup' ? 'badge-gold' : 'badge-blue');
+            const abList = o.abayas || [];
+            return `
+              <div style="border:1.5px solid var(--gold);border-radius:12px;padding:10px;background:#fff;display:flex;flex-direction:column;gap:8px;">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;border-bottom:1px solid var(--sand);padding-bottom:6px;">
+                  <div>
+                    <strong style="font-size:13.5px;color:var(--navy);">Order ${ordIdx + 1}: #${esc(o.invoiceNo)}</strong>
+                    <span class="badge ${stBadge}">${esc(o.status)}</span>
+                    <div class="muted" style="font-size:11px;">Ordered: ${esc(formatDateTime(o.dateIso))} • Due: ${esc(o.dueDate || '-')}</div>
+                  </div>
+                  <div style="text-align:right;">
+                    <strong style="color:var(--gold-dark);">${money(o.grossTotal)}</strong>
+                    ${o.balanceDue > 0 ? `<div style="font-size:11px;color:var(--crimson);font-weight:800;">Bal: ${money(o.balanceDue)}</div>` : `<div style="font-size:11px;color:var(--emerald);font-weight:800;">Paid Full</div>`}
+                  </div>
+                </div>
+                ${abList.map((ab, pIdx) => {
+                  const imgs = [
+                    ['Ref Photo', ab.photoDataUri],
+                    ['Model Sketch', ab.modelFlatDataUri || ab.modelPenDataUri || ab.sketchBaseDataUri],
+                    ['Outline Drawing', ab.extraFlatDataUri || ab.extraPenDataUri]
+                  ].filter(pair => Boolean(pair[1]));
+                  return `
+                    <div style="background:var(--ivory);border:1px solid var(--sand);border-radius:10px;padding:9px;display:flex;flex-direction:column;gap:6px;">
+                      <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+                        <div>
+                          <span class="badge badge-gold">Piece #${pIdx + 1}</span>
+                          <strong style="font-size:12.5px;">${esc(ab.modelNumber || 'CUSTOM')}</strong>
+                          <span class="muted" style="font-size:11.5px;">• ${esc(ab.fabric || '-')}</span>
+                        </div>
+                        <span style="font-size:11.5px;font-weight:800;color:var(--navy);">${ab.assignedTailor ? 'Tailor: ' + esc(ab.assignedTailor) + ' • ' : ''}${money(ab.price || 0)}</span>
+                      </div>
+                      <div style="font-size:11.5px;color:#1E293B;font-weight:700;">
+                        L:${esc(ab.length||'-')}" • C:${esc(ab.chest||'-')}" • W:${esc(ab.waist||'-')}" • H:${esc(ab.hip||'-')}" • SL:${esc(ab.sleeve||'-')}" • AH:${esc(ab.armhole||'-')}" • N/S:${esc(ab.neckShoulder||'-')}"
+                        • Sheila: ${esc(ab.sheilaLength||'200')}×${esc(ab.sheilaWidth||'55')}
+                      </div>
+                      ${ab.notes ? `<div style="font-size:11px;color:#92400E;">Notes: ${esc(ab.notes)}</div>` : ''}
+                      ${imgs.length ? `
+                        <div style="display:flex;gap:8px;overflow-x:auto;padding-top:2px;">
+                          ${imgs.map(([lbl, src]) => `
+                            <div onclick="app.zoomImage('${esc(o.invoiceNo + ' - ' + lbl)}', this.dataset.src)" data-src="${esc(src)}" style="cursor:pointer;flex-shrink:0;text-align:center;background:#fff;border:1px solid var(--slate-border);border-radius:8px;padding:4px;">
+                              <img src="${src}" style="width:76px;height:76px;object-fit:contain;display:block;border-radius:5px;"/>
+                              <span style="font-size:9.5px;font-weight:800;color:var(--muted);">${esc(lbl)}</span>
+                            </div>
+                          `).join('')}
+                        </div>
+                      ` : ''}
+                      <div style="display:flex;gap:6px;flex-wrap:wrap;padding-top:2px;">
+                        <button class="btn btn-sm btn-outline-blue" onclick="app.applyPastPieceToDraft('${o.id}', ${pIdx}, false, ${fromBespoke ? 'false' : 'true'})">📏 Sizes Only</button>
+                        <button class="btn btn-sm btn-gold" onclick="app.applyPastPieceToDraft('${o.id}', ${pIdx}, true, ${fromBespoke ? 'false' : 'true'})">✨ Reorder Model + Drawing</button>
+                      </div>
+                    </div>
+                  `;
+                }).join('')}
+                <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                  <button class="btn btn-sm btn-outline-blue" onclick="app.closeModal();app.openDocPrintCenter('${o.id}', 'customer')">🖨 Receipt / Docs</button>
+                  ${o.status !== 'Delivered' && o.status !== 'Refunded' ? `<button class="btn btn-sm btn-emerald" onclick="app.whatsappDueReminder('${o.id}')">⏰ WA Reminder</button>` : ''}
+                </div>
+              </div>
+            `;
+          }).join('')}
         </div>
         <div class="modal-foot">
           ${cleanPhone ? `<a class="btn btn-emerald" target="_blank" href="https://wa.me/${cleanPhone}?text=${greet}">WhatsApp Client</a>` : ''}
-          <button class="btn btn-gold" onclick="app.closeModal();app.startOrderForCustomer('${esc(c.key)}')">+ New Order</button>
+          ${!fromBespoke ? `<button class="btn btn-gold" onclick="app.closeModal();app.startOrderForCustomer('${esc(c.key)}')">+ Clean New Order</button>` : `<button class="btn btn-outline" onclick="app.closeModal()">Close</button>`}
         </div>
-      `);
+      `, true);
     },
     startOrderForCustomer(key) {
       app.go('bespoke');
+      app.resetDraft();
       app.pickCustomer(key);
     },
     openDocPrintCenter(orderId, tab = 'all') {
@@ -5302,6 +5984,14 @@
       if (!ph) toast('Customer mobile missing — choose contact in WhatsApp');
       window.open(`https://wa.me/${ph}?text=${encodeURIComponent(msg)}`, '_blank');
     },
+    whatsappDueReminder(orderId) {
+      const o = db.orders.find(x => x.id === orderId);
+      if (!o) return;
+      const msg = buildBilingualDueReminderWaMsg(o);
+      const ph = sanitizePhoneForWa(o.mobile);
+      if (!ph) toast('Customer mobile missing — choose contact in WhatsApp');
+      window.open(`https://wa.me/${ph}?text=${encodeURIComponent(msg)}`, '_blank');
+    },
     whatsappOrder(orderId, tab) {
       const o = db.orders.find(x => x.id === orderId);
       if (!o) return;
@@ -5310,6 +6000,154 @@
         : buildBilingualOrderWaMsg(o);
       const ph = tab === 'kot' ? '' : sanitizePhoneForWa(o.mobile);
       window.open(`https://wa.me/${ph}?text=${encodeURIComponent(lines)}`, '_blank');
+    },
+    // INTERCOM METHODS
+    openIntercomModal() {
+      isIntercomModalOpen = true;
+      unreadIntercomCount = 0;
+      if (!intercomTargetKey) {
+        intercomTargetKey = isCuttingMaster() ? 'front_desk' : 'cutting_master';
+      }
+      renderIntercomUi();
+      showModal('<div id="intercom-modal-inner"></div>', true);
+      renderIntercomModalBody();
+    },
+    selectIntercomTarget(key) {
+      intercomTargetKey = key;
+      renderIntercomModalBody();
+    },
+    editIntercomPhonePrompt(key, label) {
+      const cur = (db.intercomPhones || {})[key] || '';
+      const next = prompt(`Phone / WhatsApp number for ${label} (e.g. +971 50 ...)`, cur);
+      if (next === null) return;
+      if (!db.intercomPhones) db.intercomPhones = {};
+      const clean = next.trim();
+      if (!clean) delete db.intercomPhones[key];
+      else db.intercomPhones[key] = clean;
+      saveState();
+      renderIntercomModalBody();
+      toast('Saved staff contact number');
+    },
+    sendIntercomCall(presetMsg = '', overrideTarget = null, isReply = false, overrideOrderRef = '') {
+      const targets = getIntercomTargets();
+      const chosen = overrideTarget || targets.find(t => t.key === intercomTargetKey) || targets[0];
+      const msgInp = document.getElementById('ic-msg-inp');
+      const ordInp = document.getElementById('ic-ord-inp');
+      const finalMsg = (presetMsg || msgInp?.value || '').trim() || 'Please respond to intercom';
+      const finalOrd = (overrideOrderRef || ordInp?.value || '').trim();
+      const now = Date.now();
+      const call = {
+        id: 'IC-' + now + '-' + Math.floor(100 + Math.random() * 900),
+        senderName: activeStaff?.name || 'Staff',
+        senderRole: activeStaff?.role || 'front_desk',
+        targetRole: chosen.role,
+        targetName: chosen.label,
+        message: finalMsg,
+        orderRef: finalOrd,
+        audioB64: presetMsg ? '' : intercomPendingAudio,
+        createdAtMillis: now,
+        dateIso: new Date().toISOString(),
+        isReply: !!isReply
+      };
+      localSentIntercomIds.add(call.id);
+      seenIntercomIds.add(call.id);
+      if (!Array.isArray(db.intercomCalls)) db.intercomCalls = [];
+      db.intercomCalls.unshift(call);
+      db.intercomCalls = db.intercomCalls.slice(0, 40);
+      intercomPendingAudio = '';
+      if (!presetMsg && msgInp) msgInp.value = '';
+      if (!presetMsg && ordInp) ordInp.value = '';
+      saveState();
+      if (isIntercomModalOpen) renderIntercomModalBody();
+      postCloudPayload({
+        type: call.isReply ? 'INTERCOM_REPLY' : 'INTERCOM_CALL',
+        id: call.id,
+        senderName: call.senderName,
+        senderRole: call.senderRole,
+        targetRole: call.targetRole,
+        targetName: call.targetName,
+        message: call.message,
+        orderRef: call.orderRef,
+        audioB64: call.audioB64,
+        createdAtMillis: call.createdAtMillis,
+        date: call.dateIso,
+        isReply: call.isReply
+      });
+      toast(`🔔 Ring sent to ${chosen.label}`);
+    },
+    quickReplyIntercom(callId) {
+      const c = (db.intercomCalls || []).find(x => x.id === callId) || incomingIntercomBanner;
+      if (!c) return;
+      incomingIntercomBanner = null;
+      unreadIntercomCount = 0;
+      renderIntercomUi();
+      const target = { role: c.senderRole || 'front_desk', label: c.senderName || 'Sales Counter' };
+      app.sendIntercomCall('On my way / Noted ✓', target, true, c.orderRef || '');
+    },
+    dismissIntercomBanner() {
+      incomingIntercomBanner = null;
+      renderIntercomUi();
+    },
+    playIntercomCallAudio(callId) {
+      const c = (db.intercomCalls || []).find(x => x.id === callId) || incomingIntercomBanner;
+      if (!c || !c.audioB64) { toast('No voice clip in this call'); return; }
+      try {
+        const audio = new Audio(c.audioB64);
+        audio.play().catch(() => toast('Tap Play on the clip in Intercom dialog'));
+      } catch (_) {
+        toast('Audio format unsupported in this browser');
+      }
+    },
+    async toggleIntercomRecord() {
+      if (intercomRecorder && intercomRecorder.state === 'recording') {
+        try { intercomRecorder.stop(); } catch (_) {}
+        return;
+      }
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === 'undefined') {
+        toast('Microphone recording unavailable here — send Quick Ring or Call Phone');
+        return;
+      }
+      try {
+        intercomRecStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        intercomRecChunks = [];
+        intercomRecSeconds = 0;
+        const mime = MediaRecorder.isTypeSupported('audio/mp4') ? 'audio/mp4'
+          : (MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : 'audio/webm');
+        intercomRecorder = new MediaRecorder(intercomRecStream, { mimeType: mime, audioBitsPerSecond: 14000 });
+        intercomRecorder.ondataavailable = (e) => { if (e.data && e.data.size > 0) intercomRecChunks.push(e.data); };
+        intercomRecorder.onstop = () => {
+          if (intercomRecTimer) { clearInterval(intercomRecTimer); intercomRecTimer = null; }
+          if (intercomRecStream) { intercomRecStream.getTracks().forEach(t => t.stop()); intercomRecStream = null; }
+          const blob = new Blob(intercomRecChunks, { type: mime });
+          const reader = new FileReader();
+          reader.onloadend = () => {
+            const b64 = String(reader.result || '');
+            if (b64.length > 45000) {
+              toast('Voice note too long (>10s) — try a shorter clip');
+              intercomPendingAudio = '';
+            } else if (b64) {
+              intercomPendingAudio = b64;
+              const autoTxt = document.getElementById('ic-msg-inp')?.value?.trim() || 'Voice Note 🎙️';
+              app.sendIntercomCall(autoTxt);
+            }
+            if (isIntercomModalOpen) renderIntercomModalBody();
+          };
+          if (blob.size > 120) reader.readAsDataURL(blob);
+          else if (isIntercomModalOpen) renderIntercomModalBody();
+        };
+        intercomRecorder.start();
+        if (isIntercomModalOpen) renderIntercomModalBody();
+        intercomRecTimer = setInterval(() => {
+          intercomRecSeconds++;
+          const lbl = document.getElementById('ic-rec-btn');
+          if (lbl) lbl.textContent = `⏹ Stop & Send (${intercomRecSeconds}s / 10s)`;
+          if (intercomRecSeconds >= 10 && intercomRecorder?.state === 'recording') {
+            intercomRecorder.stop();
+          }
+        }, 1000);
+      } catch (err) {
+        toast('Allow Microphone permission or use Direct Phone Call');
+      }
     },
     zoomImage(title, src) {
       showModal(`
@@ -5808,32 +6646,49 @@
     updateEditorVatPreview();
   }
 
+  async function createSafeBarcodeDetector() {
+    if (typeof window.BarcodeDetector !== 'function') return null;
+    const wanted = ['code_39', 'code_128', 'ean_13', 'ean_8', 'upc_a', 'upc_e', 'qr_code', 'itf'];
+    try {
+      if (typeof window.BarcodeDetector.getSupportedFormats === 'function') {
+        const supported = await window.BarcodeDetector.getSupportedFormats();
+        const valid = wanted.filter(f => supported.includes(f));
+        if (valid.length) return new window.BarcodeDetector({ formats: valid });
+        if (supported.length) return new window.BarcodeDetector({ formats: supported });
+        return null;
+      }
+      return new window.BarcodeDetector();
+    } catch (_) {
+      try { return new window.BarcodeDetector(); } catch (__) { return null; }
+    }
+  }
+
   async function decodeBarcodeFromImageFile(file) {
     return new Promise((resolve) => {
       const img = new Image();
       const url = URL.createObjectURL(file);
       img.onload = async () => {
         try {
-          if ('BarcodeDetector' in window) {
+          const det = await createSafeBarcodeDetector();
+          if (det) {
             try {
-              const det = new BarcodeDetector({ formats: ['code_39', 'code_128', 'ean_13', 'ean_8', 'upc_a', 'upc_e', 'qr_code'] });
               const found = await det.detect(img);
               if (found && found.length && found[0].rawValue) {
                 URL.revokeObjectURL(url);
                 resolve(found[0].rawValue);
                 return;
               }
-            } catch (e) {}
+            } catch (_) {}
           }
           const c = document.createElement('canvas');
-          const maxDim = 960;
+          const maxDim = 1400;
           const sc = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
-          c.width = Math.max(60, Math.round((img.width || 320) * sc));
+          c.width = Math.max(80, Math.round((img.width || 320) * sc));
           c.height = Math.max(60, Math.round((img.height || 240) * sc));
           const ctx = c.getContext('2d', { willReadFrequently: true });
           ctx.drawImage(img, 0, 0, c.width, c.height);
           URL.revokeObjectURL(url);
-          resolve(decodeBarcodeFromCanvas(c, ctx));
+          resolve(decodeBarcodeFromCanvas(c, ctx, { deep: true }));
         } catch (e) {
           URL.revokeObjectURL(url);
           resolve(null);
@@ -5848,6 +6703,10 @@
     const video = document.getElementById('cam-video');
     const stEl = document.getElementById('cam-status');
     const token = (window._camLoopToken = (window._camLoopToken || 0) + 1);
+    window._camZoomIdx = 0;
+    window._camCssZoom = 1;
+    window._camTorchOn = false;
+    window._activeBarcodeDet = null;
 
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       if (stEl) {
@@ -5862,11 +6721,18 @@
       let stream;
       try {
         stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
+          video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
           audio: false
         });
       } catch (constraintErr) {
-        stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: { ideal: 'environment' } },
+            audio: false
+          });
+        } catch (_) {
+          stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+        }
       }
       if (token !== window._camLoopToken) {
         stream.getTracks().forEach(t => t.stop());
@@ -5876,40 +6742,76 @@
       video.srcObject = stream;
       await video.play().catch(() => {});
 
-      const detector = ('BarcodeDetector' in window)
-        ? new BarcodeDetector({ formats: ['code_39', 'code_128', 'ean_13', 'ean_8', 'upc_a', 'upc_e', 'qr_code'] })
-        : null;
+      const track = stream.getVideoTracks?.()[0];
+      if (track) {
+        try {
+          const caps = track.getCapabilities?.() || {};
+          if (Array.isArray(caps.focusMode) && caps.focusMode.includes('continuous')) {
+            await track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {});
+          }
+          const torchBtn = document.getElementById('cam-torch-btn');
+          if (caps.torch && torchBtn) torchBtn.classList.remove('hidden');
+        } catch (_) {}
+      }
+
+      const detector = await createSafeBarcodeDetector();
+      window._activeBarcodeDet = detector;
 
       if (stEl) {
         stEl.textContent = detector
-          ? 'Point camera at barcode (Auto Scan Ready)...'
-          : 'Offline Code 39 & EAN-13 live scanner active — hold barcode inside frame...';
+          ? 'Camera active — aim dashed gold box at barcode'
+          : 'Camera active (Code 39 / Code 128 / EAN) — hold barcode steady inside box';
       }
 
-      const workCanvas = document.createElement('canvas');
-      const workCtx = workCanvas.getContext('2d', { willReadFrequently: true });
-      let lastMissAt = 0;
+      const roiCanvas = document.createElement('canvas');
+      const roiCtx = roiCanvas.getContext('2d', { willReadFrequently: true });
+      const fullCanvas = document.createElement('canvas');
+      const fullCtx = fullCanvas.getContext('2d', { willReadFrequently: true });
+      let frameTick = 0;
       let lastScannedCode = '';
       let lastScannedAt = 0;
 
       const tick = async () => {
         if (!window._camStream || token !== window._camLoopToken) return;
         let detected = null;
-        if (video.readyState >= 2 && video.videoWidth > 40) {
+        if (video.readyState >= 2 && video.videoWidth > 40 && video.videoHeight > 40) {
+          frameTick++;
+          const vw = video.videoWidth, vh = video.videoHeight;
+
+          // 1. Center high-resolution ROI (tightened proportionally under digital CSS zoom)
+          const cz = Math.max(1, Number(window._camCssZoom) || 1);
+          const rw = Math.max(80, Math.round((vw * 0.84) / cz));
+          const rh = Math.max(60, Math.round((vh * 0.52) / cz));
+          const rx = Math.max(0, Math.round((vw - rw) / 2));
+          const ry = Math.max(0, Math.round((vh - rh) / 2));
+          const rSc = Math.min(1, 1280 / rw);
+          roiCanvas.width = Math.max(80, Math.round(rw * rSc));
+          roiCanvas.height = Math.max(60, Math.round(rh * rSc));
+          roiCtx.drawImage(video, rx, ry, rw, rh, 0, 0, roiCanvas.width, roiCanvas.height);
+
           if (detector) {
             try {
-              const codes = await detector.detect(video);
-              if (codes.length && codes[0].rawValue) detected = codes[0].rawValue;
-            } catch (e) {}
+              const codes = await detector.detect(roiCanvas);
+              if (codes && codes.length && codes[0].rawValue) detected = codes[0].rawValue;
+            } catch (_) {}
+            if (!detected && frameTick % 2 === 0) {
+              try {
+                const codesFull = await detector.detect(video);
+                if (codesFull && codesFull.length && codesFull[0].rawValue) detected = codesFull[0].rawValue;
+              } catch (_) {}
+            }
           }
-          if (!detected && Date.now() - lastMissAt > 180) {
-            lastMissAt = Date.now();
-            const vw = video.videoWidth, vh = video.videoHeight;
-            const sc = Math.min(1, 720 / Math.max(vw, vh));
-            workCanvas.width = Math.max(80, Math.round(vw * sc));
-            workCanvas.height = Math.max(60, Math.round(vh * sc));
-            workCtx.drawImage(video, 0, 0, workCanvas.width, workCanvas.height);
-            detected = decodeBarcodeFromCanvas(workCanvas, workCtx);
+
+          if (!detected) {
+            detected = decodeBarcodeFromCanvas(roiCanvas, roiCtx, { deep: frameTick % 3 === 0 });
+          }
+
+          if (!detected && frameTick % 3 === 0) {
+            const fSc = Math.min(1, 960 / Math.max(vw, vh));
+            fullCanvas.width = Math.max(80, Math.round(vw * fSc));
+            fullCanvas.height = Math.max(60, Math.round(vh * fSc));
+            fullCtx.drawImage(video, 0, 0, fullCanvas.width, fullCanvas.height);
+            detected = decodeBarcodeFromCanvas(fullCanvas, fullCtx, { deep: true });
           }
         }
         if (detected) {
@@ -5917,7 +6819,7 @@
           if (detected !== lastScannedCode || now - lastScannedAt > 2000) {
             lastScannedCode = detected;
             lastScannedAt = now;
-            if (stEl) stEl.textContent = 'Scanned: ' + detected;
+            if (stEl) stEl.textContent = '✓ Scanned: ' + detected;
             const cont = document.getElementById('scan-cont-chk')?.checked;
             const matched = app.scanBarcodeCode(detected, false, true);
             if (matched && !cont) {
@@ -5926,7 +6828,7 @@
             }
           }
         }
-        setTimeout(() => requestAnimationFrame(tick), 90);
+        setTimeout(() => requestAnimationFrame(tick), 80);
       };
       requestAnimationFrame(tick);
     } catch (e) {
@@ -5977,7 +6879,7 @@
     if (activeStaff && document.visibilityState !== 'hidden') {
       syncCloudNow(true);
     }
-  }, 15000);
+  }, 5000);
 })();
 </script>
 </body>

@@ -29,6 +29,8 @@ import com.example.util.BackupSummary
 import com.example.util.CanvasStroke
 import com.example.util.DocPrintTab
 import com.example.util.DueDateUtils
+import com.example.util.IntercomCallDto
+import com.example.util.IntercomManager
 import com.example.util.KotNotificationHelper
 import com.example.util.SketchAndImageUtils
 import com.example.util.SoundAlertHelper
@@ -239,10 +241,33 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
     private val _cloudSyncStatus = MutableStateFlow(CloudSyncStatus())
     val cloudSyncStatus: StateFlow<CloudSyncStatus> = _cloudSyncStatus.asStateFlow()
 
+    // Intercom State
+    private val _intercomCalls = MutableStateFlow(IntercomManager.loadCalls(application))
+    val intercomCalls: StateFlow<List<IntercomCallDto>> = _intercomCalls.asStateFlow()
+
+    private val _unreadIntercomCount = MutableStateFlow(0)
+    val unreadIntercomCount: StateFlow<Int> = _unreadIntercomCount.asStateFlow()
+
+    private val _intercomBanner = MutableStateFlow<IntercomCallDto?>(null)
+    val intercomBanner: StateFlow<IntercomCallDto?> = _intercomBanner.asStateFlow()
+
+    private val _isIntercomOpen = MutableStateFlow(false)
+    val isIntercomOpen: StateFlow<Boolean> = _isIntercomOpen.asStateFlow()
+
+    private val _staffPhones = MutableStateFlow(IntercomManager.loadPhones(application))
+    val staffPhones: StateFlow<Map<String, String>> = _staffPhones.asStateFlow()
+
+    private val _playingIntercomId = MutableStateFlow<String?>(null)
+    val playingIntercomId: StateFlow<String?> = _playingIntercomId.asStateFlow()
+
     @Volatile
     private var isSyncingCloud = false
     private var hasCompletedInitialSync = false
     private val alertedDueInvoiceIds = mutableSetOf<String>()
+    private val seenIntercomIds = java.util.Collections.synchronizedSet(
+        IntercomManager.loadCalls(application).map { it.id }.toMutableSet()
+    )
+    private val localSentIntercomIds = java.util.Collections.synchronizedSet(mutableSetOf<String>())
 
     init {
         viewModelScope.launch {
@@ -250,7 +275,7 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
             resetBespokeDraft()
             syncCloudOrdersInternal(isManual = false)
             while (isActive) {
-                delay(10_000L)
+                delay(5_000L)
                 syncCloudOrdersInternal(isManual = false)
             }
         }
@@ -681,6 +706,17 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
             }
     }
 
+    fun findCustomerSummaryFor(name: String, mobile: String): CustomerSummary? {
+        val cp = normalizePhoneKey(mobile)
+        val cn = name.trim().lowercase()
+        if (cp.isEmpty() && cn.isEmpty()) return null
+        return customerSummaries.value.firstOrNull { c ->
+            val cPhone = normalizePhoneKey(c.mobile)
+            (cp.isNotEmpty() && cPhone.isNotEmpty() && (cPhone == cp || cPhone.contains(cp) || cp.contains(cPhone))) ||
+                (cn.isNotEmpty() && c.name.trim().lowercase() == cn)
+        }
+    }
+
     fun applyPastCustomer(profile: CustomerProfile) {
         _bespokeDraft.update { d ->
             val updatedAbayas = d.abayas.mapIndexed { idx, card ->
@@ -700,23 +736,65 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
                 abayas = updatedAbayas
             )
         }
-        emitToast("Loaded past measurements for ${profile.name}")
+        emitToast("Loaded ${profile.name} + latest sizes (${profile.orderCount} past order(s) available to view)")
     }
 
     fun startNewOrderForCustomer(customer: CustomerSummary) {
         resetBespokeDraft()
-        applyPastCustomer(
-            CustomerProfile(
-                name = customer.name,
-                mobile = customer.mobile,
-                orderCount = customer.orderCount,
-                totalSpend = customer.totalSpend,
-                lastInvoiceNo = customer.lastInvoiceNo,
-                lastMeasurements = customer.lastMeasurements,
-                lastSheilaLength = customer.lastSheilaLength,
-                lastSheilaWidth = customer.lastSheilaWidth
+        _bespokeDraft.update { d ->
+            d.copy(
+                customerName = customer.name,
+                mobile = customer.mobile
             )
-        )
+        }
+        _currentWorkspace.value = AtelierWorkspace.BESPOKE
+        emitToast("New order started for ${customer.name} — tap History if you want to copy a past size/model")
+    }
+
+    fun applyPastPieceToCurrentDraft(piece: BespokeAbayaItem, copyModelAndDrawing: Boolean) {
+        _bespokeDraft.update { d ->
+            val updated = d.abayas.mapIndexed { idx, card ->
+                if (idx == 0) {
+                    val base = card.item.copy(
+                        m = piece.m,
+                        sheilaLength = piece.sheilaLength,
+                        sheilaWidth = piece.sheilaWidth
+                    )
+                    val nextItem = if (copyModelAndDrawing) {
+                        base.copy(
+                            modelNumber = piece.modelNumber,
+                            barcode = piece.barcode,
+                            selectedModelLabel = piece.selectedModelLabel.ifBlank { piece.modelNumber },
+                            fabric = piece.fabric,
+                            price = piece.price,
+                            notes = piece.notes,
+                            photoPath = piece.photoPath,
+                            modelSketchPath = piece.modelSketchPath,
+                            extraChartPath = piece.extraChartPath
+                        )
+                    } else {
+                        base
+                    }
+                    card.copy(
+                        item = nextItem,
+                        modelSketchStrokes = if (copyModelAndDrawing) card.modelSketchStrokes else emptyList(),
+                        extraChartStrokes = if (copyModelAndDrawing) card.extraChartStrokes else emptyList()
+                    )
+                } else card
+            }
+            d.copy(abayas = updated)
+        }
+        emitToast(if (copyModelAndDrawing) "Loaded model ${piece.modelNumber} & measurements" else "Copied clean measurements only")
+    }
+
+    fun startOrderWithAbayaPiece(
+        customer: CustomerSummary,
+        piece: BespokeAbayaItem,
+        copyModelAndDrawing: Boolean
+    ) {
+        resetBespokeDraft()
+        _bespokeDraft.update { it.copy(customerName = customer.name, mobile = customer.mobile) }
+        applyPastPieceToCurrentDraft(piece, copyModelAndDrawing)
         _currentWorkspace.value = AtelierWorkspace.BESPOKE
     }
 
@@ -1141,6 +1219,46 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
                 } else if (isManual) {
                     emitToast("Google Sheets Sync: $summaryMsg")
                 }
+
+                // Merge & alert incoming Intercom Calls
+                if (outcome.intercomCalls.isNotEmpty()) {
+                    val myRole = activeStaff.value?.role.orEmpty()
+                    val myName = activeStaff.value?.name.orEmpty()
+                    val freshlyArrived = outcome.intercomCalls.filter { call ->
+                        seenIntercomIds.add(call.id) &&
+                            call.id !in localSentIntercomIds &&
+                            (hasCompletedInitialSync || now - call.createdAtMillis <= 180_000L)
+                    }
+                    val mergedCalls = (_intercomCalls.value + outcome.intercomCalls)
+                        .distinctBy { it.id }
+                        .sortedByDescending { it.createdAtMillis }
+                        .take(40)
+                    _intercomCalls.value = mergedCalls
+                    IntercomManager.saveCalls(getApplication(), mergedCalls)
+
+                    val matchingCalls = freshlyArrived.filter { call ->
+                        call.targetRole == "all" ||
+                            call.targetRole == myRole ||
+                            (call.targetRole == "front_desk" && myRole == "admin") ||
+                            (myName.isNotBlank() && call.targetName.equals(myName, ignoreCase = true))
+                    }
+                    if (matchingCalls.isNotEmpty()) {
+                        val newest = matchingCalls.maxByOrNull { it.createdAtMillis }!!
+                        SoundAlertHelper.playIntercomRing()
+                        KotNotificationHelper.showIntercomNotification(
+                            getApplication(),
+                            newest.id,
+                            newest.senderName,
+                            newest.targetName,
+                            newest.message,
+                            newest.orderRef
+                        )
+                        _intercomBanner.value = newest
+                        if (!_isIntercomOpen.value) {
+                            _unreadIntercomCount.update { it + matchingCalls.size }
+                        }
+                    }
+                }
             }.onFailure { err ->
                 val errMsg = err.message ?: "Offline / Unreachable"
                 _cloudSyncStatus.update {
@@ -1155,6 +1273,88 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
         } finally {
             isSyncingCloud = false
             _cloudSyncStatus.update { it.copy(isSyncing = false) }
+        }
+    }
+
+    // ==================== INTERCOM CALLS ====================
+    fun openIntercom() {
+        _isIntercomOpen.value = true
+        _unreadIntercomCount.value = 0
+    }
+
+    fun closeIntercom() {
+        _isIntercomOpen.value = false
+        IntercomManager.stopPlayback()
+        _playingIntercomId.value = null
+    }
+
+    fun dismissIntercomBanner() {
+        _intercomBanner.value = null
+    }
+
+    fun saveStaffPhone(key: String, phone: String) {
+        IntercomManager.savePhone(getApplication(), key, phone)
+        _staffPhones.value = IntercomManager.loadPhones(getApplication())
+        emitToast("Phone number saved")
+    }
+
+    fun sendIntercomCall(
+        targetRole: String,
+        targetName: String,
+        message: String,
+        orderRef: String = "",
+        audioB64: String = "",
+        isReply: Boolean = false
+    ) {
+        val sender = activeStaff.value
+        val now = System.currentTimeMillis()
+        val call = IntercomCallDto(
+            id = "IC-$now-${Random.nextInt(100, 999)}",
+            senderName = sender?.name ?: "Staff",
+            senderRole = sender?.role ?: "front_desk",
+            targetRole = targetRole,
+            targetName = targetName,
+            message = message.trim().ifBlank { "Calling" },
+            orderRef = orderRef.trim(),
+            audioB64 = audioB64,
+            createdAtMillis = now,
+            dateIso = AtelierPrintManager.currentIsoTimestamp(),
+            isReply = isReply
+        )
+        localSentIntercomIds.add(call.id)
+        seenIntercomIds.add(call.id)
+
+        val updated = (listOf(call) + _intercomCalls.value)
+            .distinctBy { it.id }
+            .sortedByDescending { it.createdAtMillis }
+            .take(40)
+        _intercomCalls.value = updated
+        IntercomManager.saveCalls(getApplication(), updated)
+
+        viewModelScope.launch {
+            val res = repo.pushIntercomCall(shopSettings.value.webhookUrl, call)
+            if (res.isSuccess) {
+                emitToast("Intercom sent to $targetName 🔔")
+            } else {
+                emitToast("Saved locally (Cloud offline — check connection)")
+            }
+        }
+    }
+
+    fun togglePlayIntercomAudio(call: IntercomCallDto) {
+        if (_playingIntercomId.value == call.id) {
+            IntercomManager.stopPlayback()
+            _playingIntercomId.value = null
+            return
+        }
+        val started = IntercomManager.playAudio(getApplication(), call.audioB64) {
+            _playingIntercomId.value = null
+        }
+        if (started) {
+            _playingIntercomId.value = call.id
+        } else {
+            _playingIntercomId.value = null
+            emitToast("Could not play this audio clip")
         }
     }
 

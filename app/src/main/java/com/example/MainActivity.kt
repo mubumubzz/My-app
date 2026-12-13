@@ -31,14 +31,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddBox
 import androidx.compose.material.icons.filled.Analytics
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.PhoneInTalk
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PointOfSale
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.ShoppingBag
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.DropdownMenu
@@ -83,6 +87,7 @@ import com.example.ui.AtelierViewModel
 import com.example.ui.components.PinLoginScreen
 import com.example.ui.modals.BarcodePrinterDialog
 import com.example.ui.modals.DocPrintCenterDialog
+import com.example.ui.modals.IntercomDialog
 import com.example.ui.modals.ProductEditorDialog
 import com.example.ui.screens.BespokeOrderScreen
 import com.example.ui.screens.CopySizesDialog
@@ -159,6 +164,13 @@ fun KifafAtelierApp(vm: AtelierViewModel = viewModel()) {
     val ordersSearch by vm.ordersSearchQuery.collectAsStateWithLifecycle()
     val ordersFilter by vm.ordersStatusFilter.collectAsStateWithLifecycle()
     val cloudSyncStatus by vm.cloudSyncStatus.collectAsStateWithLifecycle()
+
+    val intercomCalls by vm.intercomCalls.collectAsStateWithLifecycle()
+    val unreadIntercomCount by vm.unreadIntercomCount.collectAsStateWithLifecycle()
+    val intercomBanner by vm.intercomBanner.collectAsStateWithLifecycle()
+    val isIntercomOpen by vm.isIntercomOpen.collectAsStateWithLifecycle()
+    val staffPhones by vm.staffPhones.collectAsStateWithLifecycle()
+    val playingIntercomId by vm.playingIntercomId.collectAsStateWithLifecycle()
 
     val allowedWorkspaces by vm.allowedWorkspaces.collectAsStateWithLifecycle()
     val primaryTabs by vm.primaryNavTabs.collectAsStateWithLifecycle()
@@ -241,6 +253,8 @@ fun KifafAtelierApp(vm: AtelierViewModel = viewModel()) {
                     canManageCatalog = isAdmin,
                     canViewDashboard = isAdmin,
                     canOpenSettings = isAdmin,
+                    unreadIntercomCount = unreadIntercomCount,
+                    onOpenIntercom = vm::openIntercom,
                     onOpenAddModel = { vm.openProductEditor(null) },
                     onOpenBarcodes = { vm.openBarcodePrinter(null) },
                     onOpenDashboard = { vm.navigateTo(AtelierWorkspace.DASHBOARD) },
@@ -286,11 +300,82 @@ fun KifafAtelierApp(vm: AtelierViewModel = viewModel()) {
                 }
             }
         ) { innerPadding ->
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
             ) {
+                intercomBanner?.let { incoming ->
+                    Surface(
+                        color = androidx.compose.ui.graphics.Color(0xFF991B1B),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("incoming_intercom_banner")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(Icons.Default.PhoneInTalk, contentDescription = null, tint = BurnishedGold, modifier = Modifier.size(20.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "INTERCOM CALL: ${incoming.senderName} → ${incoming.targetName}",
+                                    color = BurnishedGold,
+                                    fontWeight = FontWeight.Black,
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = incoming.message + if (incoming.orderRef.isNotBlank()) " (#${incoming.orderRef})" else "",
+                                    color = PureWhite,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            if (incoming.audioB64.isNotBlank()) {
+                                IconButton(
+                                    onClick = { vm.togglePlayIntercomAudio(incoming) },
+                                    modifier = Modifier.size(36.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (playingIntercomId == incoming.id) Icons.Default.Stop else Icons.Default.PlayArrow,
+                                        contentDescription = "Play voice call",
+                                        tint = PureWhite
+                                    )
+                                }
+                            }
+                            androidx.compose.material3.TextButton(
+                                onClick = {
+                                    vm.sendIntercomCall(
+                                        targetRole = incoming.senderRole,
+                                        targetName = incoming.senderName,
+                                        message = "✅ Coming / Received",
+                                        orderRef = incoming.orderRef,
+                                        audioB64 = "",
+                                        isReply = true
+                                    )
+                                    vm.dismissIntercomBanner()
+                                }
+                            ) {
+                                Text("Coming", color = GoldLight, fontWeight = FontWeight.Black, fontSize = 11.5.sp)
+                            }
+                            IconButton(
+                                onClick = vm::dismissIntercomBanner,
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Icon(Icons.Default.Clear, contentDescription = "Dismiss call banner", tint = PureWhite)
+                            }
+                        }
+                    }
+                }
+
+                Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 if (isExpanded && allowedWorkspaces.size > 1) {
                     NavigationRail(
                         containerColor = NavyObsidian,
@@ -353,11 +438,17 @@ fun KifafAtelierApp(vm: AtelierViewModel = viewModel()) {
                         AtelierWorkspace.BESPOKE -> BespokeOrderScreen(
                             draft = bespokeDraft,
                             isVip = vm.isLoyalCustomer(bespokeDraft.customerName, bespokeDraft.mobile),
+                            shop = shop,
+                            matchedCustomer = remember(bespokeDraft.customerName, bespokeDraft.mobile, customerSummaries) {
+                                vm.findCustomerSummaryFor(bespokeDraft.customerName, bespokeDraft.mobile)
+                            },
                             staffList = staffList,
                             tailors = tailors,
                             products = products,
+                            parseAbayas = vm::parseOrderAbayas,
                             searchPastCustomers = vm::searchPastCustomers,
                             onApplyPastCustomer = vm::applyPastCustomer,
+                            onApplyPastPiece = vm::applyPastPieceToCurrentDraft,
                             onUpdateMeta = vm::updateBespokeMeta,
                             onUpdateAbaya = vm::updateAbayaItem,
                             onApplyModel = vm::applyModelToAbaya,
@@ -387,6 +478,7 @@ fun KifafAtelierApp(vm: AtelierViewModel = viewModel()) {
                             onSyncCloud = vm::syncCloudOrders,
                             onNewOrderClick = { vm.navigateTo(AtelierWorkspace.BESPOKE) },
                             onStartOrderForCustomer = vm::startNewOrderForCustomer,
+                            onStartOrderWithPiece = vm::startOrderWithAbayaPiece,
                             onOpenPrint = vm::openDocPrintModal,
                             onOpenSettlement = vm::openSettlementModal,
                             onRefundOrder = vm::refundBespokeOrder,
@@ -442,6 +534,7 @@ fun KifafAtelierApp(vm: AtelierViewModel = viewModel()) {
                         }
                     }
                 }
+            }
             }
         }
     }
@@ -512,6 +605,21 @@ fun KifafAtelierApp(vm: AtelierViewModel = viewModel()) {
             onDismiss = vm::closeBarcodePrinter
         )
     }
+
+    if (isIntercomOpen) {
+        IntercomDialog(
+            activeStaff = activeStaff,
+            staffList = staffList,
+            calls = intercomCalls,
+            staffPhones = staffPhones,
+            playingCallId = playingIntercomId,
+            onDismiss = vm::closeIntercom,
+            onSendCall = vm::sendIntercomCall,
+            onSavePhone = vm::saveStaffPhone,
+            onTogglePlayAudio = vm::togglePlayIntercomAudio,
+            onToast = vm::emitToast
+        )
+    }
 }
 
 @Composable
@@ -544,6 +652,8 @@ private fun AtelierTopHeader(
     canManageCatalog: Boolean,
     canViewDashboard: Boolean,
     canOpenSettings: Boolean,
+    unreadIntercomCount: Int,
+    onOpenIntercom: () -> Unit,
     onOpenAddModel: () -> Unit,
     onOpenBarcodes: () -> Unit,
     onOpenDashboard: () -> Unit,
@@ -616,6 +726,18 @@ private fun AtelierTopHeader(
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    IconButton(
+                        onClick = onOpenIntercom,
+                        modifier = Modifier.minimumInteractiveComponentSize().testTag("hdr_intercom_btn")
+                    ) {
+                        if (unreadIntercomCount > 0) {
+                            BadgedBox(badge = { Badge { Text(unreadIntercomCount.toString()) } }) {
+                                Icon(Icons.Default.PhoneInTalk, contentDescription = "Atelier Intercom", tint = BurnishedGold)
+                            }
+                        } else {
+                            Icon(Icons.Default.PhoneInTalk, contentDescription = "Atelier Intercom", tint = BurnishedGold)
+                        }
+                    }
                     if (canManageCatalog) {
                         IconButton(
                             onClick = onOpenAddModel,

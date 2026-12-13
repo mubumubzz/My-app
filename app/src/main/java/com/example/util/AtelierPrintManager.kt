@@ -141,6 +141,30 @@ object AtelierPrintManager {
     fun buildReadyWhatsAppMessage(shop: ShopSettingsEntity, order: OrderEntity): String =
         buildOrderStatusWhatsAppMessage(shop, order)
 
+    fun buildDueReminderWhatsAppMessage(shop: ShopSettingsEntity, order: OrderEntity): String {
+        if (order.status == OrderStatus.READY_FOR_DISPATCH || order.status == OrderStatus.DELIVERED) {
+            return buildOrderStatusWhatsAppMessage(shop, order)
+        }
+        val shopAr = shop.nameAr.ifBlank { shop.name }
+        val dueStr = order.deliveryDate.ifBlank { "-" }
+        val balStr = String.format(Locale.US, "%.2f", order.balanceDue.coerceAtLeast(0.0))
+        val balEn = if (order.balanceDue <= 0.01) "Paid in Full ✅" else "$balStr AED"
+        val balAr = if (order.balanceDue <= 0.01) "مدفوع بالكامل ✅" else "$balStr درهم"
+        val contactLine = if (shop.phone.isNotBlank()) "\n📞 ${shop.phone}" else ""
+        return "⏰ *Delivery Reminder — ${shop.name}* ✨\n" +
+            "Dear *${order.customerName}*,\n" +
+            "Friendly reminder regarding your bespoke order *#${order.invoiceNo}* (Current Status: *${order.status}*).\n" +
+            "• Expected Ready Date: *$dueStr*\n" +
+            "• Remaining Balance: *$balEn*$contactLine\n" +
+            "We will message you immediately once ready for pickup!\n\n" +
+            "──────────\n" +
+            "⏰ *تذكير بموعد التسليم — $shopAr* ✨\n" +
+            "عزيزتنا *${order.customerName}*، تذكير لطيف بخصوص طلبكم رقم *#${order.invoiceNo}* (الحالة الحالية: *${order.status}*).\n" +
+            "• موعد الاستلام المتوقع: *$dueStr*\n" +
+            "• المتبقي للدفع: *$balAr*\n" +
+            "سنتواصل معكم فور جاهزيته للاستلام 🤍"
+    }
+
     fun buildPosWhatsAppMessage(shop: ShopSettingsEntity, sale: RetailSaleEntity): String {
         val shopAr = shop.nameAr.ifBlank { shop.name }
         val statusNoteEn = if (sale.status.equals("Refunded", ignoreCase = true)) "\nStatus: REFUNDED" else ""

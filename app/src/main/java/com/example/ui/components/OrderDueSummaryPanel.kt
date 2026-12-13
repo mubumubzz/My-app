@@ -217,7 +217,8 @@ private fun SummaryStatBox(
 @Composable
 fun DueDateNotificationBanner(
     urgentTwoDayOrders: List<OrderDueInfo>,
-    onOrderClick: (OrderEntity) -> Unit
+    onOrderClick: (OrderEntity) -> Unit,
+    onSendReminder: ((OrderEntity) -> Unit)? = null
 ) {
     if (urgentTwoDayOrders.isEmpty()) return
     Surface(
@@ -269,13 +270,32 @@ fun DueDateNotificationBanner(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = "${info.formattedDueDate} (${info.badgeText})",
-                        fontSize = 11.sp,
+                        fontSize = 10.5.sp,
                         fontWeight = FontWeight.Black,
                         color = CrimsonError
                     )
+                    if (onSendReminder != null && info.order.mobile.isNotBlank()) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Surface(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .clickable { onSendReminder(info.order) },
+                            shape = RoundedCornerShape(999.dp),
+                            color = EmeraldSoft,
+                            border = BorderStroke(1.dp, EmeraldSuccess)
+                        ) {
+                            Text(
+                                text = "⏰ WA",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Black,
+                                color = EmeraldSuccess,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
                 }
             }
             if (urgentTwoDayOrders.size > 4) {

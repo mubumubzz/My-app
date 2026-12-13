@@ -109,7 +109,10 @@ import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import com.example.data.BespokeAbayaItem
 import com.example.data.CustomerProfile
+import com.example.data.CustomerSummary
+import com.example.data.OrderEntity
 import com.example.data.ProductEntity
+import com.example.data.ShopSettingsEntity
 import com.example.data.StaffEntity
 import com.example.data.TailorEntity
 import com.example.ui.AbayaCardDraft
@@ -143,11 +146,15 @@ import kotlin.math.roundToInt
 fun BespokeOrderScreen(
     draft: BespokeDraftState,
     isVip: Boolean,
+    shop: ShopSettingsEntity,
+    matchedCustomer: CustomerSummary?,
     staffList: List<StaffEntity>,
     tailors: List<TailorEntity>,
     products: List<ProductEntity>,
+    parseAbayas: (OrderEntity) -> List<BespokeAbayaItem>,
     searchPastCustomers: (String) -> List<CustomerProfile>,
     onApplyPastCustomer: (CustomerProfile) -> Unit,
+    onApplyPastPiece: (BespokeAbayaItem, Boolean) -> Unit,
     onUpdateMeta: (customerName: String?, mobile: String?, staffName: String?, deliveryDate: String?, advancePaid: String?) -> Unit,
     onUpdateAbaya: (Int, (BespokeAbayaItem) -> BespokeAbayaItem) -> Unit,
     onApplyModel: (Int, ProductEntity) -> Unit,
@@ -166,6 +173,7 @@ fun BespokeOrderScreen(
 ) {
     var lookupTerm by remember { mutableStateOf("") }
     var phoneLookupMode by remember { mutableStateOf(false) }
+    var showCustomerHistoryModal by remember { mutableStateOf(false) }
     val lookupMatches = remember(lookupTerm) { searchPastCustomers(lookupTerm) }
 
     val netTotal = draft.abayas.sumOf { it.item.price }
@@ -415,6 +423,47 @@ fun BespokeOrderScreen(
             }
         }
 
+        if (matchedCustomer != null) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = EmeraldSoft,
+                border = BorderStroke(1.2.dp, EmeraldSuccess)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { showCustomerHistoryModal = true }
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Returning Client: ${matchedCustomer.name} (${matchedCustomer.orders.size} Past Orders)",
+                            fontWeight = FontWeight.Black,
+                            fontSize = 12.5.sp,
+                            color = NavyObsidian
+                        )
+                        Text(
+                            text = "Tap to view all past orders, models, sizes & saved drawings separately",
+                            fontSize = 10.5.sp,
+                            color = EmeraldSuccess,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    Surface(shape = RoundedCornerShape(999.dp), color = EmeraldSuccess) {
+                        Text(
+                            text = "History →",
+                            color = PureWhite,
+                            fontWeight = FontWeight.Black,
+                            fontSize = 11.sp,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                        )
+                    }
+                }
+            }
+        }
+
         // Dynamic Abaya Cards
         draft.abayas.forEachIndexed { idx, cardDraft ->
             BespokeAbayaCard(
@@ -517,6 +566,23 @@ fun BespokeOrderScreen(
         }
 
         Spacer(modifier = Modifier.height(24.dp))
+    }
+
+    if (showCustomerHistoryModal && matchedCustomer != null) {
+        CustomerDetailsDialog(
+            shop = shop,
+            customer = matchedCustomer,
+            parseAbayas = parseAbayas,
+            onDismiss = { showCustomerHistoryModal = false },
+            onNewOrderForCustomer = {},
+            onApplyPieceToOrder = { _, piece, copyModel ->
+                showCustomerHistoryModal = false
+                onApplyPastPiece(piece, copyModel)
+            },
+            onOpenPrint = { _, _ -> },
+            onOpenSettlement = {},
+            isFromBespokeDraft = true
+        )
     }
 }
 

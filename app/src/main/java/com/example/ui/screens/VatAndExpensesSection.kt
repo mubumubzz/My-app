@@ -72,21 +72,12 @@ import com.example.data.OrderEntity
 import com.example.data.OrderStatus
 import com.example.data.RetailSaleEntity
 import com.example.data.ShopSettingsEntity
-import com.example.ui.theme.AmberSoft
 import com.example.ui.theme.AtelierBlue
-import com.example.ui.theme.AtelierBlueSoft
 import com.example.ui.theme.BurnishedGold
-import com.example.ui.theme.CrimsonError
-import com.example.ui.theme.CrimsonSoft
-import com.example.ui.theme.EmeraldSoft
 import com.example.ui.theme.EmeraldSuccess
 import com.example.ui.theme.GoldDark
-import com.example.ui.theme.IvoryPaper
-import com.example.ui.theme.MutedSlate
-import com.example.ui.theme.NavyObsidian
+import com.example.ui.theme.LocalKifafColors
 import com.example.ui.theme.PureWhite
-import com.example.ui.theme.SandBorder
-import com.example.ui.theme.SlateBorder
 import com.example.util.AtelierPrintManager
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -207,9 +198,10 @@ fun LazyListScope.vatAndExpensesItems(
         val netVatPayable = totalOutputVat - totalInputVat
         val estimatedNetProfit = totalSalesNet - expensesNet
 
+        val kc = LocalKifafColors.current
         Surface(
             shape = RoundedCornerShape(14.dp),
-            color = PureWhite,
+            color = kc.cardBg,
             border = BorderStroke(1.5.dp, BurnishedGold)
         ) {
             Column(
@@ -220,14 +212,14 @@ fun LazyListScope.vatAndExpensesItems(
                     text = "Monthly UAE 5% VAT Return Report",
                     fontWeight = FontWeight.Black,
                     fontSize = 15.sp,
-                    color = NavyObsidian
+                    color = kc.textPrimary
                 )
 
                 // Month Switcher
                 Surface(
                     shape = RoundedCornerShape(10.dp),
-                    color = IvoryPaper,
-                    border = BorderStroke(1.dp, SandBorder)
+                    color = kc.subtleBg,
+                    border = BorderStroke(1.dp, kc.sandBorder)
                 ) {
                     Row(
                         modifier = Modifier
@@ -240,26 +232,26 @@ fun LazyListScope.vatAndExpensesItems(
                             onClick = { onChangeYearMonth(shiftYearMonth(selectedYearMonth, -1)) },
                             modifier = Modifier.minimumInteractiveComponentSize().testTag("vat_prev_month_btn")
                         ) {
-                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Previous Month", tint = NavyObsidian)
+                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Previous Month", tint = kc.textPrimary)
                         }
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(
                                 text = AtelierPrintManager.formatMonthLabel(selectedYearMonth),
                                 fontWeight = FontWeight.Black,
                                 fontSize = 14.sp,
-                                color = NavyObsidian
+                                color = kc.textPrimary
                             )
                             Text(
                                 text = "TRN: ${shop.trn} • $selectedYearMonth",
                                 fontSize = 10.5.sp,
-                                color = MutedSlate
+                                color = kc.textMuted
                             )
                         }
                         IconButton(
                             onClick = { onChangeYearMonth(shiftYearMonth(selectedYearMonth, 1)) },
                             modifier = Modifier.minimumInteractiveComponentSize().testTag("vat_next_month_btn")
                         ) {
-                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Next Month", tint = NavyObsidian)
+                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Next Month", tint = kc.textPrimary)
                         }
                     }
                 }
@@ -267,30 +259,30 @@ fun LazyListScope.vatAndExpensesItems(
                 // VAT Summary Breakdown
                 Surface(
                     shape = RoundedCornerShape(10.dp),
-                    color = IvoryPaper,
-                    border = BorderStroke(1.dp, SandBorder)
+                    color = kc.subtleBg,
+                    border = BorderStroke(1.dp, kc.sandBorder)
                 ) {
                     Column(
                         modifier = Modifier.padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        VatSummaryRow("Bespoke Sales (${monthOrders.size})", "Net ${AtelierPrintManager.formatMoney(bespokeNet)}", "VAT ${AtelierPrintManager.formatMoney(bespokeVat)}", NavyObsidian)
-                        VatSummaryRow("POS Retail Sales (${monthSales.size})", "Net ${AtelierPrintManager.formatMoney(posNet)}", "VAT ${AtelierPrintManager.formatMoney(posVat)}", NavyObsidian)
-                        HorizontalDivider(color = SandBorder)
-                        VatSummaryRow("Total Output VAT (Sales)", AtelierPrintManager.formatMoney(totalSalesGross), "+ ${AtelierPrintManager.formatMoney(totalOutputVat)}", EmeraldSuccess)
-                        VatSummaryRow("Expenses Input VAT (${monthExpenses.size})", AtelierPrintManager.formatMoney(totalExpenses), "- ${AtelierPrintManager.formatMoney(totalInputVat)}", CrimsonError)
+                        VatSummaryRow("Bespoke Sales (${monthOrders.size})", "Net ${AtelierPrintManager.formatMoney(bespokeNet)}", "VAT ${AtelierPrintManager.formatMoney(bespokeVat)}", kc.textPrimary)
+                        VatSummaryRow("POS Retail Sales (${monthSales.size})", "Net ${AtelierPrintManager.formatMoney(posNet)}", "VAT ${AtelierPrintManager.formatMoney(posVat)}", kc.textPrimary)
+                        HorizontalDivider(color = kc.sandBorder)
+                        VatSummaryRow("Total Output VAT (Sales)", AtelierPrintManager.formatMoney(totalSalesGross), "+ ${AtelierPrintManager.formatMoney(totalOutputVat)}", kc.emerald)
+                        VatSummaryRow("Expenses Input VAT (${monthExpenses.size})", AtelierPrintManager.formatMoney(totalExpenses), "- ${AtelierPrintManager.formatMoney(totalInputVat)}", kc.crimson)
                         HorizontalDivider(color = BurnishedGold)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("Net VAT Payable", fontWeight = FontWeight.Black, fontSize = 13.5.sp, color = NavyObsidian)
+                            Text("Net VAT Payable", fontWeight = FontWeight.Black, fontSize = 13.5.sp, color = kc.textPrimary)
                             Text(
                                 text = AtelierPrintManager.formatMoney(netVatPayable),
                                 fontWeight = FontWeight.Black,
                                 fontSize = 15.sp,
-                                color = if (netVatPayable >= 0) GoldDark else EmeraldSuccess
+                                color = if (netVatPayable >= 0) kc.goldText else kc.emerald
                             )
                         }
                         Row(
@@ -298,19 +290,19 @@ fun LazyListScope.vatAndExpensesItems(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("Monthly Net Profit (Excl. VAT)", fontSize = 11.5.sp, color = MutedSlate, fontWeight = FontWeight.SemiBold)
+                            Text("Monthly Net Profit (Excl. VAT)", fontSize = 11.5.sp, color = kc.textMuted, fontWeight = FontWeight.SemiBold)
                             Text(
                                 text = AtelierPrintManager.formatMoney(estimatedNetProfit),
                                 fontSize = 12.5.sp,
                                 fontWeight = FontWeight.Black,
-                                color = if (estimatedNetProfit >= 0) EmeraldSuccess else CrimsonError
+                                color = if (estimatedNetProfit >= 0) kc.emerald else kc.crimson
                             )
                         }
                         if (refundedCount > 0) {
                             Text(
                                 text = "$refundedCount refunded bill(s) in this month excluded from Output VAT & sales.",
                                 fontSize = 10.5.sp,
-                                color = MutedSlate,
+                                color = kc.textMuted,
                                 fontWeight = FontWeight.SemiBold
                             )
                         }
@@ -363,8 +355,8 @@ fun LazyListScope.vatAndExpensesItems(
                         onClick = {
                             csvLauncher.launch("KIFAF_VAT_Report_${selectedYearMonth}.csv")
                         },
-                        border = BorderStroke(1.dp, EmeraldSuccess),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = EmeraldSuccess),
+                        border = BorderStroke(1.dp, kc.emerald),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = kc.emerald),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.fillMaxWidth().testTag("download_vat_csv_btn")
@@ -377,8 +369,8 @@ fun LazyListScope.vatAndExpensesItems(
                     savedPdfUri?.let { uri ->
                         Surface(
                             shape = RoundedCornerShape(10.dp),
-                            color = EmeraldSoft,
-                            border = BorderStroke(1.dp, EmeraldSuccess)
+                            color = kc.emeraldSoft,
+                            border = BorderStroke(1.dp, kc.emerald)
                         ) {
                             Row(
                                 modifier = Modifier
@@ -391,7 +383,7 @@ fun LazyListScope.vatAndExpensesItems(
                                     "PDF Downloaded!",
                                     fontWeight = FontWeight.Black,
                                     fontSize = 12.sp,
-                                    color = EmeraldSuccess
+                                    color = kc.emerald
                                 )
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     TextButton(onClick = { AtelierPrintManager.openSavedPdfUri(context, uri) }) {
@@ -408,7 +400,7 @@ fun LazyListScope.vatAndExpensesItems(
                                                 monthExpenses = monthExpenses
                                             )
                                         },
-                                        colors = ButtonDefaults.buttonColors(containerColor = AtelierBlue),
+                                        colors = ButtonDefaults.buttonColors(containerColor = AtelierBlue, contentColor = PureWhite),
                                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                                         modifier = Modifier.height(32.dp)
                                     ) {
@@ -424,6 +416,7 @@ fun LazyListScope.vatAndExpensesItems(
     }
 
     item(key = "expenses_list_card") {
+        val kc = LocalKifafColors.current
         val monthExpenses = remember(expenses, selectedYearMonth) {
             expenses.filter { AtelierPrintManager.matchesYearMonth(it.dateIso, it.createdAtMillis, selectedYearMonth) }
         }
@@ -431,8 +424,8 @@ fun LazyListScope.vatAndExpensesItems(
 
         Surface(
             shape = RoundedCornerShape(14.dp),
-            color = PureWhite,
-            border = BorderStroke(1.dp, SandBorder)
+            color = kc.cardBg,
+            border = BorderStroke(1.dp, kc.sandBorder)
         ) {
             Column(
                 modifier = Modifier.padding(14.dp),
@@ -448,12 +441,12 @@ fun LazyListScope.vatAndExpensesItems(
                             text = "Atelier Expenses (${monthExpenses.size})",
                             fontWeight = FontWeight.Black,
                             fontSize = 14.5.sp,
-                            color = NavyObsidian
+                            color = kc.textPrimary
                         )
                         Text(
                             text = "${AtelierPrintManager.formatMonthLabel(selectedYearMonth)} Total: ${AtelierPrintManager.formatMoney(monthTotal)}",
                             fontSize = 11.5.sp,
-                            color = CrimsonError,
+                            color = kc.crimson,
                             fontWeight = FontWeight.Bold
                         )
                     }
@@ -473,8 +466,8 @@ fun LazyListScope.vatAndExpensesItems(
                 if (monthExpenses.isEmpty()) {
                     Surface(
                         shape = RoundedCornerShape(10.dp),
-                        color = IvoryPaper,
-                        border = BorderStroke(1.dp, SandBorder)
+                        color = kc.subtleBg,
+                        border = BorderStroke(1.dp, kc.sandBorder)
                     ) {
                         Row(
                             modifier = Modifier
@@ -483,11 +476,11 @@ fun LazyListScope.vatAndExpensesItems(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Icon(Icons.Default.Receipt, contentDescription = null, tint = MutedSlate)
+                            Icon(Icons.Default.Receipt, contentDescription = null, tint = kc.textMuted)
                             Text(
                                 text = "No expenses recorded for ${AtelierPrintManager.formatMonthLabel(selectedYearMonth)}. Tap \"Add Expense\" to log fabric, rent, wages, or bills.",
                                 fontSize = 12.sp,
-                                color = MutedSlate
+                                color = kc.textMuted
                             )
                         }
                     }
@@ -507,16 +500,16 @@ fun LazyListScope.vatAndExpensesItems(
                                         text = exp.title,
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 13.sp,
-                                        color = NavyObsidian,
+                                        color = kc.textPrimary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
-                                    Surface(shape = RoundedCornerShape(999.dp), color = AmberSoft) {
+                                    Surface(shape = RoundedCornerShape(999.dp), color = kc.amberSoft) {
                                         Text(
                                             text = exp.category,
                                             fontSize = 9.5.sp,
                                             fontWeight = FontWeight.Bold,
-                                            color = GoldDark,
+                                            color = kc.goldText,
                                             modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                                         )
                                     }
@@ -532,7 +525,7 @@ fun LazyListScope.vatAndExpensesItems(
                                         }
                                     },
                                     fontSize = 10.5.sp,
-                                    color = MutedSlate
+                                    color = kc.textMuted
                                 )
                             }
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -540,17 +533,17 @@ fun LazyListScope.vatAndExpensesItems(
                                     text = "-${AtelierPrintManager.formatMoney(exp.amount)}",
                                     fontWeight = FontWeight.Black,
                                     fontSize = 12.5.sp,
-                                    color = CrimsonError
+                                    color = kc.crimson
                                 )
                                 IconButton(
                                     onClick = { onDeleteExpense(exp.id) },
                                     modifier = Modifier.minimumInteractiveComponentSize()
                                 ) {
-                                    Icon(Icons.Default.Delete, contentDescription = "Delete expense", tint = MutedSlate, modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Default.Delete, contentDescription = "Delete expense", tint = kc.textMuted, modifier = Modifier.size(18.dp))
                                 }
                             }
                         }
-                        if (idx < monthExpenses.lastIndex) HorizontalDivider(color = SandBorder)
+                        if (idx < monthExpenses.lastIndex) HorizontalDivider(color = kc.sandBorder)
                     }
                 }
             }
@@ -565,14 +558,15 @@ private fun VatSummaryRow(
     rightText: String,
     rightColor: Color
 ) {
+    val kc = LocalKifafColors.current
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(title, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = NavyObsidian)
-            Text(midText, fontSize = 10.5.sp, color = MutedSlate)
+            Text(title, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = kc.textPrimary)
+            Text(midText, fontSize = 10.5.sp, color = kc.textMuted)
         }
         Text(rightText, fontWeight = FontWeight.Black, fontSize = 12.5.sp, color = rightColor)
     }
@@ -602,6 +596,7 @@ fun AddExpenseDialog(
     var paymentMode by remember { mutableStateOf("Cash") }
     var notes by remember { mutableStateOf("") }
 
+    val kc = LocalKifafColors.current
     val parsedAmount = amount.toDoubleOrNull() ?: 0.0
     val previewVat = if (includesVat && parsedAmount > 0.0) parsedAmount * (5.0 / 105.0) else 0.0
 
@@ -611,7 +606,7 @@ fun AddExpenseDialog(
                 .fillMaxWidth()
                 .widthIn(max = 440.dp),
             shape = RoundedCornerShape(16.dp),
-            color = PureWhite
+            color = kc.cardBg
         ) {
             Column {
                 Row(
@@ -621,12 +616,12 @@ fun AddExpenseDialog(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text("Add Atelier Expense", fontWeight = FontWeight.Black, fontSize = 15.5.sp, color = NavyObsidian)
+                    Text("Add Atelier Expense", fontWeight = FontWeight.Black, fontSize = 15.5.sp, color = kc.textPrimary)
                     IconButton(onClick = onDismiss) {
-                        Icon(Icons.Default.Clear, contentDescription = "Close")
+                        Icon(Icons.Default.Clear, contentDescription = "Close", tint = kc.textPrimary)
                     }
                 }
-                HorizontalDivider(color = SandBorder)
+                HorizontalDivider(color = kc.sandBorder)
 
                 Column(
                     modifier = Modifier
@@ -643,7 +638,7 @@ fun AddExpenseDialog(
                         modifier = Modifier.fillMaxWidth().testTag("expense_title_input")
                     )
 
-                    Text("Category", fontWeight = FontWeight.Bold, fontSize = 11.5.sp, color = NavyObsidian)
+                    Text("Category", fontWeight = FontWeight.Bold, fontSize = 11.5.sp, color = kc.textPrimary)
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -655,14 +650,14 @@ fun AddExpenseDialog(
                                     .clip(RoundedCornerShape(999.dp))
                                     .clickable { category = cat },
                                 shape = RoundedCornerShape(999.dp),
-                                color = if (selected) AtelierBlue else IvoryPaper,
-                                border = BorderStroke(1.dp, if (selected) AtelierBlue else SlateBorder)
+                                color = if (selected) AtelierBlue else kc.subtleBg,
+                                border = BorderStroke(1.dp, if (selected) AtelierBlue else kc.slateBorder)
                             ) {
                                 Text(
                                     text = cat,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = if (selected) PureWhite else NavyObsidian,
+                                    color = if (selected) PureWhite else kc.textPrimary,
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                                 )
                             }
@@ -693,19 +688,19 @@ fun AddExpenseDialog(
                             colors = CheckboxDefaults.colors(checkedColor = GoldDark)
                         )
                         Column {
-                            Text("Includes 5% UAE Input VAT", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = NavyObsidian)
+                            Text("Includes 5% UAE Input VAT", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = kc.textPrimary)
                             if (previewVat > 0.0) {
                                 Text(
                                     text = "Reclaimable Input VAT: ${AtelierPrintManager.formatMoney(previewVat)}",
                                     fontSize = 10.5.sp,
-                                    color = EmeraldSuccess,
+                                    color = kc.emerald,
                                     fontWeight = FontWeight.SemiBold
                                 )
                             }
                         }
                     }
 
-                    Text("Payment Mode", fontWeight = FontWeight.Bold, fontSize = 11.5.sp, color = NavyObsidian)
+                    Text("Payment Mode", fontWeight = FontWeight.Bold, fontSize = 11.5.sp, color = kc.textPrimary)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -719,14 +714,14 @@ fun AddExpenseDialog(
                                     .clip(RoundedCornerShape(8.dp))
                                     .clickable { paymentMode = mode },
                                 shape = RoundedCornerShape(8.dp),
-                                color = if (selected) AmberSoft else IvoryPaper,
-                                border = BorderStroke(1.5.dp, if (selected) GoldDark else SlateBorder)
+                                color = if (selected) kc.amberSoft else kc.subtleBg,
+                                border = BorderStroke(1.5.dp, if (selected) BurnishedGold else kc.slateBorder)
                             ) {
                                 Text(
                                     text = mode,
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = if (selected) GoldDark else NavyObsidian,
+                                    color = if (selected) kc.goldText else kc.textPrimary,
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
                                 )
                             }
@@ -742,7 +737,7 @@ fun AddExpenseDialog(
                     )
                 }
 
-                HorizontalDivider(color = SandBorder)
+                HorizontalDivider(color = kc.sandBorder)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()

@@ -82,6 +82,7 @@ import com.example.ui.theme.EmeraldSuccess
 import com.example.ui.theme.GoldDark
 import com.example.ui.theme.GoldLight
 import com.example.ui.theme.IvoryPaper
+import com.example.ui.theme.LocalKifafColors
 import com.example.ui.theme.MutedSlate
 import com.example.ui.theme.NavyObsidian
 import com.example.ui.theme.PureWhite
@@ -107,6 +108,7 @@ fun IntercomDialog(
     onToast: (String) -> Unit
 ) {
     val context = LocalContext.current
+    val kc = LocalKifafColors.current
     val isMaster = activeStaff?.role == "cutting_master"
 
     var targetRole by remember(isMaster) {
@@ -222,7 +224,7 @@ fun IntercomDialog(
                 .widthIn(max = 520.dp)
                 .heightIn(max = 700.dp),
             shape = RoundedCornerShape(16.dp),
-            color = PureWhite
+            color = kc.cardBg
         ) {
             Column {
                 // Header
@@ -271,7 +273,7 @@ fun IntercomDialog(
                         "RING / CALL TARGET",
                         fontSize = 10.5.sp,
                         fontWeight = FontWeight.Black,
-                        color = AtelierBlue
+                        color = kc.blue
                     )
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -294,10 +296,10 @@ fun IntercomDialog(
                                     targetName = label
                                 },
                                 colors = ButtonDefaults.outlinedButtonColors(
-                                    containerColor = if (selected) NavyObsidian else PureWhite,
-                                    contentColor = if (selected) PureWhite else NavyObsidian
+                                    containerColor = if (selected) NavyObsidian else kc.cardBg,
+                                    contentColor = if (selected) PureWhite else kc.textPrimary
                                 ),
-                                border = BorderStroke(1.dp, if (selected) BurnishedGold else SlateBorder),
+                                border = BorderStroke(1.dp, if (selected) BurnishedGold else kc.slateBorder),
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                                 modifier = Modifier.height(34.dp).testTag("intercom_target_$roleKey")
                             ) {
@@ -309,8 +311,8 @@ fun IntercomDialog(
                     // Direct Phone / WhatsApp Bar
                     Surface(
                         shape = RoundedCornerShape(10.dp),
-                        color = IvoryPaper,
-                        border = BorderStroke(1.dp, SandBorder)
+                        color = kc.subtleBg,
+                        border = BorderStroke(1.dp, kc.sandBorder)
                     ) {
                         Row(
                             modifier = Modifier
@@ -324,13 +326,13 @@ fun IntercomDialog(
                                     "DIRECT PHONE ($targetName)",
                                     fontSize = 9.5.sp,
                                     fontWeight = FontWeight.Black,
-                                    color = MutedSlate
+                                    color = kc.textMuted
                                 )
                                 Text(
                                     savedTargetPhone.ifBlank { "Tap Edit to save Master / Staff mobile #" },
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = if (savedTargetPhone.isBlank()) MutedSlate else NavyObsidian,
+                                    color = if (savedTargetPhone.isBlank()) kc.textMuted else kc.textPrimary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -340,7 +342,7 @@ fun IntercomDialog(
                                     onClick = { editingPhoneKey = targetPhoneKey to targetName },
                                     modifier = Modifier.size(36.dp)
                                 ) {
-                                    Icon(Icons.Default.Edit, contentDescription = "Edit Direct Phone", tint = AtelierBlue, modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Default.Edit, contentDescription = "Edit Direct Phone", tint = kc.blue, modifier = Modifier.size(18.dp))
                                 }
                                 if (savedTargetPhone.isNotBlank()) {
                                     OutlinedButton(
@@ -383,7 +385,7 @@ fun IntercomDialog(
                         "1-TAP RING PRESETS",
                         fontSize = 10.5.sp,
                         fontWeight = FontWeight.Black,
-                        color = GoldDark
+                        color = kc.goldText
                     )
                     val presets = if (isMaster) {
                         listOf(
@@ -410,8 +412,8 @@ fun IntercomDialog(
                                     onSendCall(targetRole, targetName, msgText, orderRef.trim(), "", isMaster)
                                 },
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = if (i == 0) GoldDark else AmberSoft,
-                                    contentColor = if (i == 0) PureWhite else NavyObsidian
+                                    containerColor = if (i == 0) GoldDark else kc.amberSoft,
+                                    contentColor = if (i == 0) PureWhite else kc.amberOnSoft
                                 ),
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                                 modifier = Modifier.height(36.dp).testTag("intercom_preset_$i")
@@ -487,27 +489,27 @@ fun IntercomDialog(
                         }
                     }
 
-                    HorizontalDivider(color = SandBorder)
+                    HorizontalDivider(color = kc.sandBorder)
 
                     // Live Call Feed
                     Text(
                         "RECENT INTERCOM CALLS (${calls.size})",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Black,
-                        color = NavyObsidian
+                        color = kc.textPrimary
                     )
 
                     if (calls.isEmpty()) {
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(10.dp),
-                            color = IvoryPaper,
-                            border = BorderStroke(1.dp, SandBorder)
+                            color = kc.subtleBg,
+                            border = BorderStroke(1.dp, kc.sandBorder)
                         ) {
                             Text(
                                 "No intercom calls yet. Tap a Quick Call preset or Voice Call to ring Cutting Master or Salesman.",
                                 fontSize = 11.5.sp,
-                                color = MutedSlate,
+                                color = kc.textMuted,
                                 modifier = Modifier.padding(14.dp)
                             )
                         }
@@ -517,8 +519,8 @@ fun IntercomDialog(
                             val isReplyCard = call.isReply
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
-                                color = if (isReplyCard) EmeraldSoft else AmberSoft.copy(alpha = 0.45f),
-                                border = BorderStroke(1.dp, if (isReplyCard) EmeraldSuccess else BurnishedGold)
+                                color = if (isReplyCard) kc.emeraldSoft else kc.amberSoft,
+                                border = BorderStroke(1.dp, if (isReplyCard) kc.emerald else BurnishedGold)
                             ) {
                                 Column(
                                     modifier = Modifier.padding(10.dp),
@@ -533,7 +535,7 @@ fun IntercomDialog(
                                             "${call.senderName} → ${call.targetName}",
                                             fontWeight = FontWeight.Black,
                                             fontSize = 12.sp,
-                                            color = NavyObsidian,
+                                            color = kc.textPrimary,
                                             modifier = Modifier.weight(1f),
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
@@ -541,14 +543,14 @@ fun IntercomDialog(
                                         Text(
                                             AtelierPrintManager.formatDateTime(call.dateIso),
                                             fontSize = 10.sp,
-                                            color = MutedSlate
+                                            color = kc.textMuted
                                         )
                                     }
                                     Text(
                                         call.message + if (call.orderRef.isNotBlank()) " • Order #${call.orderRef}" else "",
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = NavyObsidian
+                                        color = kc.textPrimary
                                     )
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         if (call.audioB64.isNotBlank()) {
@@ -561,14 +563,14 @@ fun IntercomDialog(
                                                     imageVector = if (isPlaying) Icons.Default.Stop else Icons.Default.PlayArrow,
                                                     contentDescription = null,
                                                     modifier = Modifier.size(14.dp),
-                                                    tint = AtelierBlue
+                                                    tint = kc.blue
                                                 )
                                                 Spacer(modifier = Modifier.width(4.dp))
                                                 Text(
                                                     if (isPlaying) "Stop Voice" else "Play Voice",
                                                     fontSize = 11.sp,
                                                     fontWeight = FontWeight.Bold,
-                                                    color = AtelierBlue
+                                                    color = kc.blue
                                                 )
                                             }
                                         }
@@ -586,13 +588,13 @@ fun IntercomDialog(
                                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                                             modifier = Modifier.height(32.dp)
                                         ) {
-                                            Icon(Icons.AutoMirrored.Filled.Reply, contentDescription = null, modifier = Modifier.size(14.dp), tint = EmeraldSuccess)
+                                            Icon(Icons.AutoMirrored.Filled.Reply, contentDescription = null, modifier = Modifier.size(14.dp), tint = kc.emerald)
                                             Spacer(modifier = Modifier.width(4.dp))
                                             Text(
                                                 if (isMaster) "Coming Now" else "Quick Reply",
                                                 fontSize = 11.sp,
                                                 fontWeight = FontWeight.Bold,
-                                                color = EmeraldSuccess
+                                                color = kc.emerald
                                             )
                                         }
                                     }

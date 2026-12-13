@@ -38,20 +38,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.OrderEntity
-import com.example.ui.theme.AmberHighlight
-import com.example.ui.theme.AmberSoft
-import com.example.ui.theme.AtelierBlue
 import com.example.ui.theme.BurnishedGold
-import com.example.ui.theme.CrimsonError
-import com.example.ui.theme.CrimsonSoft
-import com.example.ui.theme.EmeraldSoft
-import com.example.ui.theme.EmeraldSuccess
-import com.example.ui.theme.GoldDark
-import com.example.ui.theme.IvoryPaper
-import com.example.ui.theme.MutedSlate
+import com.example.ui.theme.KifafColors
+import com.example.ui.theme.LocalKifafColors
 import com.example.ui.theme.NavyObsidian
 import com.example.ui.theme.PureWhite
-import com.example.ui.theme.SandBorder
 import com.example.util.DueDateUtils
 import com.example.util.DueUrgency
 import com.example.util.OrderDueInfo
@@ -64,6 +55,7 @@ fun OrderProgressSummaryRow(
     onClickPending: (() -> Unit)? = null,
     onClickDueSoon: (() -> Unit)? = null
 ) {
+    val kc = LocalKifafColors.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -73,35 +65,35 @@ fun OrderProgressSummaryRow(
         SummaryStatBox(
             label = "Total Orders",
             value = stats.totalOrders.toString(),
-            accentColor = NavyObsidian,
-            bgColor = PureWhite,
-            borderColor = SandBorder,
+            accentColor = kc.textPrimary,
+            bgColor = kc.cardBg,
+            borderColor = kc.sandBorder,
             modifier = Modifier.weight(1f).testTag("summary_total_orders")
         )
         SummaryStatBox(
             label = "Completed",
             value = stats.completedOrders.toString(),
-            accentColor = EmeraldSuccess,
-            bgColor = EmeraldSoft,
-            borderColor = EmeraldSuccess.copy(alpha = 0.45f),
+            accentColor = kc.emerald,
+            bgColor = kc.emeraldSoft,
+            borderColor = kc.emerald.copy(alpha = 0.45f),
             onClick = onClickCompleted,
             modifier = Modifier.weight(1f).testTag("summary_completed_orders")
         )
         SummaryStatBox(
             label = "Pending",
             value = stats.pendingOrders.toString(),
-            accentColor = AtelierBlue,
-            bgColor = PureWhite,
-            borderColor = SandBorder,
+            accentColor = kc.blue,
+            bgColor = kc.cardBg,
+            borderColor = kc.sandBorder,
             onClick = onClickPending,
             modifier = Modifier.weight(1f).testTag("summary_pending_orders")
         )
         SummaryStatBox(
             label = "Due ≤3 Days",
             value = stats.nearDueThreeDayOrders.size.toString(),
-            accentColor = if (stats.urgentTwoDayOrders.isNotEmpty()) CrimsonError else AmberHighlight,
-            bgColor = if (stats.urgentTwoDayOrders.isNotEmpty()) CrimsonSoft else AmberSoft,
-            borderColor = if (stats.urgentTwoDayOrders.isNotEmpty()) CrimsonError.copy(alpha = 0.5f) else BurnishedGold,
+            accentColor = if (stats.urgentTwoDayOrders.isNotEmpty()) kc.crimson else kc.amber,
+            bgColor = if (stats.urgentTwoDayOrders.isNotEmpty()) kc.crimsonSoft else kc.amberSoft,
+            borderColor = if (stats.urgentTwoDayOrders.isNotEmpty()) kc.crimson.copy(alpha = 0.5f) else BurnishedGold,
             onClick = onClickDueSoon,
             modifier = Modifier.weight(1f).testTag("summary_near_due_orders")
         )
@@ -116,6 +108,7 @@ fun WorkshopProgressSummaryRow(
     onClickReady: (() -> Unit)? = null,
     onClickDueSoon: (() -> Unit)? = null
 ) {
+    val kc = LocalKifafColors.current
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -129,17 +122,17 @@ fun WorkshopProgressSummaryRow(
             SummaryStatBox(
                 label = "Pending (Cut)",
                 value = stats.inCuttingCount.toString(),
-                accentColor = AtelierBlue,
-                bgColor = PureWhite,
-                borderColor = SandBorder,
+                accentColor = kc.blue,
+                bgColor = kc.cardBg,
+                borderColor = kc.sandBorder,
                 onClick = onClickPendingCutting,
                 modifier = Modifier.weight(1f).testTag("kot_summary_pending")
             )
             SummaryStatBox(
                 label = "Processing",
                 value = stats.inStitchingCount.toString(),
-                accentColor = AmberHighlight,
-                bgColor = AmberSoft,
+                accentColor = kc.amber,
+                bgColor = kc.amberSoft,
                 borderColor = BurnishedGold,
                 onClick = onClickProcessing,
                 modifier = Modifier.weight(1f).testTag("kot_summary_processing")
@@ -147,18 +140,18 @@ fun WorkshopProgressSummaryRow(
             SummaryStatBox(
                 label = "Ready / Done",
                 value = "${stats.readyCount + stats.completedOrders}",
-                accentColor = EmeraldSuccess,
-                bgColor = EmeraldSoft,
-                borderColor = EmeraldSuccess.copy(alpha = 0.45f),
+                accentColor = kc.emerald,
+                bgColor = kc.emeraldSoft,
+                borderColor = kc.emerald.copy(alpha = 0.45f),
                 onClick = onClickReady,
                 modifier = Modifier.weight(1f).testTag("kot_summary_ready")
             )
             SummaryStatBox(
                 label = "Due ≤3 Days",
                 value = stats.nearDueThreeDayOrders.size.toString(),
-                accentColor = if (stats.urgentTwoDayOrders.isNotEmpty()) CrimsonError else AmberHighlight,
-                bgColor = if (stats.urgentTwoDayOrders.isNotEmpty()) CrimsonSoft else AmberSoft,
-                borderColor = if (stats.urgentTwoDayOrders.isNotEmpty()) CrimsonError.copy(alpha = 0.5f) else BurnishedGold,
+                accentColor = if (stats.urgentTwoDayOrders.isNotEmpty()) kc.crimson else kc.amber,
+                bgColor = if (stats.urgentTwoDayOrders.isNotEmpty()) kc.crimsonSoft else kc.amberSoft,
+                borderColor = if (stats.urgentTwoDayOrders.isNotEmpty()) kc.crimson.copy(alpha = 0.5f) else BurnishedGold,
                 onClick = onClickDueSoon,
                 modifier = Modifier.weight(1f).testTag("kot_summary_due_soon")
             )
@@ -167,7 +160,7 @@ fun WorkshopProgressSummaryRow(
             text = "Workshop Active: ${stats.inCuttingCount + stats.inStitchingCount} (Pending Cutting: ${stats.inCuttingCount} • Processing Stitching: ${stats.inStitchingCount} • Ready Pickup: ${stats.readyCount})",
             fontSize = 11.sp,
             fontWeight = FontWeight.Bold,
-            color = NavyObsidian,
+            color = kc.textPrimary,
             modifier = Modifier.padding(horizontal = 4.dp)
         )
     }
@@ -183,6 +176,7 @@ private fun SummaryStatBox(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null
 ) {
+    val kc = LocalKifafColors.current
     Surface(
         modifier = modifier
             .clip(RoundedCornerShape(12.dp))
@@ -205,7 +199,7 @@ private fun SummaryStatBox(
                 text = label.uppercase(),
                 fontSize = 9.sp,
                 fontWeight = FontWeight.Bold,
-                color = MutedSlate,
+                color = kc.textMuted,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center
@@ -221,13 +215,14 @@ fun DueDateNotificationBanner(
     onSendReminder: ((OrderEntity) -> Unit)? = null
 ) {
     if (urgentTwoDayOrders.isEmpty()) return
+    val kc = LocalKifafColors.current
     Surface(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("due_date_2day_notification_banner"),
         shape = RoundedCornerShape(12.dp),
-        color = CrimsonSoft,
-        border = BorderStroke(1.5.dp, CrimsonError)
+        color = kc.crimsonSoft,
+        border = BorderStroke(1.5.dp, kc.crimson)
     ) {
         Column(
             modifier = Modifier.padding(12.dp),
@@ -240,14 +235,14 @@ fun DueDateNotificationBanner(
                 Icon(
                     imageVector = Icons.Default.NotificationsActive,
                     contentDescription = "Due Date Alert",
-                    tint = CrimsonError,
+                    tint = kc.crimson,
                     modifier = Modifier.size(18.dp)
                 )
                 Text(
                     text = "Due Date Alert! (${urgentTwoDayOrders.size} order${if (urgentTwoDayOrders.size == 1) "" else "s"} ≤2 Days / Date Reached)",
                     fontWeight = FontWeight.Black,
                     fontSize = 12.5.sp,
-                    color = CrimsonError
+                    color = kc.crimson
                 )
             }
             urgentTwoDayOrders.take(4).forEach { info ->
@@ -255,7 +250,7 @@ fun DueDateNotificationBanner(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(8.dp))
-                        .background(PureWhite.copy(alpha = 0.78f))
+                        .background(kc.cardBg.copy(alpha = 0.88f))
                         .clickable { onOrderClick(info.order) }
                         .padding(horizontal = 10.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -265,7 +260,7 @@ fun DueDateNotificationBanner(
                         text = "#${info.order.invoiceNo} • ${info.order.customerName}",
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.Bold,
-                        color = NavyObsidian,
+                        color = kc.textPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
@@ -275,7 +270,7 @@ fun DueDateNotificationBanner(
                         text = "${info.formattedDueDate} (${info.badgeText})",
                         fontSize = 10.5.sp,
                         fontWeight = FontWeight.Black,
-                        color = CrimsonError
+                        color = kc.crimson
                     )
                     if (onSendReminder != null && info.order.mobile.isNotBlank()) {
                         Spacer(modifier = Modifier.width(6.dp))
@@ -284,14 +279,14 @@ fun DueDateNotificationBanner(
                                 .clip(RoundedCornerShape(999.dp))
                                 .clickable { onSendReminder(info.order) },
                             shape = RoundedCornerShape(999.dp),
-                            color = EmeraldSoft,
-                            border = BorderStroke(1.dp, EmeraldSuccess)
+                            color = kc.emeraldSoft,
+                            border = BorderStroke(1.dp, kc.emerald)
                         ) {
                             Text(
                                 text = "⏰ WA",
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Black,
-                                color = EmeraldSuccess,
+                                color = kc.emerald,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                             )
                         }
@@ -303,7 +298,7 @@ fun DueDateNotificationBanner(
                     text = "+${urgentTwoDayOrders.size - 4} more urgent due order(s) listed in Due Date column below",
                     fontSize = 10.5.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = CrimsonError
+                    color = kc.crimson
                 )
             }
         }
@@ -315,6 +310,7 @@ fun DueDateColumnCard(
     stats: OrderProgressStats,
     onOrderClick: (OrderEntity) -> Unit
 ) {
+    val kc = LocalKifafColors.current
     var showAllPending by remember { mutableStateOf(false) }
     val displayRows = if (showAllPending) stats.allPendingByDueDate else stats.nearDueThreeDayOrders
 
@@ -323,8 +319,8 @@ fun DueDateColumnCard(
             .fillMaxWidth()
             .testTag("due_date_column_card"),
         shape = RoundedCornerShape(14.dp),
-        color = PureWhite,
-        border = BorderStroke(1.5.dp, if (stats.urgentTwoDayOrders.isNotEmpty()) CrimsonError.copy(alpha = 0.45f) else BurnishedGold)
+        color = kc.cardBg,
+        border = BorderStroke(1.5.dp, if (stats.urgentTwoDayOrders.isNotEmpty()) kc.crimson.copy(alpha = 0.45f) else BurnishedGold)
     ) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
@@ -336,7 +332,7 @@ fun DueDateColumnCard(
                     Icon(
                         imageVector = Icons.Default.CalendarToday,
                         contentDescription = null,
-                        tint = GoldDark,
+                        tint = kc.goldText,
                         modifier = Modifier.size(16.dp)
                     )
                     Column {
@@ -344,12 +340,12 @@ fun DueDateColumnCard(
                             text = "Due Date (Near Delivery Tracker)",
                             fontWeight = FontWeight.Black,
                             fontSize = 13.5.sp,
-                            color = NavyObsidian
+                            color = kc.textPrimary
                         )
                         Text(
                             text = "${stats.nearDueThreeDayOrders.size} due within 3 days • ${stats.pendingOrders} pending • ${stats.completedOrders} completed",
                             fontSize = 10.5.sp,
-                            color = MutedSlate
+                            color = kc.textMuted
                         )
                     }
                 }
@@ -362,7 +358,7 @@ fun DueDateColumnCard(
                             text = if (showAllPending) "Near Only (≤3d)" else "All Pending (${stats.allPendingByDueDate.size})",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
-                            color = AtelierBlue
+                            color = kc.blue
                         )
                     }
                 }
@@ -398,7 +394,7 @@ fun DueDateColumnCard(
             if (displayRows.isEmpty()) {
                 Surface(
                     shape = RoundedCornerShape(8.dp),
-                    color = IvoryPaper,
+                    color = kc.subtleBg,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
@@ -408,14 +404,14 @@ fun DueDateColumnCard(
                             "No pending orders due within the next 3 days."
                         },
                         fontSize = 11.5.sp,
-                        color = MutedSlate,
+                        color = kc.textMuted,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.padding(14.dp)
                     )
                 }
             } else {
                 displayRows.forEachIndexed { idx, info ->
-                    val pillColors = urgencyColors(info.urgency)
+                    val pillColors = urgencyColors(info.urgency, kc)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -430,14 +426,14 @@ fun DueDateColumnCard(
                                 text = "#${info.order.invoiceNo} • ${info.order.customerName}",
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 12.sp,
-                                color = NavyObsidian,
+                                color = kc.textPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = "${info.order.status} • ${info.order.mobile}",
                                 fontSize = 10.5.sp,
-                                color = MutedSlate,
+                                color = kc.textMuted,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -452,7 +448,7 @@ fun DueDateColumnCard(
                                 text = info.formattedDueDate,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 11.5.sp,
-                                color = NavyObsidian
+                                color = kc.textPrimary
                             )
                             Surface(
                                 shape = RoundedCornerShape(999.dp),
@@ -471,7 +467,7 @@ fun DueDateColumnCard(
                         }
                     }
                     if (idx < displayRows.lastIndex) {
-                        HorizontalDivider(color = SandBorder)
+                        HorizontalDivider(color = kc.sandBorder)
                     }
                 }
             }
@@ -481,10 +477,11 @@ fun DueDateColumnCard(
 
 @Composable
 fun DueDateStatusPill(order: OrderEntity) {
+    val kc = LocalKifafColors.current
     val info = remember(order.invoiceNo, order.deliveryDate, order.status) {
         DueDateUtils.evaluateOrderDue(order)
     } ?: return
-    val colors = urgencyColors(info.urgency)
+    val colors = urgencyColors(info.urgency, kc)
     Surface(
         shape = RoundedCornerShape(999.dp),
         color = colors.first,
@@ -511,8 +508,8 @@ fun DueDateStatusPill(order: OrderEntity) {
     }
 }
 
-private fun urgencyColors(urgency: DueUrgency): Pair<Color, Color> = when (urgency) {
-    DueUrgency.OVERDUE, DueUrgency.DUE_TODAY, DueUrgency.WITHIN_TWO_DAYS -> CrimsonSoft to CrimsonError
-    DueUrgency.THREE_DAYS -> AmberSoft to AmberHighlight
-    DueUrgency.UPCOMING -> IvoryPaper to MutedSlate
+private fun urgencyColors(urgency: DueUrgency, kc: KifafColors): Pair<Color, Color> = when (urgency) {
+    DueUrgency.OVERDUE, DueUrgency.DUE_TODAY, DueUrgency.WITHIN_TWO_DAYS -> kc.crimsonSoft to kc.crimson
+    DueUrgency.THREE_DAYS -> kc.amberSoft to kc.amber
+    DueUrgency.UPCOMING -> kc.subtleBg to kc.textMuted
 }

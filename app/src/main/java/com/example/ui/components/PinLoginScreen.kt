@@ -58,19 +58,13 @@ import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.ShopSettingsEntity
 import com.example.data.StaffEntity
-import com.example.ui.theme.AmberSoft
 import com.example.ui.theme.BurnishedGold
-import com.example.ui.theme.CrimsonError
-import com.example.ui.theme.CrimsonSoft
 import com.example.ui.theme.GoldDark
 import com.example.ui.theme.GoldLight
-import com.example.ui.theme.IvoryPaper
-import com.example.ui.theme.MutedSlate
+import com.example.ui.theme.LocalKifafColors
 import com.example.ui.theme.NavyObsidian
 import com.example.ui.theme.NavySlate
 import com.example.ui.theme.PureWhite
-import com.example.ui.theme.SandBorder
-import com.example.ui.theme.SlateBorder
 import java.io.File
 import kotlin.math.roundToInt
 
@@ -89,6 +83,7 @@ fun PinLoginScreen(
     onSubmit: () -> Unit,
     onToggleKeepUnlocked: (Boolean) -> Unit
 ) {
+    val kc = LocalKifafColors.current
     val selectedStaff = staffList.firstOrNull { it.id == selectedStaffId } ?: staffList.firstOrNull()
     val shakeOffset = remember { Animatable(0f) }
     LaunchedEffect(pinError) {
@@ -117,7 +112,7 @@ fun PinLoginScreen(
                 .fillMaxWidth()
                 .offset { IntOffset(shakeOffset.value.roundToInt(), 0) },
             shape = RoundedCornerShape(22.dp),
-            color = IvoryPaper,
+            color = kc.subtleBg,
             border = BorderStroke(1.5.dp, BurnishedGold.copy(alpha = 0.65f)),
             shadowElevation = 18.dp
         ) {
@@ -166,13 +161,13 @@ fun PinLoginScreen(
                             Text(
                                 text = shop.name,
                                 style = MaterialTheme.typography.titleMedium,
-                                color = NavyObsidian,
+                                color = kc.textPrimary,
                                 fontWeight = FontWeight.Black
                             )
                             Text(
                                 text = "${shop.nameAr} • Staff PIN Login",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = GoldDark,
+                                color = kc.goldText,
                                 fontWeight = FontWeight.Bold
                             )
                         }
@@ -199,10 +194,10 @@ fun PinLoginScreen(
                                         .clickable { onSelectStaff(staff.id) }
                                         .testTag("pin_staff_${staff.id}"),
                                     shape = RoundedCornerShape(12.dp),
-                                    color = if (isActive) AmberSoft else PureWhite,
+                                    color = if (isActive) kc.amberSoft else kc.cardBg,
                                     border = BorderStroke(
                                         width = if (isActive) 2.dp else 1.dp,
-                                        color = if (isActive) GoldDark else SandBorder
+                                        color = if (isActive) BurnishedGold else kc.sandBorder
                                     )
                                 ) {
                                     Row(
@@ -232,14 +227,14 @@ fun PinLoginScreen(
                                                 text = staff.name,
                                                 style = MaterialTheme.typography.bodySmall,
                                                 fontWeight = FontWeight.Bold,
-                                                color = NavyObsidian,
+                                                color = kc.textPrimary,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                             Text(
                                                 text = staff.roleLabel,
                                                 fontSize = 10.sp,
-                                                color = MutedSlate,
+                                                color = kc.textMuted,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
@@ -258,7 +253,7 @@ fun PinLoginScreen(
                 Text(
                     text = "Enter 4-Digit PIN for ${selectedStaff?.name ?: "Staff"}",
                     style = MaterialTheme.typography.bodySmall,
-                    color = NavySlate,
+                    color = kc.textPrimary,
                     fontWeight = FontWeight.Bold
                 )
                 val scopeHint = when (selectedStaff?.role) {
@@ -269,7 +264,7 @@ fun PinLoginScreen(
                 Text(
                     text = scopeHint,
                     fontSize = 10.5.sp,
-                    color = GoldDark,
+                    color = kc.goldText,
                     fontWeight = FontWeight.SemiBold
                 )
 
@@ -286,16 +281,16 @@ fun PinLoginScreen(
                             modifier = Modifier.size(width = 50.dp, height = 52.dp),
                             shape = RoundedCornerShape(12.dp),
                             color = when {
-                                hasError -> CrimsonSoft
-                                filled -> AmberSoft
-                                else -> PureWhite
+                                hasError -> kc.crimsonSoft
+                                filled -> kc.amberSoft
+                                else -> kc.cardBg
                             },
                             border = BorderStroke(
                                 width = 2.dp,
                                 color = when {
-                                    hasError -> CrimsonError
-                                    filled -> GoldDark
-                                    else -> SlateBorder
+                                    hasError -> kc.crimson
+                                    filled -> BurnishedGold
+                                    else -> kc.slateBorder
                                 }
                             )
                         ) {
@@ -304,7 +299,7 @@ fun PinLoginScreen(
                                     text = if (filled) "•" else "",
                                     fontSize = 26.sp,
                                     fontWeight = FontWeight.Black,
-                                    color = if (hasError) CrimsonError else NavyObsidian
+                                    color = if (hasError) kc.crimson else kc.textPrimary
                                 )
                             }
                         }
@@ -317,12 +312,12 @@ fun PinLoginScreen(
                             .fillMaxWidth()
                             .padding(top = 10.dp),
                         shape = RoundedCornerShape(8.dp),
-                        color = CrimsonSoft,
-                        border = BorderStroke(1.dp, Color(0xFFFECACA))
+                        color = kc.crimsonSoft,
+                        border = BorderStroke(1.dp, kc.crimson.copy(alpha = 0.45f))
                     ) {
                         Text(
                             text = pinError.orEmpty(),
-                            color = CrimsonError,
+                            color = kc.crimson,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(10.dp)
@@ -354,11 +349,11 @@ fun PinLoginScreen(
                                             .clickable { onClear() }
                                             .testTag("pin_clear_btn"),
                                         shape = RoundedCornerShape(12.dp),
-                                        color = Color(0xFFF1F5F9),
-                                        border = BorderStroke(1.dp, SandBorder)
+                                        color = kc.elevatedSlateBg,
+                                        border = BorderStroke(1.dp, kc.sandBorder)
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
-                                            Text("Clear", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = NavyObsidian)
+                                            Text("Clear", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = kc.textPrimary)
                                         }
                                     }
                                     "BACK" -> Surface(
@@ -369,14 +364,14 @@ fun PinLoginScreen(
                                             .clickable { onBackspace() }
                                             .testTag("pin_backspace_btn"),
                                         shape = RoundedCornerShape(12.dp),
-                                        color = CrimsonSoft,
-                                        border = BorderStroke(1.dp, Color(0xFFFECACA))
+                                        color = kc.crimsonSoft,
+                                        border = BorderStroke(1.dp, kc.crimson.copy(alpha = 0.45f))
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
                                             Icon(
                                                 imageVector = Icons.AutoMirrored.Filled.Backspace,
                                                 contentDescription = "Backspace",
-                                                tint = CrimsonError,
+                                                tint = kc.crimson,
                                                 modifier = Modifier.size(20.dp)
                                             )
                                         }
@@ -389,15 +384,15 @@ fun PinLoginScreen(
                                             .clickable { onDigit(key.first()) }
                                             .testTag("pin_key_$key"),
                                         shape = RoundedCornerShape(12.dp),
-                                        color = PureWhite,
-                                        border = BorderStroke(1.5.dp, SandBorder)
+                                        color = kc.cardBg,
+                                        border = BorderStroke(1.5.dp, kc.sandBorder)
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
                                             Text(
                                                 text = key,
                                                 fontSize = 20.sp,
                                                 fontWeight = FontWeight.Bold,
-                                                color = NavyObsidian
+                                                color = kc.textPrimary
                                             )
                                         }
                                     }
@@ -442,7 +437,7 @@ fun PinLoginScreen(
                     Text(
                         text = "Keep unlocked during this session",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MutedSlate
+                        color = kc.textMuted
                     )
                 }
             }

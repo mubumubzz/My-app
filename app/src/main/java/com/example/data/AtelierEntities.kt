@@ -14,7 +14,8 @@ data class ShopSettingsEntity(
     val logoPath: String = "",
     val webhookUrl: String = DEFAULT_WEBHOOK_URL,
     val tailorPointer: Int = 0,
-    val activeStaffId: String = "st1"
+    val activeStaffId: String = "st1",
+    val nextOrderNumber: Int = 1
 )
 
 @Entity(tableName = "staff")

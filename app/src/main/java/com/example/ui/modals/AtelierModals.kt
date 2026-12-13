@@ -101,6 +101,7 @@ import com.example.ui.theme.EmeraldSoft
 import com.example.ui.theme.EmeraldSuccess
 import com.example.ui.theme.GoldDark
 import com.example.ui.theme.IvoryPaper
+import com.example.ui.theme.LocalKifafColors
 import com.example.ui.theme.MutedSlate
 import com.example.ui.theme.NavyObsidian
 import com.example.ui.theme.PureWhite
@@ -125,6 +126,7 @@ fun DocPrintCenterDialog(
     canViewPrices: Boolean = true
 ) {
     val context = LocalContext.current
+    val kc = LocalKifafColors.current
     val isPaid = order.balanceDue <= 0.0 || order.status == OrderStatus.DELIVERED
     val visibleTabs = if (canViewPrices) DocPrintTab.entries else listOf(DocPrintTab.KOT)
     val effectiveTab = if (canViewPrices) activeTab else DocPrintTab.KOT
@@ -139,13 +141,13 @@ fun DocPrintCenterDialog(
                 .widthIn(max = 760.dp)
                 .heightIn(max = 680.dp),
             shape = RoundedCornerShape(16.dp),
-            color = PureWhite
+            color = kc.cardBg
         ) {
             Column {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(IvoryPaper)
+                        .background(kc.subtleBg)
                         .padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
@@ -154,19 +156,19 @@ fun DocPrintCenterDialog(
                         if (canViewPrices) "3-in-1 Print Center (Customer • KOT • Delivery)" else "Cutting Master Gate Pass",
                         fontWeight = FontWeight.Black,
                         fontSize = 14.sp,
-                        color = NavyObsidian,
+                        color = kc.textPrimary,
                         modifier = Modifier.weight(1f)
                     )
                     IconButton(onClick = onDismiss) {
-                        Icon(Icons.Default.Clear, contentDescription = "Close Print Center")
+                        Icon(Icons.Default.Clear, contentDescription = "Close Print Center", tint = kc.textPrimary)
                     }
                 }
-                HorizontalDivider(color = SandBorder)
+                HorizontalDivider(color = kc.sandBorder)
 
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(Color(0xFFF1F5F9))
+                        .background(kc.chipNeutralBg)
                         .horizontalScroll(rememberScrollState())
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -176,9 +178,10 @@ fun DocPrintCenterDialog(
                         OutlinedButton(
                             onClick = { onSwitchTab(tab) },
                             colors = ButtonDefaults.outlinedButtonColors(
-                                containerColor = if (selected) AtelierBlue else PureWhite,
-                                contentColor = if (selected) PureWhite else NavyObsidian
+                                containerColor = if (selected) AtelierBlue else kc.cardBg,
+                                contentColor = if (selected) PureWhite else kc.textPrimary
                             ),
+                            border = BorderStroke(1.dp, if (selected) AtelierBlue else kc.slateBorder),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                             modifier = Modifier.height(34.dp)
                         ) {
@@ -190,7 +193,7 @@ fun DocPrintCenterDialog(
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .background(Color(0xFFE2E8F0))
+                        .background(kc.elevatedSlateBg)
                         .verticalScroll(rememberScrollState())
                         .padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -264,13 +267,13 @@ fun DocPrintCenterDialog(
                             }
                             HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
                             Text(
-                                "Net: ${AtelierPrintManager.formatMoney(order.netTotal)} | 5% VAT: ${AtelierPrintManager.formatMoney(order.vat)}",
-                                fontSize = 11.sp
-                            )
-                            Text(
-                                "Gross Total: ${AtelierPrintManager.formatMoney(order.grossTotal)}",
+                                "Order Total (Incl. 5% VAT): ${AtelierPrintManager.formatMoney(order.grossTotal)}",
                                 fontWeight = FontWeight.Black,
                                 fontSize = 13.sp
+                            )
+                            Text(
+                                "Less Included 5% UAE VAT: -${AtelierPrintManager.formatMoney(order.vat)}  |  Taxable Net: ${AtelierPrintManager.formatMoney(order.netTotal)}",
+                                fontSize = 11.sp
                             )
                             Text(
                                 "Balance Due: ${if (isPaid) "0.00 AED (FULLY PAID)" else AtelierPrintManager.formatMoney(order.balanceDue)}",
@@ -306,6 +309,7 @@ fun DocPrintCenterDialog(
                                 Surface(
                                     shape = RoundedCornerShape(8.dp),
                                     color = IvoryPaper,
+                                    contentColor = NavyObsidian,
                                     border = BorderStroke(1.dp, SlateBorder),
                                     modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)
                                 ) {
@@ -399,68 +403,102 @@ fun DocPrintCenterDialog(
                     }
                 }
 
-                HorizontalDivider(color = SandBorder)
-                Row(
+                HorizontalDivider(color = kc.sandBorder)
+                val waPdfLabel = when (effectiveTab) {
+                    DocPrintTab.KOT -> "KOT PDF"
+                    DocPrintTab.CUSTOMER -> "Customer PDF"
+                    DocPrintTab.DELIVERY -> "Delivery PDF"
+                    DocPrintTab.ALL -> "WhatsApp PDF"
+                }
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(IvoryPaper)
+                        .background(kc.subtleBg)
                         .padding(10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    TextButton(onClick = onDismiss) { Text("Close") }
-                    val waPdfLabel = when (effectiveTab) {
-                        DocPrintTab.KOT -> "KOT PDF"
-                        DocPrintTab.CUSTOMER -> "Customer PDF"
-                        DocPrintTab.DELIVERY -> "Delivery PDF"
-                        DocPrintTab.ALL -> "WhatsApp PDF"
-                    }
-                    Button(
-                        onClick = {
-                            AtelierPrintManager.shareBespokePdfToWhatsApp(
-                                context = context,
-                                shop = shop,
-                                order = order,
-                                abayas = abayas,
-                                tab = effectiveTab
-                            )
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = EmeraldSuccess),
-                        modifier = Modifier.testTag("doc_whatsapp_pdf_button")
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(waPdfLabel, fontSize = 12.sp)
-                    }
-                    if (DocPrintTab.CUSTOMER in visibleTabs) {
-                        OutlinedButton(
+                        Button(
                             onClick = {
-                                AtelierPrintManager.shareToWhatsApp(
+                                AtelierPrintManager.printBespokeDocuments(context, shop, order, abayas, effectiveTab)
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = AtelierBlue),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(46.dp)
+                                .testTag("doc_print_button")
+                        ) {
+                            Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(17.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Print", fontSize = 13.sp, fontWeight = FontWeight.Black, maxLines = 1)
+                        }
+                        Button(
+                            onClick = {
+                                AtelierPrintManager.shareBespokePdfToWhatsApp(
                                     context = context,
-                                    rawPhone = order.mobile,
-                                    message = AtelierPrintManager.buildOrderStatusWhatsAppMessage(shop, order)
+                                    shop = shop,
+                                    order = order,
+                                    abayas = abayas,
+                                    tab = effectiveTab
                                 )
                             },
-                            border = BorderStroke(1.2.dp, GoldDark),
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                containerColor = AmberSoft,
-                                contentColor = GoldDark
-                            ),
-                            modifier = Modifier.testTag("doc_whatsapp_status_button")
+                            colors = ButtonDefaults.buttonColors(containerColor = EmeraldSuccess),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(46.dp)
+                                .testTag("doc_whatsapp_pdf_button")
                         ) {
-                            Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(15.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(if (order.status == OrderStatus.READY_FOR_DISPATCH) "WA Ready" else "WA Msg", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                            Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(waPdfLabel, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                         }
                     }
-                    Button(
-                        onClick = {
-                            AtelierPrintManager.printBespokeDocuments(context, shop, order, abayas, effectiveTab)
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = AtelierBlue)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Print", fontSize = 12.sp)
+                        OutlinedButton(
+                            onClick = onDismiss,
+                            border = BorderStroke(1.dp, kc.slateBorder),
+                            modifier = Modifier
+                                .weight(if (DocPrintTab.CUSTOMER in visibleTabs) 0.75f else 1f)
+                                .height(42.dp)
+                                .testTag("doc_close_button")
+                        ) {
+                            Text("Close", fontWeight = FontWeight.Bold)
+                        }
+                        if (DocPrintTab.CUSTOMER in visibleTabs) {
+                            OutlinedButton(
+                                onClick = {
+                                    AtelierPrintManager.shareToWhatsApp(
+                                        context = context,
+                                        rawPhone = order.mobile,
+                                        message = AtelierPrintManager.buildOrderStatusWhatsAppMessage(shop, order)
+                                    )
+                                },
+                                border = BorderStroke(1.2.dp, GoldDark),
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    containerColor = kc.amberSoft,
+                                    contentColor = kc.amberOnSoft
+                                ),
+                                modifier = Modifier
+                                    .weight(1.25f)
+                                    .height(42.dp)
+                                    .testTag("doc_whatsapp_status_button")
+                            ) {
+                                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(15.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    if (order.status == OrderStatus.READY_FOR_DISPATCH) "WA Ready" else "WA Msg",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -478,6 +516,7 @@ private fun PrintPreviewCard(
     Surface(
         shape = RoundedCornerShape(10.dp),
         color = PureWhite,
+        contentColor = NavyObsidian,
         border = BorderStroke(1.dp, SlateBorder)
     ) {
         Box(modifier = Modifier.fillMaxWidth().padding(14.dp)) {
@@ -532,6 +571,7 @@ fun ProductEditorDialog(
     onSave: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val kc = LocalKifafColors.current
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) onPickPhoto(uri)
     }
@@ -563,13 +603,13 @@ fun ProductEditorDialog(
                 .widthIn(max = 680.dp)
                 .heightIn(max = 660.dp),
             shape = RoundedCornerShape(16.dp),
-            color = PureWhite
+            color = kc.cardBg
         ) {
             Column {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(IvoryPaper)
+                        .background(kc.subtleBg)
                         .padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
@@ -582,11 +622,11 @@ fun ProductEditorDialog(
                         },
                         fontWeight = FontWeight.Black,
                         fontSize = 15.sp,
-                        color = NavyObsidian
+                        color = kc.textPrimary
                     )
-                    IconButton(onClick = onDismiss) { Icon(Icons.Default.Clear, contentDescription = "Close") }
+                    IconButton(onClick = onDismiss) { Icon(Icons.Default.Clear, contentDescription = "Close", tint = kc.textPrimary) }
                 }
-                HorizontalDivider(color = SandBorder)
+                HorizontalDivider(color = kc.sandBorder)
 
                 Column(
                     modifier = Modifier
@@ -597,7 +637,7 @@ fun ProductEditorDialog(
                 ) {
                     // Prominent Category Selector (Abayas vs Clothing vs Accessories)
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Category *", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = NavyObsidian)
+                        Text("Category *", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = kc.textPrimary)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -612,14 +652,14 @@ fun ProductEditorDialog(
                                         .clickable { onUpdateState { it.copy(categoryId = cat.id) } }
                                         .testTag("product_cat_${cat.id}"),
                                     shape = RoundedCornerShape(999.dp),
-                                    color = if (selected) NavyObsidian else IvoryPaper,
-                                    border = BorderStroke(1.5.dp, if (selected) BurnishedGold else SlateBorder)
+                                    color = if (selected) NavyObsidian else kc.subtleBg,
+                                    border = BorderStroke(1.5.dp, if (selected) BurnishedGold else kc.slateBorder)
                                 ) {
                                     Text(
                                         text = cat.name,
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = if (selected) PureWhite else NavyObsidian,
+                                        color = if (selected) PureWhite else kc.textPrimary,
                                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
                                     )
                                 }
@@ -632,15 +672,16 @@ fun ProductEditorDialog(
                             Text(
                                 if (isAbayaCategory) "1. Abaya Photo" else "Product Photo",
                                 fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.Bold,
+                                color = kc.textPrimary
                             )
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(130.dp)
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(IvoryPaper)
-                                    .border(1.5.dp, SlateBorder, RoundedCornerShape(10.dp))
+                                    .background(kc.subtleBg)
+                                    .border(1.5.dp, kc.slateBorder, RoundedCornerShape(10.dp))
                                     .clickable {
                                         photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                                     },
@@ -655,11 +696,11 @@ fun ProductEditorDialog(
                                     )
                                 } else {
                                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                        Icon(Icons.Default.PhotoCamera, contentDescription = null, tint = MutedSlate)
+                                        Icon(Icons.Default.PhotoCamera, contentDescription = null, tint = kc.textMuted)
                                         Text(
                                             if (isAbayaCategory) "Upload Abaya Photo" else "Upload Accessory Photo",
                                             fontSize = 11.sp,
-                                            color = MutedSlate
+                                            color = kc.textMuted
                                         )
                                     }
                                 }
@@ -674,14 +715,14 @@ fun ProductEditorDialog(
 
                         if (isAbayaCategory) {
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text("2. PNG Line-Art Sketch", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                Text("2. PNG Line-Art Sketch", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = kc.textPrimary)
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .height(130.dp)
                                         .clip(RoundedCornerShape(10.dp))
                                         .background(PureWhite)
-                                        .border(1.5.dp, SlateBorder, RoundedCornerShape(10.dp)),
+                                        .border(1.5.dp, kc.slateBorder, RoundedCornerShape(10.dp)),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     if (previewSketchBmp != null) {
@@ -711,13 +752,13 @@ fun ProductEditorDialog(
                     if (isAbayaCategory) {
                         Surface(
                             shape = RoundedCornerShape(10.dp),
-                            color = AtelierBlueSoft,
-                            border = BorderStroke(1.dp, Color(0xFFBFDBFE))
+                            color = kc.blueSoft,
+                            border = BorderStroke(1.dp, kc.blue.copy(alpha = 0.35f))
                         ) {
                             Column(modifier = Modifier.padding(10.dp)) {
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text("Sketch Darkness / Detail Slider", fontWeight = FontWeight.Bold, fontSize = 11.5.sp, color = AtelierBlue)
-                                    Text("${state.detailLevel}%", fontWeight = FontWeight.Black, fontSize = 11.5.sp, color = AtelierBlue)
+                                    Text("Sketch Darkness / Detail Slider", fontWeight = FontWeight.Bold, fontSize = 11.5.sp, color = kc.blue)
+                                    Text("${state.detailLevel}%", fontWeight = FontWeight.Black, fontSize = 11.5.sp, color = kc.blue)
                                 }
                                 Slider(
                                     value = state.detailLevel.toFloat(),
@@ -770,7 +811,7 @@ fun ProductEditorDialog(
                             "Price VAT Mode * (With or Without 5% UAE VAT)",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
-                            color = NavyObsidian
+                            color = kc.textPrimary
                         )
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -784,8 +825,8 @@ fun ProductEditorDialog(
                                     .clickable { onUpdateState { it.copy(sellPriceIncludesVat = false) } }
                                     .testTag("prod_price_excl_vat"),
                                 shape = RoundedCornerShape(10.dp),
-                                color = if (exclSelected) NavyObsidian else IvoryPaper,
-                                border = BorderStroke(1.5.dp, if (exclSelected) BurnishedGold else SlateBorder)
+                                color = if (exclSelected) NavyObsidian else kc.subtleBg,
+                                border = BorderStroke(1.5.dp, if (exclSelected) BurnishedGold else kc.slateBorder)
                             ) {
                                 Column(
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
@@ -795,12 +836,12 @@ fun ProductEditorDialog(
                                         "Without VAT (Excl.)",
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = if (exclSelected) PureWhite else NavyObsidian
+                                        color = if (exclSelected) PureWhite else kc.textPrimary
                                     )
                                     Text(
                                         "+5% VAT added at bill",
                                         fontSize = 10.sp,
-                                        color = if (exclSelected) Color(0xFFCBD5E1) else MutedSlate
+                                        color = if (exclSelected) Color(0xFFCBD5E1) else kc.textMuted
                                     )
                                 }
                             }
@@ -812,8 +853,8 @@ fun ProductEditorDialog(
                                     .clickable { onUpdateState { it.copy(sellPriceIncludesVat = true) } }
                                     .testTag("prod_price_incl_vat"),
                                 shape = RoundedCornerShape(10.dp),
-                                color = if (inclSelected) EmeraldSuccess else IvoryPaper,
-                                border = BorderStroke(1.5.dp, if (inclSelected) EmeraldSuccess else SlateBorder)
+                                color = if (inclSelected) EmeraldSuccess else kc.subtleBg,
+                                border = BorderStroke(1.5.dp, if (inclSelected) EmeraldSuccess else kc.slateBorder)
                             ) {
                                 Column(
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
@@ -823,12 +864,12 @@ fun ProductEditorDialog(
                                         "With 5% VAT (Incl.)",
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = if (inclSelected) PureWhite else NavyObsidian
+                                        color = if (inclSelected) PureWhite else kc.textPrimary
                                     )
                                     Text(
                                         "5% VAT already inside",
                                         fontSize = 10.sp,
-                                        color = if (inclSelected) Color(0xFFDCFCE7) else MutedSlate
+                                        color = if (inclSelected) Color(0xFFDCFCE7) else kc.textMuted
                                     )
                                 }
                             }
@@ -871,8 +912,8 @@ fun ProductEditorDialog(
                         val grossPreview = if (state.sellPriceIncludesVat) rawSellVal else rawSellVal + vatPreview
                         Surface(
                             shape = RoundedCornerShape(10.dp),
-                            color = if (state.sellPriceIncludesVat) EmeraldSoft else IvoryPaper,
-                            border = BorderStroke(1.dp, if (state.sellPriceIncludesVat) EmeraldSuccess else SandBorder)
+                            color = if (state.sellPriceIncludesVat) kc.emeraldSoft else kc.subtleBg,
+                            border = BorderStroke(1.dp, if (state.sellPriceIncludesVat) kc.emerald else kc.sandBorder)
                         ) {
                             Row(
                                 modifier = Modifier
@@ -882,30 +923,30 @@ fun ProductEditorDialog(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column {
-                                    Text("Base Net (Excl. VAT)", fontSize = 10.sp, color = MutedSlate)
+                                    Text("Base Net (Excl. VAT)", fontSize = 10.sp, color = kc.textMuted)
                                     Text(
                                         String.format(Locale.US, "AED %.2f", netPreview),
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = NavyObsidian
+                                        color = kc.textPrimary
                                     )
                                 }
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Text("5% UAE VAT", fontSize = 10.sp, color = MutedSlate)
+                                    Text("5% UAE VAT", fontSize = 10.sp, color = kc.textMuted)
                                     Text(
                                         String.format(Locale.US, "AED %.2f", vatPreview),
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = NavyObsidian
+                                        color = kc.textPrimary
                                     )
                                 }
                                 Column(horizontalAlignment = Alignment.End) {
-                                    Text("Final Bill Total", fontSize = 10.sp, color = MutedSlate)
+                                    Text("Final Bill Total", fontSize = 10.sp, color = kc.textMuted)
                                     Text(
                                         String.format(Locale.US, "AED %.2f", grossPreview),
                                         fontSize = 12.5.sp,
                                         fontWeight = FontWeight.Black,
-                                        color = if (state.sellPriceIncludesVat) EmeraldSuccess else AtelierBlue
+                                        color = if (state.sellPriceIncludesVat) kc.emerald else kc.blue
                                     )
                                 }
                             }
@@ -961,7 +1002,7 @@ fun ProductEditorDialog(
                                 "Buy Cost already includes 5% VAT"
                             },
                             fontSize = 11.5.sp,
-                            color = NavyObsidian
+                            color = kc.textPrimary
                         )
                     }
 
@@ -974,11 +1015,11 @@ fun ProductEditorDialog(
                     )
                 }
 
-                HorizontalDivider(color = SandBorder)
+                HorizontalDivider(color = kc.sandBorder)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(IvoryPaper)
+                        .background(kc.subtleBg)
                         .padding(12.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
                 ) {
@@ -1008,6 +1049,7 @@ fun BarcodePrinterDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val kc = LocalKifafColors.current
     val selectedProd = products.firstOrNull { it.id == state.selectedProductId } ?: products.firstOrNull()
     var modelMenuOpen by remember { mutableStateOf(false) }
 
@@ -1021,21 +1063,21 @@ fun BarcodePrinterDialog(
                 .widthIn(max = 640.dp)
                 .heightIn(max = 640.dp),
             shape = RoundedCornerShape(16.dp),
-            color = PureWhite
+            color = kc.cardBg
         ) {
             Column {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(IvoryPaper)
+                        .background(kc.subtleBg)
                         .padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text("Barcode & Price Tag Printer", fontWeight = FontWeight.Black, fontSize = 15.sp, color = NavyObsidian)
-                    IconButton(onClick = onDismiss) { Icon(Icons.Default.Clear, contentDescription = "Close") }
+                    Text("Barcode & Price Tag Printer", fontWeight = FontWeight.Black, fontSize = 15.sp, color = kc.textPrimary)
+                    IconButton(onClick = onDismiss) { Icon(Icons.Default.Clear, contentDescription = "Close", tint = kc.textPrimary) }
                 }
-                HorizontalDivider(color = SandBorder)
+                HorizontalDivider(color = kc.sandBorder)
 
                 Column(
                     modifier = Modifier
@@ -1070,9 +1112,10 @@ fun BarcodePrinterDialog(
                         OutlinedButton(
                             onClick = { onUpdate { it.copy(isThermal50x30 = true) } },
                             colors = ButtonDefaults.outlinedButtonColors(
-                                containerColor = if (state.isThermal50x30) AtelierBlue else PureWhite,
-                                contentColor = if (state.isThermal50x30) PureWhite else NavyObsidian
+                                containerColor = if (state.isThermal50x30) AtelierBlue else kc.cardBg,
+                                contentColor = if (state.isThermal50x30) PureWhite else kc.textPrimary
                             ),
+                            border = BorderStroke(1.dp, if (state.isThermal50x30) AtelierBlue else kc.slateBorder),
                             modifier = Modifier.weight(1f)
                         ) {
                             Text("50×30mm Sticker", fontSize = 11.5.sp)
@@ -1080,9 +1123,10 @@ fun BarcodePrinterDialog(
                         OutlinedButton(
                             onClick = { onUpdate { it.copy(isThermal50x30 = false) } },
                             colors = ButtonDefaults.outlinedButtonColors(
-                                containerColor = if (!state.isThermal50x30) AtelierBlue else PureWhite,
-                                contentColor = if (!state.isThermal50x30) PureWhite else NavyObsidian
+                                containerColor = if (!state.isThermal50x30) AtelierBlue else kc.cardBg,
+                                contentColor = if (!state.isThermal50x30) PureWhite else kc.textPrimary
                             ),
+                            border = BorderStroke(1.dp, if (!state.isThermal50x30) AtelierBlue else kc.slateBorder),
                             modifier = Modifier.weight(1f)
                         ) {
                             Text("A4 Multi-Tag", fontSize = 11.5.sp)
@@ -1108,7 +1152,7 @@ fun BarcodePrinterDialog(
                             modifier = Modifier.clickable { onUpdate { it.copy(inclVat = !it.inclVat) } }
                         ) {
                             Checkbox(checked = state.inclVat, onCheckedChange = { c -> onUpdate { it.copy(inclVat = c) } })
-                            Text("Incl. 5% UAE VAT", fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                            Text("Incl. 5% UAE VAT", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = kc.textPrimary)
                         }
                     }
 
@@ -1117,8 +1161,8 @@ fun BarcodePrinterDialog(
                         val code = Code39Barcode.sanitize(selectedProd.barcode.ifBlank { selectedProd.modelNumber })
                         Surface(
                             shape = RoundedCornerShape(10.dp),
-                            color = Color(0xFFF1F5F9),
-                            border = BorderStroke(1.dp, SandBorder)
+                            color = kc.chipNeutralBg,
+                            border = BorderStroke(1.dp, kc.sandBorder)
                         ) {
                             FlowRow(
                                 modifier = Modifier.fillMaxWidth().padding(10.dp),
@@ -1130,6 +1174,7 @@ fun BarcodePrinterDialog(
                                         modifier = Modifier.width(178.dp),
                                         shape = RoundedCornerShape(6.dp),
                                         color = PureWhite,
+                                        contentColor = NavyObsidian,
                                         border = BorderStroke(1.dp, SlateBorder)
                                     ) {
                                         Column(
@@ -1165,11 +1210,11 @@ fun BarcodePrinterDialog(
                     }
                 }
 
-                HorizontalDivider(color = SandBorder)
+                HorizontalDivider(color = kc.sandBorder)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(IvoryPaper)
+                        .background(kc.subtleBg)
                         .padding(12.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
                 ) {

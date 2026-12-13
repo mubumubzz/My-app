@@ -1,5 +1,6 @@
 package com.example.ui.theme
 
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 
 val NavyObsidian = Color(0xFF0F172A)
@@ -23,3 +24,53 @@ val CrimsonError = Color(0xFFDC2626)
 val CrimsonSoft = Color(0xFFFEF2F2)
 val AmberHighlight = Color(0xFFD97706)
 val AmberSoft = Color(0xFFFFFBEB)
+
+@Immutable
+data class KifafColors(
+    val isDark: Boolean = false,
+    val pageBg: Color = AlabasterBg,
+    val cardBg: Color = PureWhite,
+    val subtleBg: Color = IvoryPaper,
+    val elevatedSlateBg: Color = Color(0xFFF1F5F9),
+    val chipNeutralBg: Color = Color(0xFFE2E8F0),
+    val textPrimary: Color = NavyObsidian,
+    val textMuted: Color = MutedSlate,
+    val sandBorder: Color = SandBorder,
+    val slateBorder: Color = SlateBorder,
+    val blue: Color = AtelierBlue,
+    val blueSoft: Color = AtelierBlueSoft,
+    val emerald: Color = EmeraldSuccess,
+    val emeraldSoft: Color = EmeraldSoft,
+    val crimson: Color = CrimsonError,
+    val crimsonSoft: Color = CrimsonSoft,
+    val amber: Color = AmberHighlight,
+    val amberSoft: Color = AmberSoft,
+    val amberOnSoft: Color = Color(0xFF92400E),
+    val goldText: Color = GoldDark
+)
+
+val LightKifafColors = KifafColors()
+
+val DarkKifafColors = KifafColors(
+    isDark = true,
+    pageBg = Color(0xFF0B1120),
+    cardBg = Color(0xFF162032),
+    subtleBg = Color(0xFF1E293B),
+    elevatedSlateBg = Color(0xFF223047),
+    chipNeutralBg = Color(0xFF28354B),
+    textPrimary = Color(0xFFF8FAFC),
+    textMuted = Color(0xFF94A3B8),
+    sandBorder = Color(0xFF2D3B52),
+    slateBorder = Color(0xFF3E4F6B),
+    blue = Color(0xFF60A5FA),
+    blueSoft = Color(0xFF132645),
+    emerald = Color(0xFF34D399),
+    emeraldSoft = Color(0xFF0C2B20),
+    crimson = Color(0xFFF87171),
+    crimsonSoft = Color(0xFF34141A),
+    amber = Color(0xFFFBBF24),
+    amberSoft = Color(0xFF2F230D),
+    amberOnSoft = Color(0xFFFDE68A),
+    goldText = GoldLight
+)
+

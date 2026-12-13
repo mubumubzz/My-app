@@ -34,6 +34,8 @@ import com.example.util.IntercomManager
 import com.example.util.KotNotificationHelper
 import com.example.util.SketchAndImageUtils
 import com.example.util.SoundAlertHelper
+import com.example.util.WeeklyReminderRecord
+import com.example.util.WeeklyReminderStore
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -57,7 +59,7 @@ data class AbayaCardDraft(
 )
 
 data class BespokeDraftState(
-    val invoiceNo: String = "KFF-${Random.nextInt(1000, 9999)}",
+    val invoiceNo: String = DueDateUtils.formatFfInvoiceNo(1),
     val customerName: String = "",
     val mobile: String = "",
     val staffName: String = "Mubarak",
@@ -128,6 +130,7 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val orders: StateFlow<List<OrderEntity>> = repo.orders
+        .map { it.sortedWith(DueDateUtils.orderNewestFirstComparator) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val retailSales: StateFlow<List<RetailSaleEntity>> = repo.retailSales
@@ -260,6 +263,22 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
     private val _playingIntercomId = MutableStateFlow<String?>(null)
     val playingIntercomId: StateFlow<String?> = _playingIntercomId.asStateFlow()
 
+    private val _weeklyReminders = MutableStateFlow(WeeklyReminderStore.getMap(application))
+    val weeklyReminders: StateFlow<Map<String, WeeklyReminderRecord>> = _weeklyReminders.asStateFlow()
+
+    private val themePrefs = application.getSharedPreferences("kifaf_theme_prefs", android.content.Context.MODE_PRIVATE)
+    private val _isDarkTheme = MutableStateFlow(themePrefs.getBoolean("is_dark_theme", false))
+    val isDarkTheme: StateFlow<Boolean> = _isDarkTheme.asStateFlow()
+
+    fun setDarkTheme(dark: Boolean) {
+        _isDarkTheme.value = dark
+        themePrefs.edit().putBoolean("is_dark_theme", dark).apply()
+    }
+
+    fun toggleTheme() {
+        setDarkTheme(!_isDarkTheme.value)
+    }
+
     @Volatile
     private var isSyncingCloud = false
     private var hasCompletedInitialSync = false
@@ -280,6 +299,17 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
             }
         }
         viewModelScope.launch {
+            combine(shopSettings, orders) { settings, orderList ->
+                DueDateUtils.formatFfInvoiceNo(computeNextOrderNumber(settings.nextOrderNumber, orderList))
+            }.collect { nextInv ->
+                _bespokeDraft.update { d ->
+                    if (d.customerName.isBlank() && d.mobile.isBlank() && d.invoiceNo != nextInv) {
+                        d.copy(invoiceNo = nextInv)
+                    } else d
+                }
+            }
+        }
+        viewModelScope.launch {
             orders.collect { list ->
                 val urgent = DueDateUtils.computeOrderProgressStats(list).urgentTwoDayOrders
                 var newlyNotified = 0
@@ -296,6 +326,20 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
                 }
             }
         }
+    }
+
+    private fun computeNextOrderNumber(baseNext: Int, existingOrders: List<OrderEntity>): Int {
+        val used = existingOrders.map { it.invoiceNo.trim().uppercase() }.toSet()
+        var candidate = baseNext.coerceAtLeast(1)
+        while (DueDateUtils.formatFfInvoiceNo(candidate).uppercase() in used && candidate < 10_000_000) {
+            candidate++
+        }
+        return candidate
+    }
+
+    fun markWeeklyReminderSent(invoiceNo: String) {
+        _weeklyReminders.value = WeeklyReminderStore.recordReminderSent(getApplication(), invoiceNo)
+        emitToast("Weekly reminder recorded for #$invoiceNo")
     }
 
     fun emitToast(msg: String) {
@@ -423,10 +467,14 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun selectCategory(id: String) {
-        _selectedCategoryId.value = id
+        _selectedCategoryId.value = if (id == "cat_abayas") "all" else id
     }
 
     fun addToCart(product: ProductEntity) {
+        if (product.categoryId == "cat_abayas") {
+            emitToast("Bespoke Abaya models are for Custom Orders only — POS sells Ready-Made only")
+            return
+        }
         _cartItems.update { list ->
             val idx = list.indexOfFirst { it.productId == product.id }
             if (idx >= 0) {
@@ -451,7 +499,8 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
         if (clean.isEmpty()) return null
         val sanitizedQuery = clean.uppercase().filter { it.isLetterOrDigit() || it == '-' || it == '.' }
         val activeProducts = products.value.filter { it.active }
-        val matched = activeProducts.firstOrNull { p ->
+        val matchedReadyMade = activeProducts.firstOrNull { p ->
+            if (p.categoryId == "cat_abayas") return@firstOrNull false
             val bc = p.barcode.trim()
             val mod = p.modelNumber.trim()
             bc.equals(clean, ignoreCase = true) ||
@@ -459,14 +508,25 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
                 (bc.isNotEmpty() && sanitizedQuery.isNotEmpty() &&
                     bc.uppercase().filter { it.isLetterOrDigit() || it == '-' || it == '.' } == sanitizedQuery)
         }
-        return if (matched != null) {
-            addToCart(matched)
+        if (matchedReadyMade != null) {
+            addToCart(matchedReadyMade)
             SoundAlertHelper.playScanBeep()
-            emitToast("Scanned: ${matched.modelNumber} • ${matched.name}")
-            matched
-        } else {
-            null
+            emitToast("Scanned: ${matchedReadyMade.modelNumber} • ${matchedReadyMade.name}")
+            return matchedReadyMade
         }
+        val matchedBespoke = activeProducts.firstOrNull { p ->
+            if (p.categoryId != "cat_abayas") return@firstOrNull false
+            val bc = p.barcode.trim()
+            val mod = p.modelNumber.trim()
+            bc.equals(clean, ignoreCase = true) ||
+                mod.equals(clean, ignoreCase = true) ||
+                (bc.isNotEmpty() && sanitizedQuery.isNotEmpty() &&
+                    bc.uppercase().filter { it.isLetterOrDigit() || it == '-' || it == '.' } == sanitizedQuery)
+        }
+        if (matchedBespoke != null) {
+            emitToast("Model ${matchedBespoke.modelNumber} is a Bespoke tailoring model (POS sells Ready-Made only)")
+        }
+        return null
     }
 
     fun changeCartQty(productId: String, delta: Int) {
@@ -566,7 +626,7 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
     fun parseOrderAbayas(order: OrderEntity): List<BespokeAbayaItem> = repo.parseAbayas(order.abayasJson)
     fun parseSaleItems(sale: RetailSaleEntity): List<RetailCartItem> = repo.parseCartItems(sale.itemsJson)
 
-    fun resetBespokeDraft() {
+    fun resetBespokeDraft(overrideNextNumber: Int? = null) {
         val tailorList = tailors.value
         val ptr = shopSettings.value.tailorPointer
         val firstTailor = if (tailorList.isNotEmpty()) {
@@ -574,8 +634,14 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
         } else {
             TailorEntity("t1", "Master Raheem (معلم رحيم)", 45.0)
         }
+        val nextInv = DueDateUtils.formatFfInvoiceNo(
+            computeNextOrderNumber(
+                overrideNextNumber ?: shopSettings.value.nextOrderNumber,
+                orders.value
+            )
+        )
         _bespokeDraft.value = BespokeDraftState(
-            invoiceNo = "KFF-${Random.nextInt(1000, 9999)}",
+            invoiceNo = nextInv,
             staffName = activeStaff.value?.name ?: "Mubarak",
             deliveryDate = AtelierPrintManager.defaultDueDateIso(7),
             abayas = listOf(
@@ -637,7 +703,7 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
             grouped.getOrPut(key) { mutableListOf() }.add(o)
         }
         return grouped.entries.map { (key, list) ->
-            val sorted = list.sortedByDescending { it.createdAtMillis }
+            val sorted = list.sortedWith(DueDateUtils.orderNewestFirstComparator)
             val activeOrders = sorted.filter { it.status != OrderStatus.REFUNDED }
             val latest = activeOrders.firstOrNull() ?: sorted.first()
             val latestAbaya = parseOrderAbayas(latest).firstOrNull()
@@ -813,12 +879,13 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
             return
         }
         updateAbayaItem(idx) { item ->
+            val inclusiveRate = kotlin.math.round(product.sellPrice * 1.05 * 100.0) / 100.0
             item.copy(
                 modelNumber = product.modelNumber,
                 barcode = product.barcode.ifBlank { product.modelNumber },
                 selectedModelLabel = "${product.modelNumber} — ${product.name}",
                 fabric = if (product.fabric.isNotBlank()) "${product.name} (${product.fabric})" else product.name,
-                price = product.sellPrice,
+                price = inclusiveRate,
                 photoPath = product.imagePath,
                 modelSketchPath = product.sketchPath
             )
@@ -1014,14 +1081,19 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
                 card.item.copy(modelSketchPath = sketchFile, extraChartPath = chartFile)
             }
 
-            val net = finalizedItems.sumOf { it.price }
-            val vat = net * 0.05
-            val gross = net + vat
+            val gross = kotlin.math.round(finalizedItems.sumOf { it.price } * 100.0) / 100.0
+            val net = kotlin.math.round((gross / 1.05) * 100.0) / 100.0
+            val vat = kotlin.math.round((gross - net) * 100.0) / 100.0
             val adv = draft.advancePaidInput.toDoubleOrNull() ?: 0.0
-            val bal = (gross - adv).coerceAtLeast(0.0)
+            val bal = kotlin.math.round((gross - adv).coerceAtLeast(0.0) * 100.0) / 100.0
+
+            val requestedNum = DueDateUtils.extractBillSeqNumber(draft.invoiceNo).takeIf { it > 0 }
+                ?: shopSettings.value.nextOrderNumber
+            val finalOrderNum = computeNextOrderNumber(requestedNum, orders.value)
+            val finalInvoiceNo = DueDateUtils.formatFfInvoiceNo(finalOrderNum)
 
             val order = OrderEntity(
-                invoiceNo = draft.invoiceNo,
+                invoiceNo = finalInvoiceNo,
                 customerName = name,
                 mobile = mobile,
                 staff = draft.staffName.ifBlank { activeStaff.value?.name ?: "Staff" },
@@ -1039,11 +1111,18 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
 
             val tailorCount = tailors.value.size.coerceAtLeast(1)
             val nextPtr = (shopSettings.value.tailorPointer + finalizedItems.size) % tailorCount
-            val cloudRes = repo.saveBespokeOrder(order, finalizedItems, nextPtr, shopSettings.value.webhookUrl)
+            val nextOrderNumToSave = (finalOrderNum + 1).coerceAtLeast(1)
+            val cloudRes = repo.saveBespokeOrder(
+                order = order,
+                abayas = finalizedItems,
+                nextTailorPointer = nextPtr,
+                webhookUrl = shopSettings.value.webhookUrl,
+                nextOrderNumber = nextOrderNumToSave
+            )
 
             SoundAlertHelper.playKotBell()
             _kotBanner.value = KotBannerState(order.invoiceNo, order.customerName, finalizedItems.size)
-            resetBespokeDraft()
+            resetBespokeDraft(overrideNextNumber = nextOrderNumToSave)
             _docPrintTab.value = DocPrintTab.ALL
             _docPrintOrder.value = order
             if (cloudRes.isSuccess) {
@@ -1359,11 +1438,14 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
     }
 
     // ==================== PRODUCT EDITOR & BARCODE PRINTER ====================
-    fun nextModelNumber(): String {
-        val maxN = products.value.mapNotNull { p ->
-            Regex("(\\d+)$").find(p.modelNumber)?.groupValues?.getOrNull(1)?.toIntOrNull()
-        }.maxOrNull() ?: 100
-        return "KFF-${maxN + 1}"
+    fun nextModelNumber(categoryId: String = "cat_abayas"): String {
+        val prefix = if (categoryId == "cat_abayas") "KFF-" else "RM-"
+        val maxN = products.value
+            .filter { it.modelNumber.startsWith(prefix, ignoreCase = true) }
+            .mapNotNull { p ->
+                Regex("(\\d+)$").find(p.modelNumber)?.groupValues?.getOrNull(1)?.toIntOrNull()
+            }.maxOrNull() ?: 100
+        return "$prefix${maxN + 1}"
     }
 
     fun nextBarcodeNumber(): String {
@@ -1373,17 +1455,24 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
         return (maxB + 1).toString()
     }
 
-    fun openProductEditor(product: ProductEntity? = null, prefillBarcode: String? = null) {
+    fun openProductEditor(
+        product: ProductEntity? = null,
+        prefillBarcode: String? = null,
+        defaultCategoryId: String = "cat_abayas"
+    ) {
         if (activeStaff.value?.role != "admin") {
             emitToast("Only Owner / Admin can edit catalog & cost")
             return
         }
         if (product == null) {
+            val catId = categories.value.firstOrNull { it.id == defaultCategoryId }?.id
+                ?: categories.value.firstOrNull()?.id
+                ?: defaultCategoryId
             _productEditor.value = ProductEditorState(
                 isOpen = true,
-                modelNumber = nextModelNumber(),
+                modelNumber = nextModelNumber(catId),
                 barcode = prefillBarcode?.trim()?.takeIf { it.isNotEmpty() } ?: nextBarcodeNumber(),
-                categoryId = categories.value.firstOrNull()?.id ?: "cat_abayas"
+                categoryId = catId
             )
         } else {
             val fmtSell = if (product.sellPrice % 1.0 == 0.0) {
@@ -1580,11 +1669,14 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
         trn: String,
         phone: String,
         address: String,
-        webhookUrl: String
+        webhookUrl: String,
+        nextOrderNumberInput: String
     ) {
         viewModelScope.launch {
             val current = shopSettings.value
             val cleanWebhook = webhookUrl.trim().ifEmpty { current.webhookUrl }
+            val parsedNext = nextOrderNumberInput.filter { it.isDigit() }.toIntOrNull()?.coerceAtLeast(1)
+                ?: current.nextOrderNumber
             repo.saveShopSettings(
                 current.copy(
                     name = name.trim().ifEmpty { "KIFAF COUTURE" },
@@ -1592,10 +1684,15 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
                     trn = trn.trim(),
                     phone = phone.trim(),
                     address = address.trim(),
-                    webhookUrl = cleanWebhook
+                    webhookUrl = cleanWebhook,
+                    nextOrderNumber = parsedNext
                 )
             )
-            emitToast("Shop settings saved! Syncing Google Sheets...")
+            val resolvedNext = DueDateUtils.formatFfInvoiceNo(computeNextOrderNumber(parsedNext, orders.value))
+            _bespokeDraft.update { d ->
+                if (d.customerName.isBlank() && d.mobile.isBlank()) d.copy(invoiceNo = resolvedNext) else d
+            }
+            emitToast("Settings saved! Next Order #$resolvedNext • Syncing Cloud...")
             syncCloudOrdersInternal(isManual = true)
         }
     }
@@ -1733,6 +1830,7 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
             _receiptModalSale.value = null
             _productEditor.value = ProductEditorState()
             _barcodePrinter.value = BarcodePrinterState()
+            _weeklyReminders.value = WeeklyReminderStore.getMap(getApplication())
             resetBespokeDraft()
             emitToast(
                 "Backup restored: ${summary.ordersCount} orders, ${summary.productsCount} catalog items, ${summary.retailSalesCount} POS bills!"

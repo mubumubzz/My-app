@@ -110,6 +110,7 @@ import com.example.ui.theme.GoldDark
 import com.example.ui.theme.GoldLight
 import com.example.ui.theme.IvoryPaper
 import com.example.ui.theme.JetBrainsMonoFamily
+import com.example.ui.theme.LocalKifafColors
 import com.example.ui.theme.MutedSlate
 import com.example.ui.theme.NavyObsidian
 import com.example.ui.theme.PureWhite
@@ -148,10 +149,13 @@ fun PosRegisterScreen(
     onRefundSale: (RetailSaleEntity, String) -> Unit,
     onDeleteSale: (RetailSaleEntity) -> Unit
 ) {
+    val readyMadeCategories = remember(categories) {
+        categories.filter { it.id != "cat_abayas" }
+    }
     val filteredProducts = remember(products, searchQuery, selectedCategoryId) {
         val q = searchQuery.trim().lowercase()
         products.filter { p ->
-            if (!p.active) return@filter false
+            if (!p.active || p.categoryId == "cat_abayas") return@filter false
             val matchCat = selectedCategoryId == "all" || p.categoryId == selectedCategoryId
             val matchQ = q.isEmpty() ||
                 p.name.lowercase().contains(q) ||
@@ -161,6 +165,7 @@ fun PosRegisterScreen(
         }
     }
 
+    val kc = LocalKifafColors.current
     var showCartSheet by remember { mutableStateOf(false) }
     var showScannerDialog by remember { mutableStateOf(false) }
     var showBillsDialog by remember { mutableStateOf(false) }
@@ -227,19 +232,19 @@ fun PosRegisterScreen(
                         singleLine = true,
                         shape = RoundedCornerShape(12.dp),
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = PureWhite,
-                            unfocusedContainerColor = PureWhite,
+                            focusedContainerColor = kc.cardBg,
+                            unfocusedContainerColor = kc.cardBg,
                             focusedBorderColor = GoldDark,
-                            unfocusedBorderColor = SlateBorder
+                            unfocusedBorderColor = kc.slateBorder
                         )
                     )
                     OutlinedButton(
                         onClick = { showBillsDialog = true },
                         shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, SlateBorder),
+                        border = BorderStroke(1.dp, kc.slateBorder),
                         colors = ButtonDefaults.outlinedButtonColors(
-                            containerColor = PureWhite,
-                            contentColor = NavyObsidian
+                            containerColor = kc.cardBg,
+                            contentColor = kc.textPrimary
                         ),
                         contentPadding = PaddingValues(horizontal = 10.dp),
                         modifier = Modifier
@@ -249,7 +254,7 @@ fun PosRegisterScreen(
                         Icon(
                             imageVector = Icons.Default.ReceiptLong,
                             contentDescription = "POS Bills & Refunds",
-                            tint = AtelierBlue,
+                            tint = kc.blue,
                             modifier = Modifier.size(19.dp)
                         )
                         Spacer(modifier = Modifier.width(4.dp))
@@ -279,7 +284,7 @@ fun PosRegisterScreen(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                // Category Filter Pills
+                // Ready-Made Category Filter Pills
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -287,12 +292,12 @@ fun PosRegisterScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     CategoryPill(
-                        label = "All Models",
+                        label = "All Ready-Made",
                         dotColor = null,
                         selected = selectedCategoryId == "all",
                         onClick = { onCategorySelect("all") }
                     )
-                    categories.forEach { cat ->
+                    readyMadeCategories.forEach { cat ->
                         CategoryPill(
                             label = cat.name,
                             dotColor = Color(cat.colorHex),
@@ -308,8 +313,8 @@ fun PosRegisterScreen(
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(14.dp),
-                        color = PureWhite,
-                        border = BorderStroke(1.dp, SandBorder)
+                        color = kc.cardBg,
+                        border = BorderStroke(1.dp, kc.sandBorder)
                     ) {
                         Column(
                             modifier = Modifier.padding(28.dp),
@@ -317,11 +322,17 @@ fun PosRegisterScreen(
                         ) {
                             Icon(Icons.Default.Checkroom, contentDescription = null, tint = BurnishedGold, modifier = Modifier.size(36.dp))
                             Spacer(modifier = Modifier.height(8.dp))
-                            Text("No matching models", fontWeight = FontWeight.Bold)
+                            Text("No Ready-Made items found", fontWeight = FontWeight.Bold, color = kc.textPrimary)
+                            Text(
+                                "Bespoke Abaya models are in Tailoring Orders • POS sells Ready-Made only",
+                                fontSize = 11.sp,
+                                color = kc.textMuted,
+                                textAlign = TextAlign.Center
+                            )
                             if (onOpenAddModel != null) {
                                 Spacer(modifier = Modifier.height(10.dp))
                                 Button(onClick = onOpenAddModel) {
-                                    Text("Add Model")
+                                    Text("Add Ready-Made Item")
                                 }
                             }
                         }
@@ -351,8 +362,8 @@ fun PosRegisterScreen(
                         .width(340.dp)
                         .fillMaxHeight(),
                     shape = RoundedCornerShape(16.dp),
-                    color = PureWhite,
-                    border = BorderStroke(1.dp, SandBorder),
+                    color = kc.cardBg,
+                    border = BorderStroke(1.dp, kc.sandBorder),
                     shadowElevation = 2.dp
                 ) {
                     RetailCartPanel(
@@ -421,7 +432,7 @@ fun PosRegisterScreen(
     if (showCartSheet && !isExpandedWidth) {
         ModalBottomSheet(
             onDismissRequest = { showCartSheet = false },
-            containerColor = PureWhite
+            containerColor = kc.cardBg
         ) {
             Box(modifier = Modifier.heightIn(min = 340.dp, max = 560.dp)) {
                 RetailCartPanel(
@@ -478,14 +489,15 @@ private fun CategoryPill(
     selected: Boolean,
     onClick: () -> Unit
 ) {
+    val kc = LocalKifafColors.current
     Surface(
         modifier = Modifier
             .height(38.dp)
             .clip(RoundedCornerShape(999.dp))
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(999.dp),
-        color = if (selected) AmberSoft else PureWhite,
-        border = BorderStroke(1.dp, if (selected) GoldDark else SlateBorder)
+        color = if (selected) kc.amberSoft else kc.cardBg,
+        border = BorderStroke(1.dp, if (selected) GoldDark else kc.slateBorder)
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 14.dp),
@@ -504,7 +516,7 @@ private fun CategoryPill(
                 text = label,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
-                color = if (selected) Color(0xFF92400E) else NavyObsidian
+                color = if (selected) kc.amberOnSoft else kc.textPrimary
             )
         }
     }
@@ -516,6 +528,7 @@ private fun ProductTileCard(
     onAddToCart: () -> Unit,
     onBarcodeClick: () -> Unit
 ) {
+    val kc = LocalKifafColors.current
     Surface(
         modifier = Modifier
             .fillMaxWidth()
@@ -523,8 +536,8 @@ private fun ProductTileCard(
             .clickable(onClick = onAddToCart)
             .testTag("product_tile_${product.modelNumber}"),
         shape = RoundedCornerShape(14.dp),
-        color = PureWhite,
-        border = BorderStroke(1.dp, SandBorder),
+        color = kc.cardBg,
+        border = BorderStroke(1.dp, kc.sandBorder),
         shadowElevation = 1.dp
     ) {
         Column {
@@ -532,7 +545,7 @@ private fun ProductTileCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(126.dp)
-                    .background(IvoryPaper)
+                    .background(kc.subtleBg)
                     .padding(6.dp),
                 contentAlignment = Alignment.Center
             ) {
@@ -576,34 +589,34 @@ private fun ProductTileCard(
                         .clickable(onClick = onBarcodeClick)
                         .testTag("barcode_btn_${product.modelNumber}"),
                     shape = RoundedCornerShape(8.dp),
-                    color = PureWhite.copy(alpha = 0.95f),
-                    border = BorderStroke(1.dp, SlateBorder)
+                    color = kc.cardBg.copy(alpha = 0.95f),
+                    border = BorderStroke(1.dp, kc.slateBorder)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.Default.QrCode2,
                             contentDescription = "Print Barcode",
-                            tint = NavyObsidian,
+                            tint = kc.textPrimary,
                             modifier = Modifier.size(18.dp)
                         )
                     }
                 }
             }
 
-            HorizontalDivider(color = SandBorder)
+            HorizontalDivider(color = kc.sandBorder)
             Column(modifier = Modifier.padding(10.dp)) {
                 Text(
                     text = product.name,
                     fontWeight = FontWeight.Bold,
                     fontSize = 13.sp,
-                    color = NavyObsidian,
+                    color = kc.textPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = "BC: ${product.barcode.ifBlank { product.modelNumber }}",
                     fontSize = 10.5.sp,
-                    color = MutedSlate
+                    color = kc.textMuted
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Row(
@@ -615,17 +628,17 @@ private fun ProductTileCard(
                         text = String.format(Locale.US, "%.2f AED", product.sellPrice),
                         fontWeight = FontWeight.Black,
                         fontSize = 13.sp,
-                        color = GoldDark
+                        color = kc.goldText
                     )
                     Surface(
                         shape = RoundedCornerShape(999.dp),
-                        color = Color(0xFFE2E8F0)
+                        color = kc.elevatedSlateBg
                     ) {
                         Text(
                             text = "Stock: ${product.stock}",
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
-                            color = NavyObsidian,
+                            color = kc.textPrimary,
                             modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                         )
                     }
@@ -644,6 +657,7 @@ private fun RetailCartPanel(
     onPayModeChange: (String) -> Unit,
     onCheckout: () -> Unit
 ) {
+    val kc = LocalKifafColors.current
     val subtotal = cartItems.sumOf { it.price * it.qty }
     val vat = subtotal * 0.05
     val gross = subtotal + vat
@@ -658,12 +672,12 @@ private fun RetailCartPanel(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text("Retail POS Cart", fontWeight = FontWeight.Black, fontSize = 15.sp, color = NavyObsidian)
+            Text("Retail POS Cart", fontWeight = FontWeight.Black, fontSize = 15.sp, color = kc.textPrimary)
             TextButton(onClick = onClear) {
-                Text("Clear", color = MutedSlate, fontWeight = FontWeight.Bold)
+                Text("Clear", color = kc.textMuted, fontWeight = FontWeight.Bold)
             }
         }
-        HorizontalDivider(color = SandBorder)
+        HorizontalDivider(color = kc.sandBorder)
         Spacer(modifier = Modifier.height(8.dp))
 
         if (cartItems.isEmpty()) {
@@ -673,7 +687,7 @@ private fun RetailCartPanel(
                     .fillMaxWidth(),
                 contentAlignment = Alignment.Center
             ) {
-                Text("Tap any item to add to cart", color = MutedSlate, fontSize = 12.5.sp)
+                Text("Tap any item to add to cart", color = kc.textMuted, fontSize = 12.5.sp)
             }
         } else {
             LazyColumn(
@@ -683,8 +697,8 @@ private fun RetailCartPanel(
                 items(cartItems, key = { it.productId }) { item ->
                     Surface(
                         shape = RoundedCornerShape(10.dp),
-                        color = IvoryPaper,
-                        border = BorderStroke(1.dp, SandBorder)
+                        color = kc.subtleBg,
+                        border = BorderStroke(1.dp, kc.sandBorder)
                     ) {
                         Row(
                             modifier = Modifier
@@ -694,11 +708,11 @@ private fun RetailCartPanel(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(item.name, fontWeight = FontWeight.Bold, fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(item.name, fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = kc.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(
                                     "${item.modelNumber} • ${String.format(Locale.US, "%.2f", item.price)} AED",
                                     fontSize = 10.5.sp,
-                                    color = MutedSlate
+                                    color = kc.textMuted
                                 )
                             }
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -706,14 +720,14 @@ private fun RetailCartPanel(
                                     onClick = { onChangeQty(item.productId, -1) },
                                     modifier = Modifier.minimumInteractiveComponentSize()
                                 ) {
-                                    Icon(Icons.Default.Remove, contentDescription = "Decrease qty", modifier = Modifier.size(16.dp))
+                                    Icon(Icons.Default.Remove, contentDescription = "Decrease qty", tint = kc.textPrimary, modifier = Modifier.size(16.dp))
                                 }
-                                Text("${item.qty}", fontWeight = FontWeight.Black, fontSize = 13.sp)
+                                Text("${item.qty}", fontWeight = FontWeight.Black, fontSize = 13.sp, color = kc.textPrimary)
                                 IconButton(
                                     onClick = { onChangeCartQtyCompat(onChangeQty, item.productId, 1) },
                                     modifier = Modifier.minimumInteractiveComponentSize()
                                 ) {
-                                    Icon(Icons.Default.Add, contentDescription = "Increase qty", modifier = Modifier.size(16.dp))
+                                    Icon(Icons.Default.Add, contentDescription = "Increase qty", tint = kc.textPrimary, modifier = Modifier.size(16.dp))
                                 }
                             }
                         }
@@ -722,20 +736,20 @@ private fun RetailCartPanel(
             }
         }
 
-        HorizontalDivider(color = SandBorder, modifier = Modifier.padding(vertical = 8.dp))
+        HorizontalDivider(color = kc.sandBorder, modifier = Modifier.padding(vertical = 8.dp))
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("Subtotal (Excl. VAT)", fontSize = 12.sp, color = MutedSlate)
-            Text(AtelierPrintManager.formatMoney(subtotal), fontSize = 12.sp, color = MutedSlate)
+            Text("Subtotal (Excl. VAT)", fontSize = 12.sp, color = kc.textMuted)
+            Text(AtelierPrintManager.formatMoney(subtotal), fontSize = 12.sp, color = kc.textMuted)
         }
         Spacer(modifier = Modifier.height(4.dp))
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("UAE 5% VAT", fontSize = 12.sp, color = MutedSlate)
-            Text(AtelierPrintManager.formatMoney(vat), fontSize = 12.sp, color = MutedSlate)
+            Text("UAE 5% VAT", fontSize = 12.sp, color = kc.textMuted)
+            Text(AtelierPrintManager.formatMoney(vat), fontSize = 12.sp, color = kc.textMuted)
         }
         Spacer(modifier = Modifier.height(8.dp))
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("Total (Inc. VAT)", fontSize = 15.sp, fontWeight = FontWeight.Black, color = NavyObsidian)
-            Text(AtelierPrintManager.formatMoney(gross), fontSize = 15.sp, fontWeight = FontWeight.Black, color = GoldDark)
+            Text("Total (Inc. VAT)", fontSize = 15.sp, fontWeight = FontWeight.Black, color = kc.textPrimary)
+            Text(AtelierPrintManager.formatMoney(gross), fontSize = 15.sp, fontWeight = FontWeight.Black, color = kc.goldText)
         }
 
         Spacer(modifier = Modifier.height(10.dp))
@@ -750,10 +764,10 @@ private fun RetailCartPanel(
                     modifier = Modifier.weight(1f).height(40.dp),
                     shape = RoundedCornerShape(9.dp),
                     colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = if (selected) AtelierBlue else PureWhite,
-                        contentColor = if (selected) PureWhite else NavyObsidian
+                        containerColor = if (selected) AtelierBlue else kc.cardBg,
+                        contentColor = if (selected) PureWhite else kc.textPrimary
                     ),
-                    border = BorderStroke(1.dp, if (selected) AtelierBlue else SlateBorder),
+                    border = BorderStroke(1.dp, if (selected) AtelierBlue else kc.slateBorder),
                     contentPadding = PaddingValues(horizontal = 4.dp)
                 ) {
                     Text(mode, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
@@ -788,34 +802,36 @@ fun PosReceiptDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val kc = LocalKifafColors.current
     Dialog(onDismissRequest = onDismiss) {
         Surface(
             modifier = Modifier.fillMaxWidth().widthIn(max = 420.dp),
             shape = RoundedCornerShape(16.dp),
-            color = PureWhite
+            color = kc.cardBg
         ) {
             Column {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(IvoryPaper)
+                        .background(kc.subtleBg)
                         .padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text("80mm POS Tax Receipt", fontWeight = FontWeight.Black, fontSize = 15.sp, color = NavyObsidian)
+                    Text("80mm POS Tax Receipt", fontWeight = FontWeight.Black, fontSize = 15.sp, color = kc.textPrimary)
                     IconButton(onClick = onDismiss) {
-                        Icon(Icons.Default.Clear, contentDescription = "Close receipt")
+                        Icon(Icons.Default.Clear, contentDescription = "Close receipt", tint = kc.textPrimary)
                     }
                 }
-                HorizontalDivider(color = SandBorder)
+                HorizontalDivider(color = kc.sandBorder)
 
-                Column(
-                    modifier = Modifier
-                        .heightIn(max = 420.dp)
-                        .verticalScroll(rememberScrollState())
-                        .padding(16.dp)
-                ) {
+                Surface(color = PureWhite, contentColor = NavyObsidian) {
+                    Column(
+                        modifier = Modifier
+                            .heightIn(max = 420.dp)
+                            .verticalScroll(rememberScrollState())
+                            .padding(16.dp)
+                    ) {
                     Column(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalAlignment = Alignment.CenterHorizontally
@@ -892,39 +908,58 @@ fun PosReceiptDialog(
                         }
                     }
                 }
+                }
 
-                HorizontalDivider(color = SandBorder)
-                Row(
+                HorizontalDivider(color = kc.sandBorder)
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(IvoryPaper)
+                        .background(kc.subtleBg)
                         .padding(12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    TextButton(onClick = onDismiss) { Text("Close") }
-                    Button(
-                        onClick = {
-                            AtelierPrintManager.sharePosReceiptPdfToWhatsApp(
-                                context,
-                                shop,
-                                sale,
-                                items
-                            )
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = EmeraldSuccess),
-                        modifier = Modifier.testTag("pos_whatsapp_pdf_button")
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("WhatsApp PDF", fontSize = 12.sp)
+                        Button(
+                            onClick = { AtelierPrintManager.printPosReceipt(context, shop, sale, items) },
+                            colors = ButtonDefaults.buttonColors(containerColor = AtelierBlue),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(46.dp)
+                                .testTag("pos_print_receipt_button")
+                        ) {
+                            Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(17.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Print 80mm", fontSize = 12.5.sp, fontWeight = FontWeight.Black, maxLines = 1)
+                        }
+                        Button(
+                            onClick = {
+                                AtelierPrintManager.sharePosReceiptPdfToWhatsApp(
+                                    context,
+                                    shop,
+                                    sale,
+                                    items
+                                )
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = EmeraldSuccess),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(46.dp)
+                                .testTag("pos_whatsapp_pdf_button")
+                        ) {
+                            Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text("WhatsApp PDF", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        }
                     }
-                    Button(
-                        onClick = { AtelierPrintManager.printPosReceipt(context, shop, sale, items) },
-                        colors = ButtonDefaults.buttonColors(containerColor = AtelierBlue)
+                    OutlinedButton(
+                        onClick = onDismiss,
+                        border = BorderStroke(1.dp, kc.slateBorder),
+                        modifier = Modifier.fillMaxWidth().height(42.dp)
                     ) {
-                        Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Print 80mm", fontSize = 12.sp)
+                        Text("Close", fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -945,6 +980,7 @@ fun PosBillsHistoryDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val kc = LocalKifafColors.current
     var query by remember { mutableStateOf("") }
     var saleToRefund by remember { mutableStateOf<RetailSaleEntity?>(null) }
     var refundReason by remember { mutableStateOf("") }
@@ -970,7 +1006,7 @@ fun PosBillsHistoryDialog(
                 .widthIn(max = 500.dp)
                 .heightIn(max = 660.dp),
             shape = RoundedCornerShape(16.dp),
-            color = PureWhite
+            color = kc.cardBg
         ) {
             Column {
                 Row(
@@ -1020,12 +1056,12 @@ fun PosBillsHistoryDialog(
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(10.dp),
-                            color = IvoryPaper,
-                            border = BorderStroke(1.dp, SandBorder)
+                            color = kc.subtleBg,
+                            border = BorderStroke(1.dp, kc.sandBorder)
                         ) {
                             Text(
                                 "No POS bills recorded yet.",
-                                color = MutedSlate,
+                                color = kc.textMuted,
                                 textAlign = TextAlign.Center,
                                 modifier = Modifier.padding(24.dp)
                             )
@@ -1043,10 +1079,10 @@ fun PosBillsHistoryDialog(
 
                                 Surface(
                                     shape = RoundedCornerShape(12.dp),
-                                    color = IvoryPaper,
+                                    color = kc.subtleBg,
                                     border = BorderStroke(
                                         1.dp,
-                                        if (isRefunded) CrimsonError.copy(alpha = 0.6f) else SandBorder
+                                        if (isRefunded) kc.crimson.copy(alpha = 0.6f) else kc.sandBorder
                                     )
                                 ) {
                                     Column(
@@ -1063,21 +1099,21 @@ fun PosBillsHistoryDialog(
                                                     "${sale.receiptNo} • ${AtelierPrintManager.formatMoney(sale.grossTotal)}",
                                                     fontWeight = FontWeight.Black,
                                                     fontSize = 13.5.sp,
-                                                    color = NavyObsidian
+                                                    color = kc.textPrimary
                                                 )
                                                 Text(
                                                     "${AtelierPrintManager.formatDateTime(sale.dateIso)} • ${sale.paymentMode} • ${sale.staff}",
                                                     fontSize = 10.5.sp,
-                                                    color = MutedSlate
+                                                    color = kc.textMuted
                                                 )
                                             }
                                             Surface(
                                                 shape = RoundedCornerShape(999.dp),
-                                                color = if (isRefunded) CrimsonSoft else EmeraldSoft
+                                                color = if (isRefunded) kc.crimsonSoft else kc.emeraldSoft
                                             ) {
                                                 Text(
                                                     text = if (isRefunded) "REFUNDED" else "PAID",
-                                                    color = if (isRefunded) CrimsonError else EmeraldSuccess,
+                                                    color = if (isRefunded) kc.crimson else kc.emerald,
                                                     fontSize = 10.sp,
                                                     fontWeight = FontWeight.Black,
                                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
@@ -1088,7 +1124,7 @@ fun PosBillsHistoryDialog(
                                         Text(
                                             text = summaryText,
                                             fontSize = 11.sp,
-                                            color = NavyObsidian,
+                                            color = kc.textPrimary,
                                             maxLines = 2,
                                             overflow = TextOverflow.Ellipsis
                                         )
@@ -1096,7 +1132,7 @@ fun PosBillsHistoryDialog(
                                             Text(
                                                 text = "Refund Reason: ${sale.refundReason}",
                                                 fontSize = 10.5.sp,
-                                                color = CrimsonError,
+                                                color = kc.crimson,
                                                 fontWeight = FontWeight.Bold
                                             )
                                         }

@@ -90,16 +90,24 @@ class AtelierRepository(
                 )
             )
         }
-        if (dao.getCategoriesOnce().isEmpty()) {
+        val existingCategories = dao.getCategoriesOnce()
+        if (existingCategories.isEmpty()) {
             dao.upsertAllCategories(
                 listOf(
-                    CategoryEntity("cat_abayas", "Abayas", 0xFFB45309),
-                    CategoryEntity("cat_clothing", "Clothing", 0xFFBE123C),
-                    CategoryEntity("cat_accessories", "Accessories", 0xFF0D9488)
+                    CategoryEntity("cat_abayas", "Bespoke Models", 0xFFB45309),
+                    CategoryEntity("cat_readymade", "Sada / Ready-Made", 0xFF047857),
+                    CategoryEntity("cat_clothing", "Ready-Made Clothing", 0xFFBE123C),
+                    CategoryEntity("cat_accessories", "Sheila & Accessories", 0xFF0D9488)
                 )
             )
+        } else if (existingCategories.none { it.id == "cat_readymade" }) {
+            dao.upsertAllCategories(
+                listOf(CategoryEntity("cat_readymade", "Sada / Ready-Made", 0xFF047857))
+            )
         }
-        if (dao.getProductsOnce().isEmpty()) {
+
+        val existingProducts = dao.getProductsOnce()
+        if (existingProducts.isEmpty()) {
             val a1 = SketchAndImageUtils.generateSampleAbayaAssets(context, "bisht", "KFF-101")
             val a2 = SketchAndImageUtils.generateSampleAbayaAssets(context, "pearl", "KFF-102")
             val a3 = SketchAndImageUtils.generateSampleAbayaAssets(context, "linen", "KFF-103")
@@ -109,7 +117,18 @@ class AtelierRepository(
                     ProductEntity("p1", "KFF-101", "890100101", "Royal Nada Bisht", "Japanese Royal Nada", "cat_abayas", 750.0, 340.0, 5.0, 12, true, a1.first, a1.second),
                     ProductEntity("p2", "KFF-102", "890100102", "Pearl Cuff Classic", "Korean Zoom Crepe", "cat_abayas", 680.0, 290.0, 5.0, 10, true, a2.first, a2.second),
                     ProductEntity("p3", "KFF-103", "890100103", "Dubai Linen Open", "Premium Emirati Linen", "cat_abayas", 590.0, 245.0, 5.0, 8, true, a3.first, a3.second),
-                    ProductEntity("p4", "KFF-104", "890100104", "Velvet Trim Formal", "Silk Velvet & Crepe", "cat_abayas", 820.0, 390.0, 5.0, 6, true, a4.first, a4.second)
+                    ProductEntity("p4", "KFF-104", "890100104", "Velvet Trim Formal", "Silk Velvet & Crepe", "cat_abayas", 820.0, 390.0, 5.0, 6, true, a4.first, a4.second),
+                    ProductEntity("rm1", "RM-101", "890200101", "Sada Royal Nida Ready-Made", "Japanese Royal Nida", "cat_readymade", 220.0, 110.0, 5.0, 20, true, "", ""),
+                    ProductEntity("rm2", "RM-102", "890200102", "Sada Emirati Linen Ready-Made", "Emirati Linen", "cat_readymade", 260.0, 130.0, 5.0, 16, true, "", ""),
+                    ProductEntity("rm3", "RM-103", "890200103", "Sada Classic Medina Sheila", "Medina Silk", "cat_accessories", 65.0, 28.0, 5.0, 30, true, "", "")
+                )
+            )
+        } else if (existingProducts.none { it.categoryId != "cat_abayas" }) {
+            dao.upsertAllProducts(
+                listOf(
+                    ProductEntity("rm1", "RM-101", "890200101", "Sada Royal Nida Ready-Made", "Japanese Royal Nida", "cat_readymade", 220.0, 110.0, 5.0, 20, true, "", ""),
+                    ProductEntity("rm2", "RM-102", "890200102", "Sada Emirati Linen Ready-Made", "Emirati Linen", "cat_readymade", 260.0, 130.0, 5.0, 16, true, "", ""),
+                    ProductEntity("rm3", "RM-103", "890200103", "Sada Classic Medina Sheila", "Medina Silk", "cat_accessories", 65.0, 28.0, 5.0, 30, true, "", "")
                 )
             )
         }
@@ -368,6 +387,7 @@ class AtelierRepository(
             "staff" to order.staff,
             "deliveryDate" to order.deliveryDate,
             "date" to order.dateIso,
+            "createdAtMillis" to order.createdAtMillis,
             "netTotal" to String.format(Locale.US, "%.2f", order.netTotal),
             "vat" to String.format(Locale.US, "%.2f", order.vat),
             "grossTotal" to String.format(Locale.US, "%.2f", order.grossTotal),
@@ -389,10 +409,16 @@ class AtelierRepository(
         order: OrderEntity,
         abayas: List<BespokeAbayaItem>,
         nextTailorPointer: Int,
-        webhookUrl: String
+        webhookUrl: String,
+        nextOrderNumber: Int? = null
     ): Result<Unit> {
         val currentSettings = dao.getShopSettings() ?: ShopSettingsEntity()
-        dao.upsertShopSettings(currentSettings.copy(tailorPointer = nextTailorPointer))
+        dao.upsertShopSettings(
+            currentSettings.copy(
+                tailorPointer = nextTailorPointer,
+                nextOrderNumber = nextOrderNumber ?: currentSettings.nextOrderNumber
+            )
+        )
         dao.upsertOrder(order)
         return cloudSync.pushPayloadDetailed(webhookUrl, buildBespokeOrderPayload(order, abayas))
     }
@@ -557,7 +583,8 @@ class AtelierRepository(
         }
         val models = c.modelsSummary.split(",").map { it.trim() }.filter { it.isNotEmpty() }
         if (models.isEmpty()) return emptyList()
-        val eachPrice = if (c.netTotal > 0.0) c.netTotal / models.size else 0.0
+        val grossBase = if (c.grossTotal > 0.0) c.grossTotal else c.netTotal
+        val eachPrice = if (grossBase > 0.0) grossBase / models.size else 0.0
         return models.map { model ->
             BespokeAbayaItem(
                 modelNumber = model,
@@ -682,7 +709,7 @@ class AtelierRepository(
                     continue
                 }
                 val ex = existingOrders[key]
-                val createdMillis = parseIsoMillis(c.dateIso)
+                val createdMillis = c.createdAtMillis.takeIf { it > 0L } ?: parseIsoMillis(c.dateIso)
                 if (ex == null) {
                     val items = materializeCloudAbayas(c)
                     val newOrder = OrderEntity(
@@ -723,8 +750,14 @@ class AtelierRepository(
                     } else {
                         ex.abayasJson
                     }
+                    val resolvedCreatedMillis = when {
+                        c.createdAtMillis > 0L -> c.createdAtMillis
+                        ex.createdAtMillis > 0L -> ex.createdAtMillis
+                        else -> createdMillis
+                    }
                     existingOrders[key] = ex.copy(
                         status = mergedStatus,
+                        createdAtMillis = resolvedCreatedMillis,
                         advancePaid = if (isDelivered) ex.grossTotal else ex.advancePaid,
                         balanceDue = if (isDelivered || isRefunded) 0.0 else ex.balanceDue,
                         deliveredDateIso = ex.deliveredDateIso ?: c.deliveredDateIso,
@@ -755,7 +788,7 @@ class AtelierRepository(
                     val newSale = RetailSaleEntity(
                         receiptNo = cs.receiptNo,
                         dateIso = cs.dateIso.ifEmpty { "2026-01-01T00:00:00" },
-                        createdAtMillis = parseIsoMillis(cs.dateIso),
+                        createdAtMillis = parseIsoMillis(cs.dateIso).takeIf { it > 0L } ?: System.currentTimeMillis(),
                         staff = cs.staff,
                         paymentMode = cs.paymentMode,
                         itemsJson = serializeCartItems(cs.items),
@@ -803,7 +836,7 @@ class AtelierRepository(
                         notes = ce.notes,
                         staff = ce.staff,
                         dateIso = ce.dateIso.ifEmpty { "2026-01-01T00:00:00" },
-                        createdAtMillis = parseIsoMillis(ce.dateIso)
+                        createdAtMillis = parseIsoMillis(ce.dateIso).takeIf { it > 0L } ?: System.currentTimeMillis()
                     )
                     pulledNewCount++
                 }
@@ -955,11 +988,35 @@ class AtelierRepository(
     }
 
     private fun parseIsoMillis(iso: String): Long {
-        if (iso.isBlank()) return System.currentTimeMillis()
-        return runCatching {
-            val clean = iso.replace("Z", "").take(19)
-            SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).parse(clean)?.time
-                ?: System.currentTimeMillis()
-        }.getOrDefault(System.currentTimeMillis())
+        val raw = iso.trim()
+        if (raw.isEmpty()) return 0L
+        val utcTz = java.util.TimeZone.getTimeZone("UTC")
+        if (raw.endsWith("Z", ignoreCase = true) || raw.endsWith("+00:00")) {
+            val cleanUtc = raw.removeSuffix("Z").removeSuffix("z").removeSuffix("+00:00")
+            val utcPatterns = listOf("yyyy-MM-dd'T'HH:mm:ss.SSS", "yyyy-MM-dd'T'HH:mm:ss")
+            for (pattern in utcPatterns) {
+                val parsed = runCatching {
+                    SimpleDateFormat(pattern, Locale.US).apply {
+                        timeZone = utcTz
+                        isLenient = false
+                    }.parse(cleanUtc.take(pattern.replace("'", "").length))?.time
+                }.getOrNull()
+                if (parsed != null) return parsed
+            }
+        }
+        val localPatterns = listOf(
+            "yyyy-MM-dd'T'HH:mm:ss.SSS",
+            "yyyy-MM-dd'T'HH:mm:ss",
+            "yyyy-MM-dd HH:mm:ss",
+            "yyyy-MM-dd"
+        )
+        for (pattern in localPatterns) {
+            val clean = if (pattern == "yyyy-MM-dd") raw.take(10) else raw.take(pattern.replace("'", "").length)
+            val parsed = runCatching {
+                SimpleDateFormat(pattern, Locale.US).apply { isLenient = false }.parse(clean)?.time
+            }.getOrNull()
+            if (parsed != null) return parsed
+        }
+        return 0L
     }
 }

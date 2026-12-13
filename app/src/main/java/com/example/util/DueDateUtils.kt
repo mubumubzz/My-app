@@ -1,7 +1,9 @@
 package com.example.util
 
+import android.content.Context
 import com.example.data.OrderEntity
 import com.example.data.OrderStatus
+import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -23,6 +25,22 @@ data class OrderDueInfo(
     val formattedDueDate: String
 )
 
+data class WeeklyReminderRecord(
+    val lastSentMillis: Long,
+    val count: Int
+)
+
+data class WeeklyPendingOrderInfo(
+    val order: OrderEntity,
+    val daysWaiting: Int,
+    val weeksWaiting: Int,
+    val isReadyUncollected: Boolean,
+    val lastReminderMillis: Long?,
+    val reminderCount: Int,
+    val isWeeklyReminderDue: Boolean,
+    val formattedDueDate: String
+)
+
 data class OrderProgressStats(
     val totalOrders: Int,
     val completedOrders: Int,
@@ -35,16 +53,114 @@ data class OrderProgressStats(
     val allPendingByDueDate: List<OrderDueInfo>
 )
 
+object WeeklyReminderStore {
+    private const val PREF_NAME = "kifaf_weekly_reminders"
+    private const val KEY_RECORDS = "records_json"
+
+    fun getMap(context: Context): Map<String, WeeklyReminderRecord> {
+        val raw = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_RECORDS, null).orEmpty()
+        if (raw.isBlank()) return emptyMap()
+        return runCatching {
+            val obj = JSONObject(raw)
+            buildMap {
+                val keys = obj.keys()
+                while (keys.hasNext()) {
+                    val key = keys.next()
+                    val rec = obj.optJSONObject(key) ?: continue
+                    val ts = rec.optLong("lastSentMillis", 0L)
+                    val cnt = rec.optInt("count", 0)
+                    if (ts > 0L || cnt > 0) {
+                        put(key, WeeklyReminderRecord(ts, cnt))
+                    }
+                }
+            }
+        }.getOrDefault(emptyMap())
+    }
+
+    fun saveMap(context: Context, map: Map<String, WeeklyReminderRecord>) {
+        val obj = JSONObject()
+        map.forEach { (inv, rec) ->
+            obj.put(
+                inv,
+                JSONObject().apply {
+                    put("lastSentMillis", rec.lastSentMillis)
+                    put("count", rec.count)
+                }
+            )
+        }
+        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_RECORDS, obj.toString())
+            .apply()
+    }
+
+    fun recordReminderSent(
+        context: Context,
+        invoiceNo: String,
+        nowMillis: Long = System.currentTimeMillis()
+    ): Map<String, WeeklyReminderRecord> {
+        val key = invoiceNo.trim()
+        if (key.isEmpty()) return getMap(context)
+        val current = getMap(context).toMutableMap()
+        val prev = current[key]
+        current[key] = WeeklyReminderRecord(
+            lastSentMillis = nowMillis,
+            count = (prev?.count ?: 0) + 1
+        )
+        saveMap(context, current)
+        return current
+    }
+
+    fun exportJsonObject(context: Context): JSONObject {
+        val obj = JSONObject()
+        getMap(context).forEach { (inv, rec) ->
+            obj.put(
+                inv,
+                JSONObject().apply {
+                    put("lastSentMillis", rec.lastSentMillis)
+                    put("count", rec.count)
+                }
+            )
+        }
+        return obj
+    }
+
+    fun importJsonObject(context: Context, obj: JSONObject?) {
+        if (obj == null) return
+        val merged = getMap(context).toMutableMap()
+        val keys = obj.keys()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            val rec = obj.optJSONObject(key) ?: continue
+            val ts = rec.optLong("lastSentMillis", 0L)
+            val cnt = rec.optInt("count", 0)
+            val existing = merged[key]
+            if (existing == null || ts >= existing.lastSentMillis) {
+                merged[key] = WeeklyReminderRecord(
+                    lastSentMillis = maxOf(ts, existing?.lastSentMillis ?: 0L),
+                    count = maxOf(cnt, existing?.count ?: 0)
+                )
+            }
+        }
+        saveMap(context, merged)
+    }
+}
+
 object DueDateUtils {
 
-    private fun startOfTodayMillis(): Long {
-        val cal = Calendar.getInstance()
-        cal.set(Calendar.HOUR_OF_DAY, 0)
-        cal.set(Calendar.MINUTE, 0)
-        cal.set(Calendar.SECOND, 0)
-        cal.set(Calendar.MILLISECOND, 0)
+    private fun startOfDayMillis(millis: Long): Long {
+        val cal = Calendar.getInstance().apply {
+            timeInMillis = millis
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
         return cal.timeInMillis
     }
+
+    private fun startOfTodayMillis(): Long = startOfDayMillis(System.currentTimeMillis())
 
     fun parseDeliveryDateMillis(raw: String?): Long? {
         val text = raw?.trim().orEmpty()
@@ -57,14 +173,7 @@ object DueDateUtils {
                 SimpleDateFormat(pattern, Locale.US).apply { isLenient = false }.parse(datePart)
             }.getOrNull()
             if (parsed != null) {
-                val cal = Calendar.getInstance().apply {
-                    time = parsed
-                    set(Calendar.HOUR_OF_DAY, 0)
-                    set(Calendar.MINUTE, 0)
-                    set(Calendar.SECOND, 0)
-                    set(Calendar.MILLISECOND, 0)
-                }
-                return cal.timeInMillis
+                return startOfDayMillis(parsed.time)
             }
         }
         return null
@@ -112,6 +221,53 @@ object DueDateUtils {
         )
     }
 
+    fun findWeeklyPendingOrders(
+        orders: List<OrderEntity>,
+        reminderMap: Map<String, WeeklyReminderRecord>,
+        nowMillis: Long = System.currentTimeMillis()
+    ): List<WeeklyPendingOrderInfo> {
+        val todayMs = startOfDayMillis(nowMillis)
+        val weekMillis = 7L * 86_400_000L
+        return orders
+            .asSequence()
+            .filter { it.status != OrderStatus.DELIVERED && it.status != OrderStatus.REFUNDED }
+            .mapNotNull { order ->
+                val dueMs = parseDeliveryDateMillis(order.deliveryDate)
+                val daysPastDue = if (dueMs != null) {
+                    kotlin.math.round((todayMs - dueMs).toDouble() / 86_400_000.0).toInt()
+                } else {
+                    0
+                }
+                val createdDayMs = startOfDayMillis(order.createdAtMillis)
+                val daysSinceCreated = kotlin.math.round((todayMs - createdDayMs).toDouble() / 86_400_000.0).toInt()
+                val isReadyUncollected = order.status == OrderStatus.READY_FOR_DISPATCH
+
+                val qualifies = daysPastDue >= 7 || (isReadyUncollected && daysSinceCreated >= 7)
+                if (!qualifies) return@mapNotNull null
+
+                val daysWaiting = if (daysPastDue >= 7) daysPastDue else daysSinceCreated
+                val weeksWaiting = (daysWaiting / 7).coerceAtLeast(1)
+                val rec = reminderMap[order.invoiceNo]
+                val isWeeklyReminderDue = rec == null || (nowMillis - rec.lastSentMillis) >= weekMillis
+
+                WeeklyPendingOrderInfo(
+                    order = order,
+                    daysWaiting = daysWaiting,
+                    weeksWaiting = weeksWaiting,
+                    isReadyUncollected = isReadyUncollected,
+                    lastReminderMillis = rec?.lastSentMillis,
+                    reminderCount = rec?.count ?: 0,
+                    isWeeklyReminderDue = isWeeklyReminderDue,
+                    formattedDueDate = formatShortDate(order.deliveryDate)
+                )
+            }
+            .sortedWith(
+                compareByDescending<WeeklyPendingOrderInfo> { it.daysWaiting }
+                    .thenByDescending { it.isReadyUncollected }
+            )
+            .toList()
+    }
+
     fun computeOrderProgressStats(orders: List<OrderEntity>): OrderProgressStats {
         val active = orders.filter { it.status != OrderStatus.REFUNDED }
         val completed = active.count { it.status == OrderStatus.DELIVERED }
@@ -139,4 +295,35 @@ object DueDateUtils {
             allPendingByDueDate = pendingDueList
         )
     }
+
+    private val ffOrNumericRegex = Regex("^(?:FF-\\d{4}-)?(\\d+)$", RegexOption.IGNORE_CASE)
+    private val trailingDigitsRegex = Regex("(\\d+)$")
+
+    fun extractBillSeqNumber(invoiceNo: String?): Int {
+        val clean = invoiceNo?.trim().orEmpty()
+        if (clean.isEmpty()) return -1
+        val m1 = ffOrNumericRegex.find(clean)
+        if (m1 != null) {
+            return m1.groupValues[1].toIntOrNull() ?: -1
+        }
+        val m2 = trailingDigitsRegex.find(clean)
+        return m2?.groupValues?.getOrNull(1)?.toIntOrNull() ?: -1
+    }
+
+    fun formatFfInvoiceNo(
+        seqNum: Int,
+        year: Int = Calendar.getInstance().get(Calendar.YEAR)
+    ): String {
+        val safeSeq = seqNum.coerceAtLeast(1)
+        return "FF-$year-$safeSeq"
+    }
+
+    val orderNewestFirstComparator: Comparator<OrderEntity> = Comparator { a, b ->
+        val tsCmp = b.createdAtMillis.compareTo(a.createdAtMillis)
+        if (tsCmp != 0) return@Comparator tsCmp
+        val seqCmp = extractBillSeqNumber(b.invoiceNo).compareTo(extractBillSeqNumber(a.invoiceNo))
+        if (seqCmp != 0) return@Comparator seqCmp
+        b.invoiceNo.compareTo(a.invoiceNo, ignoreCase = true)
+    }
 }
+

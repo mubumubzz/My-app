@@ -16,29 +16,65 @@
     --gold: #C5A059;
     --gold-dark: #A17F3D;
     --gold-light: #E6C88B;
+    --gold-text: #A17F3D;
     --alabaster: #F4F1EA;
     --ivory: #FAF8F5;
     --white: #FFFFFF;
+    --text: #0F172A;
+    --text-sub: #334155;
     --muted: #64748B;
     --sand: #E2DDD5;
     --slate-border: #CBD5E1;
     --blue: #1D4ED8;
+    --blue-text: #1D4ED8;
     --blue-soft: #EFF6FF;
     --emerald: #059669;
+    --emerald-text: #065F46;
+    --emerald-border: #86EFAC;
     --emerald-soft: #ECFDF5;
     --crimson: #DC2626;
+    --crimson-text: #991B1B;
+    --crimson-border: #FCA5A5;
     --crimson-soft: #FEF2F2;
     --amber: #D97706;
+    --amber-text: #92400E;
     --amber-soft: #FFFBEB;
+    --pill-bg: #FFFFFF;
+    --input-bg: #FFFFFF;
     --radius: 14px;
     --shadow: 0 4px 14px rgba(15, 23, 42, 0.06);
+  }
+
+  html[data-theme="dark"] {
+    --alabaster: #0B1120;
+    --ivory: #172235;
+    --white: #11192B;
+    --gold-text: #E6C88B;
+    --text: #F8FAFC;
+    --text-sub: #CBD5E1;
+    --muted: #94A3B8;
+    --sand: #2A364F;
+    --slate-border: #334155;
+    --blue-text: #93C5FD;
+    --blue-soft: #172554;
+    --emerald-text: #6EE7B7;
+    --emerald-border: #10B981;
+    --emerald-soft: #064E3B;
+    --crimson-text: #FCA5A5;
+    --crimson-border: #F87171;
+    --crimson-soft: #450A0A;
+    --amber-text: #FCD34D;
+    --amber-soft: #3B2F13;
+    --pill-bg: #172235;
+    --input-bg: #0F172A;
+    --shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
   }
 
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body {
     margin: 0; padding: 0;
     background: var(--alabaster);
-    color: var(--navy);
+    color: var(--text);
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
     font-size: 14px;
     line-height: 1.4;
@@ -120,13 +156,13 @@
     display: flex; flex-direction: column; height: 100vh; height: 100dvh; overflow: hidden;
   }
   header.topbar {
-    background: var(--navy); color: var(--white);
+    background: var(--navy); color: #FFFFFF;
     border-bottom: 2.5px solid var(--gold);
     padding: 8px 14px;
-    display: flex; align-items: center; justify-content: space-between; gap: 10px;
-    flex-shrink: 0; z-index: 40;
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    flex-shrink: 0; z-index: 40; flex-wrap: wrap;
   }
-  .brand-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .brand-left { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1 1 auto; }
   .brand-logo {
     width: 42px; height: 42px; border-radius: 10px; overflow: hidden;
     border: 1.5px solid var(--gold); background: #EADCC5; flex-shrink: 0;
@@ -135,23 +171,23 @@
   .brand-logo img, .brand-logo svg { width: 100%; height: 100%; object-fit: cover; }
   .brand-titles { min-width: 0; }
   .brand-titles h1 {
-    margin: 0; font-size: 14.5px; font-weight: 900; letter-spacing: 0.4px;
+    margin: 0; font-size: 14.5px; font-weight: 900; letter-spacing: 0.4px; color: #FFFFFF;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
   .brand-titles .sub {
     font-size: 11px; color: var(--gold-light);
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
-  .topbar-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+  .topbar-actions { display: flex; align-items: center; gap: 5px; flex-shrink: 0; flex-wrap: wrap; }
   .hdr-icon-btn {
-    min-width: 38px; height: 38px; padding: 0 10px; border-radius: 10px;
+    min-width: 36px; height: 36px; padding: 0 9px; border-radius: 10px;
     background: rgba(255,255,255,0.08); color: var(--gold-light);
-    font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; gap: 5px;
+    font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; gap: 4px;
   }
   .hdr-icon-btn:hover { background: rgba(197,160,89,0.22); }
   .staff-avatar-btn {
     width: 36px; height: 36px; border-radius: 50%;
-    background: var(--gold-dark); color: var(--white);
+    background: var(--gold-dark); color: #FFFFFF;
     border: 1.5px solid rgba(255,255,255,0.85);
     font-weight: 900; font-size: 13px;
     display: inline-flex; align-items: center; justify-content: center;
@@ -202,14 +238,14 @@
 
   /* COMMON CARDS & CONTROLS */
   .card {
-    background: var(--white); border: 1px solid var(--sand);
+    background: var(--white); border: 1px solid var(--sand); color: var(--text);
     border-radius: var(--radius); padding: 14px; box-shadow: var(--shadow);
   }
   .card.gold-border { border: 1.5px solid var(--gold); }
   .card.navy-hero {
-    background: var(--navy); color: var(--white); border: 1.5px solid var(--gold);
+    background: var(--navy); color: #FFFFFF; border: 1.5px solid var(--gold);
   }
-  .section-title { margin: 0; font-size: 15.5px; font-weight: 900; color: var(--navy); }
+  .section-title { margin: 0; font-size: 15.5px; font-weight: 900; color: var(--text); }
   .muted { color: var(--muted); font-size: 12px; }
 
   .btn {
@@ -221,46 +257,46 @@
   .btn:active { transform: scale(0.98); }
   .btn:disabled { opacity: 0.45; cursor: not-allowed; }
   .btn-sm { min-height: 34px; padding: 5px 10px; font-size: 11.5px; border-radius: 8px; }
-  .btn-gold { background: var(--gold-dark); color: var(--white); }
-  .btn-blue { background: var(--blue); color: var(--white); }
-  .btn-emerald { background: var(--emerald); color: var(--white); }
-  .btn-crimson { background: var(--crimson); color: var(--white); }
-  .btn-navy { background: var(--navy); color: var(--white); }
+  .btn-gold { background: var(--gold-dark); color: #FFFFFF; }
+  .btn-blue { background: var(--blue); color: #FFFFFF; }
+  .btn-emerald { background: var(--emerald); color: #FFFFFF; }
+  .btn-crimson { background: var(--crimson); color: #FFFFFF; }
+  .btn-navy { background: var(--navy); color: #FFFFFF; }
   .btn-outline {
-    background: var(--white); color: var(--navy); border: 1.2px solid var(--slate-border);
+    background: var(--pill-bg); color: var(--text); border: 1.2px solid var(--slate-border);
   }
-  .btn-outline-blue { background: var(--white); color: var(--blue); border: 1.2px solid var(--blue); }
-  .btn-outline-crimson { background: var(--white); color: var(--crimson); border: 1.2px solid var(--crimson); }
-  .btn-outline-emerald { background: var(--white); color: var(--emerald); border: 1.2px solid var(--emerald); }
-  .btn-outline-gold { background: var(--white); color: var(--gold-dark); border: 1.2px solid var(--gold); }
+  .btn-outline-blue { background: var(--pill-bg); color: var(--blue-text); border: 1.2px solid var(--blue-text); }
+  .btn-outline-crimson { background: var(--pill-bg); color: var(--crimson-text); border: 1.2px solid var(--crimson-text); }
+  .btn-outline-emerald { background: var(--pill-bg); color: var(--emerald-text); border: 1.2px solid var(--emerald); }
+  .btn-outline-gold { background: var(--pill-bg); color: var(--gold-text); border: 1.2px solid var(--gold); }
 
   .pill-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
   .pill {
     padding: 6px 12px; border-radius: 999px; font-size: 12px; font-weight: 700;
-    background: var(--white); color: var(--navy); border: 1px solid var(--slate-border);
+    background: var(--pill-bg); color: var(--text); border: 1px solid var(--slate-border);
     display: inline-flex; align-items: center; gap: 5px;
   }
-  .pill.active { background: var(--blue); color: var(--white); border-color: var(--blue); }
+  .pill.active { background: var(--blue); color: #FFFFFF; border-color: var(--blue); }
   .pill.gold.active { background: var(--gold); color: var(--navy); border-color: var(--gold-dark); }
 
   .badge {
     display: inline-flex; align-items: center; gap: 4px;
     padding: 2px 8px; border-radius: 999px; font-size: 10.5px; font-weight: 800;
   }
-  .badge-gold { background: var(--amber-soft); color: var(--gold-dark); border: 1px solid var(--gold); }
-  .badge-blue { background: var(--blue-soft); color: var(--blue); }
-  .badge-emerald { background: var(--emerald-soft); color: var(--emerald); border: 1px solid #A7F3D0; }
-  .badge-crimson { background: var(--crimson-soft); color: var(--crimson); border: 1px solid #FECACA; }
-  .badge-amber { background: var(--amber-soft); color: var(--amber); }
+  .badge-gold { background: var(--amber-soft); color: var(--gold-text); border: 1px solid var(--gold); }
+  .badge-blue { background: var(--blue-soft); color: var(--blue-text); }
+  .badge-emerald { background: var(--emerald-soft); color: var(--emerald-text); border: 1px solid var(--emerald-border); }
+  .badge-crimson { background: var(--crimson-soft); color: var(--crimson-text); border: 1px solid var(--crimson-border); }
+  .badge-amber { background: var(--amber-soft); color: var(--amber-text); }
 
   .field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
   .field label { font-size: 11px; font-weight: 800; color: var(--muted); text-transform: uppercase; letter-spacing: 0.3px; }
   .input, select.input, textarea.input {
     width: 100%; padding: 9px 11px; border-radius: 10px;
-    border: 1.2px solid var(--slate-border); background: var(--white); color: var(--navy);
+    border: 1.2px solid var(--slate-border); background: var(--input-bg); color: var(--text);
     font-size: 13px; font-weight: 600; outline: none;
   }
-  .input:focus { border-color: var(--blue); box-shadow: 0 0 0 2px rgba(29,78,216,0.12); }
+  .input:focus { border-color: var(--blue); box-shadow: 0 0 0 2px rgba(29,78,216,0.18); }
 
   .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
@@ -275,13 +311,13 @@
   @media (max-width: 960px) { .pos-layout { grid-template-columns: 1fr; } }
   .product-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(175px, 1fr)); gap: 10px; }
   .prod-card {
-    background: var(--ivory); border: 1.2px solid var(--sand); border-radius: 12px;
+    background: var(--ivory); border: 1.2px solid var(--sand); border-radius: 12px; color: var(--text);
     padding: 10px; display: flex; flex-direction: column; gap: 7px;
     transition: border-color 0.14s ease, transform 0.1s ease; cursor: pointer;
   }
   .prod-card:hover { border-color: var(--gold); transform: translateY(-1px); }
   .prod-thumb {
-    width: 100%; height: 105px; background: var(--white); border-radius: 9px;
+    width: 100%; height: 105px; background: #FFFFFF; border-radius: 9px;
     border: 1px solid var(--sand); display: flex; align-items: center; justify-content: center; overflow: hidden;
   }
   .prod-thumb img { width: 100%; height: 100%; object-fit: contain; }
@@ -297,7 +333,7 @@
   }
   .draw-canvas-wrap {
     position: relative; width: 100%; aspect-ratio: 1 / 1; max-height: 290px;
-    background: var(--white); touch-action: none; user-select: none; overflow: hidden;
+    background: #FFFFFF; color: #0F172A; touch-action: none; user-select: none; overflow: hidden;
     -webkit-user-select: none; -webkit-touch-callout: none;
   }
   .draw-zoom-stage {
@@ -323,28 +359,28 @@
   .kpi-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
   @media (max-width: 720px) { .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   .kpi-card {
-    background: var(--white); border: 1px solid var(--sand); border-radius: 12px; padding: 12px;
+    background: var(--white); border: 1px solid var(--sand); color: var(--text); border-radius: 12px; padding: 12px;
   }
   .kpi-label { font-size: 10px; font-weight: 800; color: var(--muted); text-transform: uppercase; }
-  .kpi-val { font-size: 17px; font-weight: 900; margin: 4px 0 2px; }
+  .kpi-val { font-size: 17px; font-weight: 900; margin: 4px 0 2px; color: var(--text); }
   .kpi-sub { font-size: 10.5px; color: var(--muted); }
 
   /* MODALS */
   .modal-backdrop {
     position: fixed; inset: 0; z-index: 800;
-    background: rgba(15, 23, 42, 0.65); backdrop-filter: blur(2px);
+    background: rgba(15, 23, 42, 0.72); backdrop-filter: blur(2px);
     display: flex; align-items: center; justify-content: center; padding: 14px;
   }
   .modal-box {
-    background: var(--white); border-radius: 16px; width: 100%; max-width: 580px;
+    background: var(--white); color: var(--text); border: 1px solid var(--sand); border-radius: 16px; width: 100%; max-width: 580px;
     max-height: 90vh; display: flex; flex-direction: column; overflow: hidden;
-    box-shadow: 0 24px 60px rgba(0,0,0,0.35);
+    box-shadow: 0 24px 60px rgba(0,0,0,0.45);
   }
   .modal-box.wide { max-width: 820px; }
   .modal-head {
     padding: 13px 16px; border-bottom: 1px solid var(--sand);
     display: flex; align-items: center; justify-content: space-between; gap: 10px;
-    background: var(--ivory);
+    background: var(--ivory); color: var(--text);
   }
   .modal-head h3 { margin: 0; font-size: 15px; font-weight: 900; }
   .modal-body { padding: 16px; overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 12px; }
@@ -352,13 +388,21 @@
     padding: 12px 16px; border-top: 1px solid var(--sand); background: var(--ivory);
     display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap;
   }
+  .modal-foot-stack {
+    padding: 12px 16px; border-top: 1px solid var(--sand); background: var(--ivory);
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .modal-foot-row {
+    display: flex; gap: 8px; flex-wrap: wrap; align-items: center;
+  }
+  .modal-foot-row > .btn { flex: 1; min-width: 112px; }
 
   /* DROPDOWN SUGGESTIONS */
   .suggest-wrap { position: relative; }
   .suggest-list {
     position: absolute; left: 0; right: 0; top: 100%; z-index: 60; margin-top: 4px;
-    background: var(--white); border: 1.5px solid var(--gold); border-radius: 12px;
-    box-shadow: 0 12px 30px rgba(15,23,42,0.18); max-height: 230px; overflow-y: auto;
+    background: var(--white); color: var(--text); border: 1.5px solid var(--gold); border-radius: 12px;
+    box-shadow: 0 12px 30px rgba(15,23,42,0.28); max-height: 230px; overflow-y: auto;
   }
   .suggest-item {
     padding: 9px 12px; border-bottom: 1px solid var(--sand); cursor: pointer;
@@ -372,7 +416,7 @@
     z-index: 990; display: flex; flex-direction: column; gap: 6px; pointer-events: none;
   }
   .toast-item {
-    background: var(--navy); color: var(--white); border: 1px solid var(--gold);
+    background: var(--navy); color: #FFFFFF; border: 1px solid var(--gold);
     padding: 9px 16px; border-radius: 999px; font-size: 12.5px; font-weight: 700;
     box-shadow: 0 8px 24px rgba(0,0,0,0.3);
   }
@@ -401,6 +445,26 @@
     background: #EF4444; box-shadow: 0 0 8px rgba(239,68,68,0.95);
     animation: scanLaser 2s ease-in-out infinite; pointer-events: none;
   }
+
+  /* CRISP WHITE PAPER PREVIEW (IN BOTH LIGHT & DARK MODES) */
+  .print-paper,
+  .print-paper .print-doc,
+  .print-paper .print-table th,
+  .print-paper .print-table td {
+    background: #FFFFFF !important;
+    color: #0F172A !important;
+  }
+  .print-paper {
+    border: 1px solid #CBD5E1; border-radius: 12px; padding: 12px;
+    max-height: 430px; overflow-y: auto;
+  }
+  .print-paper .muted { color: #64748B !important; }
+  .print-paper .print-doc {
+    border: 1.5px solid #0F172A; padding: 12px; margin-bottom: 12px; border-radius: 8px;
+  }
+  .print-paper .print-table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 11.5px; }
+  .print-paper .print-table th, .print-paper .print-table td { border: 1px solid #CBD5E1; padding: 5px 7px; text-align: left; }
+  .print-paper .print-table th { background: #F1F5F9 !important; font-weight: 800; }
 
   /* PRINT DOCUMENT SHEET */
   #print-sheet { display: none; }
@@ -440,6 +504,13 @@
     .print-table th { background: #F1F5F9 !important; font-weight: 800; }
   }
 </style>
+<script>
+  try {
+    if (localStorage.getItem('kifaf_theme_mode') === 'dark') {
+      document.documentElement.setAttribute('data-theme', 'dark');
+    }
+  } catch (e) {}
+</script>
 </head>
 <body>
 
@@ -491,6 +562,8 @@
       </div>
     </div>
     <div class="topbar-actions">
+      <button class="hdr-icon-btn" id="hdr-clients-btn" onclick="app.openCustomerDirectoryModal()" title="Customer Details & Directory">👥 Clients</button>
+      <button class="hdr-icon-btn" id="hdr-theme-btn" onclick="app.toggleTheme()" title="Switch Light / Dark Mode">🌙</button>
       <div class="hdr-notif-wrap">
         <button class="hdr-icon-btn" id="hdr-intercom-btn" onclick="app.openIntercomModal()" title="Atelier Intercom (Salesman ↔ Cutting Master)">📞</button>
         <span class="hdr-notif-badge hidden" id="hdr-intercom-badge">0</span>
@@ -531,8 +604,53 @@
 (() => {
   const STORAGE_KEY = 'kifaf_couture_atelier_web_v1';
   const SESSION_KEY = 'kifaf_couture_session_v1';
+  const THEME_KEY = 'kifaf_theme_mode';
   let justHydratedSnapshot = false;
   let isSyncingNow = false;
+
+  function isDarkTheme() {
+    return document.documentElement.getAttribute('data-theme') === 'dark';
+  }
+  function applyTheme(isDark, persist = true) {
+    document.documentElement.setAttribute('data-theme', isDark ? 'dark' : 'light');
+    if (persist) {
+      try { localStorage.setItem(THEME_KEY, isDark ? 'dark' : 'light'); } catch (e) {}
+    }
+    const btn = document.getElementById('hdr-theme-btn');
+    if (btn) {
+      btn.textContent = isDark ? '☀️' : '🌙';
+      btn.title = isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode';
+    }
+  }
+  try {
+    applyTheme(localStorage.getItem(THEME_KEY) === 'dark', false);
+  } catch (e) {}
+
+  function round2(v) {
+    return Math.round(((Number(v) || 0) + Number.EPSILON) * 100) / 100;
+  }
+
+  function extractBillSeq(inv) {
+    const clean = String(inv || '').trim();
+    if (!clean) return -1;
+    const m1 = clean.match(/^(?:FF-\d{4}-)?(\d+)$/i);
+    if (m1) return parseInt(m1[1], 10) || -1;
+    const m2 = clean.match(/(\d+)$/);
+    return m2 ? (parseInt(m2[1], 10) || -1) : -1;
+  }
+
+  function formatFfInvoiceNo(seqNum, year = new Date().getFullYear()) {
+    const safeSeq = Math.max(1, parseInt(seqNum, 10) || 1);
+    return `FF-${year}-${safeSeq}`;
+  }
+
+  function compareOrdersNewestFirst(a, b) {
+    const tsDiff = (Number(b?.createdAtMillis) || 0) - (Number(a?.createdAtMillis) || 0);
+    if (tsDiff !== 0) return tsDiff;
+    const seqDiff = extractBillSeq(b?.invoiceNo) - extractBillSeq(a?.invoiceNo);
+    if (seqDiff !== 0) return seqDiff;
+    return String(b?.invoiceNo || '').localeCompare(String(a?.invoiceNo || ''), undefined, { sensitivity: 'base' });
+  }
 
   const DEFAULT_WEBHOOK = 'https://script.google.com/macros/s/AKfycbySO0xDMdOHCj7ZCg4J7PTX2WEqzAwg1EQOp4_hO2-lix4YWy1OErchekuoNtpmc1QB/exec';
 
@@ -556,7 +674,10 @@
     { id: 'p1', modelNumber: 'KFF-101', barcode: '890100101', name: 'Royal Nada Bisht', fabric: 'Japanese Royal Nada', categoryId: 'cat_abayas', sellPrice: 750, costPrice: 340, stock: 12, variant: 'bisht' },
     { id: 'p2', modelNumber: 'KFF-102', barcode: '890100102', name: 'Pearl Cuff Classic', fabric: 'Korean Zoom Crepe', categoryId: 'cat_abayas', sellPrice: 680, costPrice: 290, stock: 10, variant: 'pearl' },
     { id: 'p3', modelNumber: 'KFF-103', barcode: '890100103', name: 'Dubai Linen Open', fabric: 'Premium Emirati Linen', categoryId: 'cat_abayas', sellPrice: 590, costPrice: 245, stock: 8, variant: 'linen' },
-    { id: 'p4', modelNumber: 'KFF-104', barcode: '890100104', name: 'Velvet Trim Formal', fabric: 'Silk Velvet & Crepe', categoryId: 'cat_abayas', sellPrice: 820, costPrice: 390, stock: 6, variant: 'velvet' }
+    { id: 'p4', modelNumber: 'KFF-104', barcode: '890100104', name: 'Velvet Trim Formal', fabric: 'Silk Velvet & Crepe', categoryId: 'cat_abayas', sellPrice: 820, costPrice: 390, stock: 6, variant: 'velvet' },
+    { id: 'rm1', modelNumber: 'RM-101', barcode: '890200101', name: 'Classic Plain Sada Abaya', fabric: 'Korean Crepe (Black)', categoryId: 'cat_readymade', sellPrice: 280, costPrice: 120, stock: 15, variant: 'bisht' },
+    { id: 'rm2', modelNumber: 'RM-102', barcode: '890200102', name: 'Everyday Closed Ready Abaya', fabric: 'Matte Nida', categoryId: 'cat_readymade', sellPrice: 320, costPrice: 140, stock: 12, variant: 'linen' },
+    { id: 'rm3', modelNumber: 'RM-103', barcode: '890200103', name: 'Sada Umrah / Daily Set', fabric: 'Soft Breathable Crepe', categoryId: 'cat_readymade', sellPrice: 240, costPrice: 100, stock: 20, variant: 'pearl' }
   ];
 
   function makeSampleSvg(variant, isSketch) {
@@ -589,7 +710,8 @@
         phone: '+971 50 123 4567',
         address: 'Villa 14, Al Wasl Road, Jumeirah, Dubai, UAE',
         webhookUrl: DEFAULT_WEBHOOK,
-        logoDataUri: ''
+        logoDataUri: '',
+        nextOrderNumber: 1
       },
       staff: [
         { id: 'st1', name: 'Mubarak', role: 'admin', roleLabel: 'Owner / Admin', pin: '9988', avatar: 'M' },
@@ -605,6 +727,7 @@
       ],
       categories: [
         { id: 'cat_abayas', name: 'Abayas' },
+        { id: 'cat_readymade', name: 'Sada / Ready-Made' },
         { id: 'cat_clothing', name: 'Clothing' },
         { id: 'cat_accessories', name: 'Accessories' }
       ],
@@ -620,7 +743,7 @@
         stock: m.stock,
         sketchThreshold: 40,
         imageDataUri: makeSampleSvg(m.variant, false),
-        sketchDataUri: makeSampleSvg(m.variant, true)
+        sketchDataUri: m.categoryId === 'cat_abayas' ? makeSampleSvg(m.variant, true) : ''
       })),
       orders: [],
       retailSales: [],
@@ -628,9 +751,47 @@
       deletedBills: [],
       intercomCalls: [],
       intercomPhones: {},
+      weeklyReminders: {},
       lastAppliedSnapshotId: '',
       cloudSync: { status: 'Ready', lastSyncedAt: '', isError: false }
     };
+  }
+
+  function ensureCatalogAndShopDefaults(state) {
+    if (!state || typeof state !== 'object') return state;
+    if (!state.shop || typeof state.shop !== 'object') state.shop = {};
+    state.shop.nextOrderNumber = Math.max(1, parseInt(state.shop.nextOrderNumber, 10) || 1);
+    if (!Array.isArray(state.categories)) state.categories = [];
+    if (!state.categories.some(c => c.id === 'cat_readymade')) {
+      const idx = state.categories.findIndex(c => c.id === 'cat_abayas');
+      const item = { id: 'cat_readymade', name: 'Sada / Ready-Made' };
+      if (idx >= 0) state.categories.splice(idx + 1, 0, item);
+      else state.categories.push(item);
+    }
+    if (!Array.isArray(state.products)) state.products = [];
+    const hasReadyMade = state.products.some(p => p.categoryId !== 'cat_abayas');
+    if (!hasReadyMade) {
+      SAMPLE_MODELS.filter(m => m.categoryId === 'cat_readymade').forEach(m => {
+        if (!state.products.some(p => p.id === m.id || p.modelNumber === m.modelNumber)) {
+          state.products.push({
+            id: m.id,
+            modelNumber: m.modelNumber,
+            barcode: m.barcode,
+            name: m.name,
+            fabric: m.fabric,
+            categoryId: m.categoryId,
+            sellPrice: m.sellPrice,
+            costPrice: m.costPrice,
+            stock: m.stock,
+            sketchThreshold: 40,
+            imageDataUri: makeSampleSvg(m.variant, false),
+            sketchDataUri: ''
+          });
+        }
+      });
+    }
+    if (!state.weeklyReminders || typeof state.weeklyReminders !== 'object') state.weeklyReminders = {};
+    return state;
   }
 
   function statusRank(st) {
@@ -660,7 +821,8 @@
       ...def.shop,
       ...(baseState.shop || {}),
       ...(imp.shop || {}),
-      webhookUrl: (imp.shop?.webhookUrl || baseState.shop?.webhookUrl || def.shop.webhookUrl).trim()
+      webhookUrl: (imp.shop?.webhookUrl || baseState.shop?.webhookUrl || def.shop.webhookUrl).trim(),
+      nextOrderNumber: Math.max(1, parseInt(imp.shop?.nextOrderNumber ?? baseState.shop?.nextOrderNumber ?? def.shop.nextOrderNumber, 10) || 1)
     };
 
     const mergedStaff = Array.isArray(imp.staff) && imp.staff.length ? imp.staff : (baseState.staff?.length ? baseState.staff : def.staff);
@@ -736,8 +898,9 @@
     [...(Array.isArray(baseState.intercomCalls) ? baseState.intercomCalls : []), ...(Array.isArray(imp.intercomCalls) ? imp.intercomCalls : [])]
       .forEach(c => { if (c && c.id) icMap.set(String(c.id), c); });
     const mergedPhones = { ...(baseState.intercomPhones || {}), ...(imp.intercomPhones || {}) };
+    const mergedReminders = { ...(baseState.weeklyReminders || {}), ...(imp.weeklyReminders || {}) };
 
-    return {
+    return ensureCatalogAndShopDefaults({
       ...def,
       ...baseState,
       shop: mergedShop,
@@ -745,14 +908,15 @@
       tailors: mergedTailors,
       categories: mergedCats,
       products: [...prodMap.values()],
-      orders: [...ordMap.values()].sort((a, b) => (b.createdAtMillis || 0) - (a.createdAtMillis || 0)),
+      orders: [...ordMap.values()].sort(compareOrdersNewestFirst),
       retailSales: [...saleMap.values()].sort((a, b) => (b.createdAtMillis || 0) - (a.createdAtMillis || 0)),
       expenses: [...expMap.values()].sort((a, b) => (b.createdAtMillis || 0) - (a.createdAtMillis || 0)),
       deletedBills: [...deletedSet],
       intercomCalls: [...icMap.values()].sort((a, b) => (b.createdAtMillis || 0) - (a.createdAtMillis || 0)).slice(0, 40),
       intercomPhones: mergedPhones,
+      weeklyReminders: mergedReminders,
       lastAppliedSnapshotId: imp.snapshotId || baseState.lastAppliedSnapshotId || ''
-    };
+    });
   }
 
   let db = loadState();
@@ -774,7 +938,8 @@
   let ordersFilter = 'All';
   let kotFilter = 'Active';
   let kotSearch = '';
-  let dashTab = 'sales'; // 'sales' | 'vat' | 'stock'
+  let dashTab = 'sales'; // 'sales' | 'vat' | 'stock' | 'weeklyPending'
+  let stockFilter = 'all'; // 'all' | 'readymade' | 'abayas'
   let dashPeriod = 'weekly'; // 'today' | 'weekly' | 'monthly' | 'all'
   let vatYearMonth = currentYearMonth();
 
@@ -787,7 +952,7 @@
       const raw = localStorage.getItem(STORAGE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
-        let state = {
+        let state = ensureCatalogAndShopDefaults({
           ...def,
           ...parsed,
           shop: { ...def.shop, ...(parsed.shop || {}) },
@@ -795,14 +960,15 @@
           tailors: parsed.tailors?.length ? parsed.tailors : def.tailors,
           categories: parsed.categories?.length ? parsed.categories : def.categories,
           products: parsed.products?.length ? parsed.products : def.products,
-          orders: Array.isArray(parsed.orders) ? parsed.orders : [],
+          orders: (Array.isArray(parsed.orders) ? parsed.orders : []).sort(compareOrdersNewestFirst),
           retailSales: Array.isArray(parsed.retailSales) ? parsed.retailSales : [],
           expenses: Array.isArray(parsed.expenses) ? parsed.expenses : [],
           deletedBills: Array.isArray(parsed.deletedBills) ? parsed.deletedBills : [],
           intercomCalls: Array.isArray(parsed.intercomCalls) ? parsed.intercomCalls : [],
           intercomPhones: (parsed.intercomPhones && typeof parsed.intercomPhones === 'object') ? parsed.intercomPhones : {},
+          weeklyReminders: (parsed.weeklyReminders && typeof parsed.weeklyReminders === 'object') ? parsed.weeklyReminders : {},
           lastAppliedSnapshotId: parsed.lastAppliedSnapshotId || ''
-        };
+        });
         if (imp && imp.snapshotId && imp.snapshotId !== state.lastAppliedSnapshotId) {
           state = mergeImportedSnapshot(state, imp);
           justHydratedSnapshot = true;
@@ -817,7 +983,7 @@
       try { localStorage.setItem(STORAGE_KEY, JSON.stringify(hydrated)); } catch (e) {}
       return hydrated;
     }
-    return def;
+    return ensureCatalogAndShopDefaults(def);
   }
 
   function saveState() {
@@ -920,6 +1086,75 @@
     const urgent2Days = allPendingByDue.filter(x => x.days <= 2);
     const near3Days = allPendingByDue.filter(x => x.days <= 3);
     return { total: active.length, completed, pending, inCutting, inStitching, ready, urgent2Days, near3Days, allPendingByDue };
+  }
+
+  function computeWeeklyPendingOrders() {
+    const now = new Date();
+    const todayMs = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const nowMs = Date.now();
+    const reminders = db.weeklyReminders || {};
+    return (db.orders || [])
+      .filter(o => o && o.status !== 'Delivered' && o.status !== 'Refunded')
+      .map(o => {
+        const dueMs = parseDueMidnight(o.dueDate);
+        const overdueDays = dueMs !== null ? Math.round((todayMs - dueMs) / 86400000) : -1;
+        const createdMs = Number(o.createdAtMillis) || (Date.parse(o.dateIso) || nowMs);
+        const ageDaysSinceCreated = Math.max(0, Math.floor((nowMs - createdMs) / 86400000));
+        const isReadyUncollected = o.status === 'Ready Pickup' && ageDaysSinceCreated >= 7;
+        if (overdueDays < 7 && !isReadyUncollected) return null;
+        const daysWaiting = overdueDays >= 7 ? overdueDays : ageDaysSinceCreated;
+        const weeksWaiting = Math.max(1, Math.floor(daysWaiting / 7));
+        const formattedDueDate = dueMs !== null
+          ? new Date(dueMs).toLocaleDateString('en-US', { day: '2-digit', month: 'short', year: 'numeric' })
+          : (o.dueDate || '-');
+        const key = normalizeBillKey(o.invoiceNo);
+        const rec = reminders[key] || null;
+        const reminderCount = Number(rec?.sendCount || 0);
+        const lastReminderSentAtMillis = rec?.lastSentAtMillis || null;
+        const reminderNeedsSending = !lastReminderSentAtMillis || (nowMs - lastReminderSentAtMillis) >= 7 * 86400000;
+        return {
+          order: o,
+          daysWaiting,
+          weeksWaiting,
+          formattedDueDate,
+          isReadyUncollected,
+          lastReminderSentAtMillis,
+          reminderCount,
+          reminderNeedsSending
+        };
+      })
+      .filter(Boolean)
+      .sort((a, b) => b.daysWaiting - a.daysWaiting || (a.order.createdAtMillis || 0) - (b.order.createdAtMillis || 0));
+  }
+
+  function resolveNextOrderNumber(overrideNext) {
+    const base = Math.max(1, parseInt(overrideNext ?? db?.shop?.nextOrderNumber ?? 1, 10) || 1);
+    const maxExisting = (db?.orders || []).reduce((mx, o) => {
+      const seq = extractBillSeq(o?.invoiceNo);
+      return seq > mx ? seq : mx;
+    }, 0);
+    return Math.max(base, maxExisting + 1);
+  }
+
+  function nextModelNumberForCat(categoryId = 'cat_abayas') {
+    const prefix = categoryId === 'cat_abayas' ? 'KFF-' : 'RM-';
+    const maxN = (db?.products || [])
+      .filter(p => String(p.modelNumber || '').toUpperCase().startsWith(prefix))
+      .reduce((mx, p) => {
+        const m = String(p.modelNumber || '').match(/(\d+)$/);
+        const n = m ? parseInt(m[1], 10) : 0;
+        return n > mx ? n : mx;
+      }, 100);
+    return prefix + (maxN + 1);
+  }
+
+  function nextBarcodeNumberForCatalog() {
+    const maxB = (db?.products || []).reduce((mx, p) => {
+      const d = String(p.barcode || '').replace(/\D/g, '');
+      const n = d ? parseInt(d, 10) : 0;
+      return (n >= 890100100 && n > mx) ? n : mx;
+    }, 890200100);
+    return String(maxB + 1);
   }
 
   const notificationInbox = [];
@@ -1036,7 +1271,7 @@
         <div style="background:var(--ivory);border:1px solid var(--sand);border-radius:10px;padding:9px 12px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
           <div>
             <div style="font-size:11px;font-weight:800;color:var(--muted);">Direct Mobile • ${esc(sel.label)}</div>
-            <strong style="font-size:12.5px;color:var(--navy);">${savedPhone ? esc(savedPhone) : 'No number saved yet'}</strong>
+            <strong style="font-size:12.5px;color:var(--text);">${savedPhone ? esc(savedPhone) : 'No number saved yet'}</strong>
           </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap;">
             ${savedPhone ? `<a class="btn btn-sm btn-emerald" href="tel:${esc(savedPhone)}">📞 Call Phone</a>` : ''}
@@ -1055,7 +1290,7 @@
         </div>
 
         <div class="grid-3" style="align-items:end;">
-          <div class="field"><label>Order # (Optional)</label><input id="ic-ord-inp" class="input" placeholder="e.g. KFF-1012" value="${esc(prevOrd)}"/></div>
+          <div class="field"><label>Order # (Optional)</label><input id="ic-ord-inp" class="input" placeholder="e.g. FF-2026-1" value="${esc(prevOrd)}"/></div>
           <div class="field" style="grid-column:span 2;"><label>Custom Intercom Message</label><input id="ic-msg-inp" class="input" placeholder="Type quick instruction..." value="${esc(prevMsg)}"/></div>
         </div>
 
@@ -1068,17 +1303,17 @@
           </button>
         </div>
 
-        <div style="font-size:11.5px;font-weight:900;color:var(--navy);border-top:1px solid var(--sand);padding-top:8px;">RECENT INTERCOM CALLS (${calls.length})</div>
+        <div style="font-size:11.5px;font-weight:900;color:var(--text);border-top:1px solid var(--sand);padding-top:8px;">RECENT INTERCOM CALLS (${calls.length})</div>
         <div style="display:flex;flex-direction:column;gap:8px;max-height:260px;overflow-y:auto;">
           ${calls.length === 0 ? `<div class="muted" style="text-align:center;padding:14px;">No intercom calls yet — tap a quick ring or record a voice note above.</div>` : calls.slice(0, 20).map(c => {
             const targetedToMe = isIntercomTargetForMe(c, activeStaff);
             return `
-              <div style="background:${targetedToMe ? '#FFFBEB' : 'var(--ivory)'};border:1px solid ${targetedToMe ? 'var(--gold)' : 'var(--sand)'};border-radius:10px;padding:9px 11px;display:flex;flex-direction:column;gap:5px;">
+              <div style="background:${targetedToMe ? 'var(--amber-soft)' : 'var(--ivory)'};border:1px solid ${targetedToMe ? 'var(--gold)' : 'var(--sand)'};border-radius:10px;padding:9px 11px;display:flex;flex-direction:column;gap:5px;">
                 <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-                  <strong style="font-size:12px;color:var(--navy);">${c.isReply ? '↩ Reply' : '📞 Call'}: ${esc(c.senderName)} → ${esc(c.targetName)}</strong>
+                  <strong style="font-size:12px;color:var(--text);">${c.isReply ? '↩ Reply' : '📞 Call'}: ${esc(c.senderName)} → ${esc(c.targetName)}</strong>
                   <span class="muted" style="font-size:10.5px;">${esc(formatDateTime(c.dateIso || c.createdAtMillis))}</span>
                 </div>
-                <div style="font-size:12.5px;font-weight:700;color:#1E293B;">
+                <div style="font-size:12.5px;font-weight:700;color:var(--text);">
                   ${esc(c.message)} ${c.orderRef ? `<span class="badge badge-blue">#${esc(c.orderRef)}</span>` : ''}
                 </div>
                 ${c.audioB64 ? `<audio controls preload="none" src="${c.audioB64}" style="width:100%;height:34px;margin-top:2px;"></audio>` : ''}
@@ -1188,31 +1423,31 @@
       <div class="kpi-grid" style="grid-template-columns:repeat(auto-fit,minmax(130px,1fr));">
         <div class="kpi-card" style="text-align:center;cursor:pointer;" onclick="app.go('orders');app.setOrdersFilter('All')">
           <div class="kpi-label">Total Orders</div>
-          <div class="kpi-val" style="color:var(--navy);">${stats.total}</div>
+          <div class="kpi-val" style="color:var(--text);">${stats.total}</div>
         </div>
-        <div class="kpi-card" style="text-align:center;background:#ECFDF5;border-color:#86EFAC;cursor:pointer;" onclick="app.go('orders');app.setOrdersFilter('Delivered')">
+        <div class="kpi-card" style="text-align:center;background:var(--emerald-soft);border-color:var(--emerald-border);cursor:pointer;" onclick="app.go('orders');app.setOrdersFilter('Delivered')">
           <div class="kpi-label">Completed</div>
-          <div class="kpi-val" style="color:var(--emerald);">${stats.completed}</div>
+          <div class="kpi-val" style="color:var(--emerald-text);">${stats.completed}</div>
         </div>
         <div class="kpi-card" style="text-align:center;cursor:pointer;" onclick="app.go('orders');app.setOrdersFilter('Pending')">
           <div class="kpi-label">Pending</div>
-          <div class="kpi-val" style="color:var(--blue);">${stats.pending}</div>
+          <div class="kpi-val" style="color:var(--blue-text);">${stats.pending}</div>
         </div>
-        <div class="kpi-card" style="text-align:center;background:${stats.urgent2Days.length > 0 ? '#FEF2F2' : '#FFFBEB'};border-color:${stats.urgent2Days.length > 0 ? '#FCA5A5' : 'var(--gold)'};cursor:pointer;" onclick="app.go('orders');app.setOrdersFilter('DueSoon')">
+        <div class="kpi-card" style="text-align:center;background:${stats.urgent2Days.length > 0 ? 'var(--crimson-soft)' : 'var(--amber-soft)'};border-color:${stats.urgent2Days.length > 0 ? 'var(--crimson-border)' : 'var(--gold)'};cursor:pointer;" onclick="app.go('orders');app.setOrdersFilter('DueSoon')">
           <div class="kpi-label">Due ≤3 Days</div>
-          <div class="kpi-val" style="color:${stats.urgent2Days.length > 0 ? 'var(--crimson)' : 'var(--gold-dark)'};">${stats.near3Days.length}</div>
+          <div class="kpi-val" style="color:${stats.urgent2Days.length > 0 ? 'var(--crimson-text)' : 'var(--gold-text)'};">${stats.near3Days.length}</div>
         </div>
       </div>
     `;
 
     const bannerHtml = stats.urgent2Days.length > 0 ? `
-      <div class="card" style="background:#FEF2F2;border:1.5px solid var(--crimson);display:flex;flex-direction:column;gap:6px;">
-        <div style="color:var(--crimson);font-weight:900;font-size:13px;">🔔 Due Date Alert! (${stats.urgent2Days.length} order${stats.urgent2Days.length === 1 ? '' : 's'} ≤2 Days / Date Reached)</div>
+      <div class="card" style="background:var(--crimson-soft);border:1.5px solid var(--crimson);display:flex;flex-direction:column;gap:6px;">
+        <div style="color:var(--crimson-text);font-weight:900;font-size:13px;">🔔 Due Date Alert! (${stats.urgent2Days.length} order${stats.urgent2Days.length === 1 ? '' : 's'} ≤2 Days / Date Reached)</div>
         ${stats.urgent2Days.slice(0, 4).map(info => `
-          <div onclick="app.openDocPrintCenter('${info.order.id}', 'customer')" style="cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:8px;background:rgba(255,255,255,0.82);padding:7px 10px;border-radius:8px;flex-wrap:wrap;">
-            <strong style="font-size:12px;">#${esc(info.order.invoiceNo)} • ${esc(info.order.customerName)}</strong>
+          <div onclick="app.openDocPrintCenter('${info.order.id}', 'customer')" style="cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:8px;background:var(--white);padding:7px 10px;border-radius:8px;border:1px solid var(--crimson-border);flex-wrap:wrap;">
+            <strong style="font-size:12px;color:var(--text);">#${esc(info.order.invoiceNo)} • ${esc(info.order.customerName)}</strong>
             <div style="display:flex;align-items:center;gap:6px;">
-              <span style="font-size:11.5px;font-weight:900;color:var(--crimson);">${esc(info.formattedDate)} (${esc(info.badgeText)})</span>
+              <span style="font-size:11.5px;font-weight:900;color:var(--crimson-text);">${esc(info.formattedDate)} (${esc(info.badgeText)})</span>
               <button class="btn btn-sm btn-emerald" style="padding:3px 8px;font-size:10.5px;" onclick="event.stopPropagation();app.whatsappDueReminder('${info.order.id}')">⏰ WA</button>
             </div>
           </div>
@@ -1227,7 +1462,7 @@
       <div class="card gold-border" style="display:flex;flex-direction:column;gap:8px;">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
           <div>
-            <div style="font-weight:900;font-size:14px;color:var(--navy);">📅 Due Date (Near Delivery Tracker)</div>
+            <div style="font-weight:900;font-size:14px;color:var(--text);">📅 Due Date (Near Delivery Tracker)</div>
             <div class="muted" style="font-size:11px;">${stats.near3Days.length} due within 3 days • ${stats.pending} pending • ${stats.completed} completed</div>
           </div>
           ${(stats.allPendingByDue.length > stats.near3Days.length || dueShowAll) ? `
@@ -1267,33 +1502,33 @@
       <div class="kpi-grid" style="grid-template-columns:repeat(auto-fit,minmax(130px,1fr));">
         <div class="kpi-card" style="text-align:center;cursor:pointer;" onclick="app.setKotFilter('In Cutting')">
           <div class="kpi-label">Pending (Cut)</div>
-          <div class="kpi-val" style="color:var(--blue);">${stats.inCutting}</div>
+          <div class="kpi-val" style="color:var(--blue-text);">${stats.inCutting}</div>
         </div>
-        <div class="kpi-card" style="text-align:center;background:#FFFBEB;border-color:var(--gold);cursor:pointer;" onclick="app.setKotFilter('In Stitching')">
+        <div class="kpi-card" style="text-align:center;background:var(--amber-soft);border-color:var(--gold);cursor:pointer;" onclick="app.setKotFilter('In Stitching')">
           <div class="kpi-label">Processing</div>
-          <div class="kpi-val" style="color:var(--gold-dark);">${stats.inStitching}</div>
+          <div class="kpi-val" style="color:var(--gold-text);">${stats.inStitching}</div>
         </div>
-        <div class="kpi-card" style="text-align:center;background:#ECFDF5;border-color:#86EFAC;cursor:pointer;" onclick="app.setKotFilter('Ready Pickup')">
+        <div class="kpi-card" style="text-align:center;background:var(--emerald-soft);border-color:var(--emerald-border);cursor:pointer;" onclick="app.setKotFilter('Ready Pickup')">
           <div class="kpi-label">Ready / Done</div>
-          <div class="kpi-val" style="color:var(--emerald);">${stats.ready + stats.completed}</div>
+          <div class="kpi-val" style="color:var(--emerald-text);">${stats.ready + stats.completed}</div>
         </div>
-        <div class="kpi-card" style="text-align:center;background:${stats.urgent2Days.length > 0 ? '#FEF2F2' : '#FFFBEB'};border-color:${stats.urgent2Days.length > 0 ? '#FCA5A5' : 'var(--gold)'};cursor:pointer;" onclick="app.setKotFilter('DueSoon')">
+        <div class="kpi-card" style="text-align:center;background:${stats.urgent2Days.length > 0 ? 'var(--crimson-soft)' : 'var(--amber-soft)'};border-color:${stats.urgent2Days.length > 0 ? 'var(--crimson-border)' : 'var(--gold)'};cursor:pointer;" onclick="app.setKotFilter('DueSoon')">
           <div class="kpi-label">Due ≤3 Days</div>
-          <div class="kpi-val" style="color:${stats.urgent2Days.length > 0 ? 'var(--crimson)' : 'var(--gold-dark)'};">${stats.near3Days.length}</div>
+          <div class="kpi-val" style="color:${stats.urgent2Days.length > 0 ? 'var(--crimson-text)' : 'var(--gold-text)'};">${stats.near3Days.length}</div>
         </div>
       </div>
-      <div style="font-size:11.5px;font-weight:800;color:var(--navy);padding:0 4px;">
+      <div style="font-size:11.5px;font-weight:800;color:var(--text);padding:0 4px;">
         Workshop Active: ${stats.inCutting + stats.inStitching} (Pending Cutting: ${stats.inCutting} • Processing Stitching: ${stats.inStitching} • Ready Pickup: ${stats.ready})
       </div>
     `;
 
     const bannerHtml = stats.urgent2Days.length > 0 ? `
-      <div class="card" style="background:#FEF2F2;border:1.5px solid var(--crimson);display:flex;flex-direction:column;gap:6px;">
-        <div style="color:var(--crimson);font-weight:900;font-size:13px;">🔔 Due Date Alert! (${stats.urgent2Days.length} ticket${stats.urgent2Days.length === 1 ? '' : 's'} ≤2 Days / Date Reached)</div>
+      <div class="card" style="background:var(--crimson-soft);border:1.5px solid var(--crimson);display:flex;flex-direction:column;gap:6px;">
+        <div style="color:var(--crimson-text);font-weight:900;font-size:13px;">🔔 Due Date Alert! (${stats.urgent2Days.length} ticket${stats.urgent2Days.length === 1 ? '' : 's'} ≤2 Days / Date Reached)</div>
         ${stats.urgent2Days.slice(0, 4).map(info => `
-          <div onclick="app.openDocPrintCenter('${info.order.id}', 'kot')" style="cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:8px;background:rgba(255,255,255,0.82);padding:7px 10px;border-radius:8px;">
-            <strong style="font-size:12px;">#${esc(info.order.invoiceNo)} • ${esc(info.order.customerName)}</strong>
-            <span style="font-size:11.5px;font-weight:900;color:var(--crimson);">${esc(info.formattedDate)} (${esc(info.badgeText)})</span>
+          <div onclick="app.openDocPrintCenter('${info.order.id}', 'kot')" style="cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:8px;background:var(--white);padding:7px 10px;border-radius:8px;border:1px solid var(--crimson-border);">
+            <strong style="font-size:12px;color:var(--text);">#${esc(info.order.invoiceNo)} • ${esc(info.order.customerName)}</strong>
+            <span style="font-size:11.5px;font-weight:900;color:var(--crimson-text);">${esc(info.formattedDate)} (${esc(info.badgeText)})</span>
           </div>
         `).join('')}
       </div>
@@ -1304,7 +1539,7 @@
       <div class="card gold-border" style="display:flex;flex-direction:column;gap:8px;">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
           <div>
-            <div style="font-weight:900;font-size:14px;color:var(--navy);">📅 Due Date (Near Delivery Tracker)</div>
+            <div style="font-weight:900;font-size:14px;color:var(--text);">📅 Due Date (Near Delivery Tracker)</div>
             <div class="muted" style="font-size:11px;">${stats.near3Days.length} due within 3 days • ${stats.inCutting} pending • ${stats.inStitching} processing</div>
           </div>
           ${(stats.allPendingByDue.length > stats.near3Days.length || dueShowAll) ? `
@@ -1524,6 +1759,90 @@
       `• المتبقي للدفع: ${paidAr}\nيسعدنا تواصلكم وتحديد الوقت المناسب لتشريفكم 🤍`;
   }
 
+  function buildWeeklyPendingWaMsg(info) {
+    const o = info.order;
+    const shopName = db.shop.name || 'KIFAF COUTURE';
+    const shopAr = db.shop.nameAr || shopName;
+    const weekWordEn = info.weeksWaiting === 1 ? '1 week' : `${info.weeksWaiting} weeks`;
+    const weekWordAr = info.weeksWaiting === 1 ? 'أسبوع واحد' : `${info.weeksWaiting} أسابيع`;
+    const balNum = Math.max(0, Number(o.balanceDue || 0));
+    const balEn = balNum <= 0.01 ? 'Paid in Full ✅' : `${balNum.toFixed(2)} AED`;
+    const balAr = balNum <= 0.01 ? 'مدفوع بالكامل ✅' : `${balNum.toFixed(2)} درهم`;
+    const contactEn = `${db.shop.address ? '\n📍 ' + db.shop.address : ''}${db.shop.phone ? '\n📞 ' + db.shop.phone : ''}`;
+    const readyEn = info.isReadyUncollected
+      ? `Your bespoke order *#${o.invoiceNo}* has been *completed and waiting for collection* for over *${weekWordEn} (${info.daysWaiting} days)*.`
+      : `This is a weekly follow-up regarding your uncollected order *#${o.invoiceNo}* (${info.daysWaiting} days / ${weekWordEn} since scheduled date *${info.formattedDueDate}*).`;
+    const readyAr = info.isReadyUncollected
+      ? `طلبكم رقم *#${o.invoiceNo}* جاهز وينتظر استلامكم منذ أكثر من *${weekWordAr} (${info.daysWaiting} يوماً)*.`
+      : `تذكير أسبوعي بخصوص طلبكم رقم *#${o.invoiceNo}* غير المستلم منذ *${weekWordAr} (${info.daysWaiting} يوماً)*.`;
+    return `🔔 *Weekly Collection Reminder — ${shopName}* ✨\n` +
+      `Dear *${o.customerName}*,\n${readyEn}\n` +
+      `• Order Status: *${o.status}*\n• Balance Due: *${balEn}*${contactEn}\n` +
+      `Kindly visit us at your convenience or reply here if you would like home delivery.\n\n` +
+      `──────────\n` +
+      `🔔 *تذكير أسبوعي بالاستلام — ${shopAr}* ✨\n` +
+      `عزيزتنا *${o.customerName}*، ${readyAr}\n` +
+      `• حالة الطلب: *${o.status}*\n• المتبقي للدفع: *${balAr}*\n` +
+      `يسعدنا تشريفكم للاستلام أو تواصلكم معنا لترتيب التوصيل 🤍`;
+  }
+
+  function renderWeeklyPendingSectionHtml(weeklyPending) {
+    const totalBal = weeklyPending.reduce((s, x) => s + Math.max(0, Number(x.order.balanceDue) || 0), 0);
+    return `
+      <div class="card" style="background:linear-gradient(135deg,#991B1B,#7F1D1D);color:#fff;border:1.5px solid #FECACA;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+        <div>
+          <div style="font-size:15.5px;font-weight:900;color:#FDE68A;">7+ Days Uncollected &amp; Overdue Report (${weeklyPending.length})</div>
+          <div style="font-size:11.5px;color:#FEE2E2;">Orders waiting 1+ week past due or ready uncollected • Balance: ${money(totalBal)}</div>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button class="btn btn-sm btn-gold" onclick="app.printWeeklyPendingReport(false)">🖨 Print Report</button>
+          <button class="btn btn-sm btn-outline" onclick="app.printWeeklyPendingReport(true)">⬇ Save PDF</button>
+        </div>
+      </div>
+      ${weeklyPending.length === 0 ? `
+        <div class="card" style="text-align:center;padding:28px;background:var(--emerald-soft);border:1.5px solid var(--emerald-border);color:var(--emerald-text);font-weight:800;">
+          All caught up! No bespoke orders are overdue or uncollected for 7+ days.
+        </div>
+      ` : weeklyPending.map(info => {
+        const o = info.order;
+        const lastStr = info.lastReminderSentAtMillis
+          ? new Date(info.lastReminderSentAtMillis).toLocaleDateString('en-US', { day: '2-digit', month: 'short' })
+          : '';
+        const remBadge = info.reminderCount === 0
+          ? `<span class="badge badge-amber">No Weekly Reminder Sent Yet</span>`
+          : info.reminderNeedsSending
+            ? `<span class="badge badge-crimson">Weekly Reminder Due Again • Last ${esc(lastStr)} (${info.reminderCount}x)</span>`
+            : `<span class="badge badge-emerald">✓ Reminded ${esc(lastStr)} (${info.reminderCount}x)</span>`;
+        return `
+          <div class="card gold-border" style="display:flex;flex-direction:column;gap:8px;">
+            <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:8px;">
+              <div>
+                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                  <strong style="font-size:15px;">#${esc(o.invoiceNo)}</strong>
+                  <span class="badge badge-crimson">${info.weeksWaiting}W+ (${info.daysWaiting}d)</span>
+                  <span class="badge badge-blue">${esc(o.status)}</span>
+                </div>
+                <div style="font-weight:800;margin-top:3px;">${esc(o.customerName)} • <span class="muted">${esc(o.mobile || '-')}</span></div>
+                <div class="muted" style="font-size:11px;">Due: ${esc(info.formattedDueDate)} • ${(o.abayas||[]).length} piece(s)</div>
+              </div>
+              <div style="text-align:right;">
+                <div style="font-size:14px;font-weight:900;color:var(--crimson);">Bal: ${money(o.balanceDue)}</div>
+                <div class="muted" style="font-size:11px;">Total: ${money(o.grossTotal)}</div>
+              </div>
+            </div>
+            <div>${remBadge}</div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;border-top:1px solid var(--sand);padding-top:8px;">
+              <button class="btn btn-sm ${info.reminderNeedsSending ? 'btn-emerald' : 'btn-outline-emerald'}" style="flex:1;min-width:190px;" onclick="app.sendWeeklyPendingWa('${o.id}')">
+                🔔 ${info.reminderNeedsSending ? 'Send Weekly WA Reminder (EN+AR)' : 'Send Again (EN+AR)'}
+              </button>
+              <button class="btn btn-sm btn-outline-blue" onclick="app.openDocPrintCenter('${o.id}', 'customer')">🖨 Docs / Print</button>
+            </div>
+          </div>
+        `;
+      }).join('')}
+    `;
+  }
+
   function findMatchedCustomerSummary(name, mobile) {
     const pk = normalizePhone(mobile);
     const nm = String(name || '').trim().toLowerCase();
@@ -1536,7 +1855,7 @@
 
   function buildCustomerSummaries() {
     const map = new Map();
-    const sorted = [...db.orders].sort((a, b) => (b.createdAtMillis || 0) - (a.createdAtMillis || 0));
+    const sorted = [...db.orders].sort(compareOrdersNewestFirst);
     sorted.forEach(o => {
       if (o.status === 'Refunded') return;
       const phoneKey = normalizePhone(o.mobile);
@@ -2048,9 +2367,9 @@
     };
   }
 
-  function createFreshDraft() {
+  function createFreshDraft(overrideNextNumber) {
     return {
-      invoiceNo: 'KFF-' + Math.floor(1000 + Math.random() * 9000),
+      invoiceNo: formatFfInvoiceNo(resolveNextOrderNumber(overrideNextNumber)),
       orderDate: todayIsoDate(),
       dueDate: addDaysIso(5),
       staff: activeStaff?.name || 'Mubarak',
@@ -2283,11 +2602,18 @@
           ? parseJsonArrayField(obj.abayasData)
           : (parseJsonArrayField(obj.abayas).length ? parseJsonArrayField(obj.abayas) : parseJsonArrayField(obj.abayasJson));
 
+        const abSum = rawAbayas.length ? round2(rawAbayas.reduce((s, a) => s + (Number(a.price) || 0), 0)) : NaN;
+        const gross = !isNaN(grossRaw)
+          ? round2(grossRaw)
+          : (obj.netTotal !== undefined && obj.vat !== undefined
+            ? round2((Number(obj.netTotal) || 0) + (Number(obj.vat) || 0))
+            : (!isNaN(abSum) ? abSum : (existing?.grossTotal || 0)));
         const net = obj.netTotal !== undefined
-          ? (Number(obj.netTotal) || 0)
-          : (rawAbayas.length ? rawAbayas.reduce((s, a) => s + (Number(a.price) || 0), 0) : (!isNaN(grossRaw) ? grossRaw / 1.05 : (existing?.netTotal || 0)));
-        const vat = obj.vat !== undefined ? (Number(obj.vat) || 0) : (!isNaN(grossRaw) ? grossRaw - net : (existing?.vat ?? net * 0.05));
-        const gross = !isNaN(grossRaw) ? grossRaw : (existing?.grossTotal || (net + vat));
+          ? round2(Number(obj.netTotal) || 0)
+          : round2(gross / 1.05);
+        const vat = obj.vat !== undefined
+          ? round2(Number(obj.vat) || 0)
+          : round2(gross - net);
 
         const cloudStatus = obj.status || existing?.status || 'In Cutting';
         const mergedStatus = existing && statusRank(existing.status) > statusRank(cloudStatus) ? existing.status : cloudStatus;
@@ -2345,7 +2671,7 @@
           id: existing?.id || ('ord_' + inv),
           invoiceNo: inv,
           dateIso: obj.date || obj.createdAt || existing?.dateIso || new Date().toISOString(),
-          createdAtMillis: existing?.createdAtMillis || (Date.parse(obj.date || obj.createdAt) || Date.now()),
+          createdAtMillis: existing?.createdAtMillis || (Number(obj.createdAtMillis) || Date.parse(obj.date || obj.createdAt) || 0),
           dueDate: obj.dueDate || obj.deliveryDate || existing?.dueDate || addDaysIso(5),
           customerName: obj.customerName || obj.customer || existing?.customerName || 'Walk-in Client',
           mobile: obj.mobile || obj.phone || existing?.mobile || '',
@@ -2364,7 +2690,7 @@
       }
 
       db.deletedBills = [...deletedSet];
-      db.orders = [...ordersMap.values()].sort((a, b) => (b.createdAtMillis || 0) - (a.createdAtMillis || 0));
+      db.orders = [...ordersMap.values()].sort(compareOrdersNewestFirst);
       db.retailSales = [...salesMap.values()].sort((a, b) => (b.createdAtMillis || 0) - (a.createdAtMillis || 0));
       db.expenses = [...expMap.values()].sort((a, b) => (b.createdAtMillis || 0) - (a.createdAtMillis || 0));
       db.intercomCalls = [...intercomMap.values()].sort((a, b) => (b.createdAtMillis || 0) - (a.createdAtMillis || 0)).slice(0, 40);
@@ -2486,6 +2812,7 @@
       type: 'BESPOKE_ORDER',
       invoiceNo: o.invoiceNo,
       date: o.dateIso,
+      createdAtMillis: o.createdAtMillis || Date.now(),
       deliveryDate: o.dueDate,
       dueDate: o.dueDate,
       customerName: o.customerName,
@@ -2632,8 +2959,10 @@
     document.getElementById('hdr-shop-name').textContent = db.shop.name;
     document.getElementById('hdr-staff-sub').textContent = `${db.shop.nameAr} • ${activeStaff.name} (${activeStaff.roleLabel})`;
     document.getElementById('hdr-avatar-btn').textContent = activeStaff.avatar || activeStaff.name[0] || 'K';
+    document.getElementById('hdr-clients-btn')?.classList.toggle('hidden', isCuttingMaster());
     document.getElementById('hdr-add-model-btn').classList.toggle('hidden', !isAdmin());
     document.getElementById('hdr-barcodes-btn').classList.toggle('hidden', isCuttingMaster());
+    applyTheme(isDarkTheme(), false);
     renderNotifUi();
   }
 
@@ -2694,9 +3023,13 @@
     renderNotifUi();
   }
 
-  // ==================== 1. POS REGISTER ====================
+  // ==================== 1. POS REGISTER (READY-MADE ONLY) ====================
   function renderPos(container) {
-    const filtered = db.products.filter(p => {
+    const posCategories = db.categories.filter(c => c.id !== 'cat_abayas');
+    const posProducts = db.products.filter(p => p.categoryId !== 'cat_abayas');
+    if (posCatId === 'cat_abayas') posCatId = 'all';
+
+    const filtered = posProducts.filter(p => {
       const catOk = posCatId === 'all' || p.categoryId === posCatId;
       const q = posSearch.trim().toLowerCase();
       const qOk = !q || p.name.toLowerCase().includes(q) || p.modelNumber.toLowerCase().includes(q) || p.barcode.toLowerCase().includes(q);
@@ -2713,13 +3046,14 @@
           <div class="card">
             <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
               <input id="pos-search-inp" class="input" style="flex:1;min-width:170px;" value="${esc(posSearch)}"
-                placeholder="Search model, name or scan barcode (Enter)..." />
+                placeholder="Search ready-made / Sada or scan barcode (Enter)..." />
               <button class="btn btn-blue" onclick="app.openScannerModal()">📷 Scan Barcode</button>
               <button class="btn btn-outline" onclick="app.openPosBillsModal()">🧾 Bills (${db.retailSales.length})</button>
+              ${isAdmin() ? `<button class="btn btn-sm btn-outline-gold" onclick="app.openProductEditor(null, '', 'cat_readymade')">+ Ready-Made</button>` : ''}
             </div>
             <div class="pill-row" style="margin-top:10px;">
-              <button class="pill ${posCatId === 'all' ? 'active' : ''}" onclick="app.setPosCat('all')">All (${db.products.length})</button>
-              ${db.categories.map(c => `
+              <button class="pill ${posCatId === 'all' ? 'active' : ''}" onclick="app.setPosCat('all')">All Ready-Made (${posProducts.length})</button>
+              ${posCategories.map(c => `
                 <button class="pill ${posCatId === c.id ? 'active' : ''}" onclick="app.setPosCat('${c.id}')">${esc(c.name)}</button>
               `).join('')}
             </div>
@@ -2742,7 +3076,7 @@
                   <button class="btn btn-sm btn-outline-blue" onclick="event.stopPropagation();app.openBarcodePrinter('${p.id}')">Tag</button>
                 </div>
               </div>
-            `).join('') || `<div class="card muted" style="grid-column:1/-1;text-align:center;padding:24px;">No matching items found.</div>`}
+            `).join('') || `<div class="card muted" style="grid-column:1/-1;text-align:center;padding:24px;">No ready-made POS items found. Add Sada / Ready-Made, Clothing, or Accessories items (bespoke model abayas stay in Bespoke Orders).</div>`}
           </div>
         </div>
 
@@ -2803,11 +3137,11 @@
 
   // ==================== 2. BESPOKE TAILORING ====================
   function renderBespoke(container) {
-    const net = bespokeDraft.abayas.reduce((s, a) => s + (Number(a.price) || 0), 0);
-    const vat = net * 0.05;
-    const gross = net + vat;
+    const gross = round2(bespokeDraft.abayas.reduce((s, a) => s + (Number(a.price) || 0), 0));
+    const net = round2(gross / 1.05);
+    const vat = round2(gross - net);
     const adv = Number(bespokeDraft.advancePaid) || 0;
-    const bal = Math.max(0, gross - adv);
+    const bal = Math.max(0, round2(gross - adv));
     const vipTier = getVipTierFor(bespokeDraft.customerName, bespokeDraft.mobile);
     const abayaModels = db.products.filter(p => p.categoryId === 'cat_abayas');
 
@@ -2851,10 +3185,10 @@
             const matchedC = findMatchedCustomerSummary(bespokeDraft.customerName, bespokeDraft.mobile);
             if (!matchedC) return '';
             return `
-              <div style="margin-top:10px;background:#ECFDF5;border:1.5px solid var(--emerald);border-radius:10px;padding:9px 12px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+              <div style="margin-top:10px;background:var(--emerald-soft);border:1.5px solid var(--emerald);border-radius:10px;padding:9px 12px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
                 <div style="min-width:0;">
-                  <div style="font-size:12.5px;font-weight:900;color:#065F46;">📋 Returning Client: ${esc(matchedC.customerName)} (${matchedC.totalOrders} Past Order${matchedC.totalOrders === 1 ? '' : 's'} • ${matchedC.totalAbayas} Abayas)</div>
-                  <div style="font-size:11px;color:#047857;">View all previous models, measurements &amp; drawings separately and pick any one to copy cleanly.</div>
+                  <div style="font-size:12.5px;font-weight:900;color:var(--emerald-text);">📋 Returning Client: ${esc(matchedC.customerName)} (${matchedC.totalOrders} Past Order${matchedC.totalOrders === 1 ? '' : 's'} • ${matchedC.totalAbayas} Abayas)</div>
+                  <div style="font-size:11px;color:var(--text-sub);">View all previous models, measurements &amp; drawings separately and pick any one to copy cleanly.</div>
                 </div>
                 <button class="btn btn-sm btn-emerald" onclick="app.openCustomerDetail('${esc(matchedC.key)}', true)">History &amp; Models →</button>
               </div>
@@ -2880,7 +3214,7 @@
                 <label>Auto-Load Abaya Model (Abayas Only)</label>
                 <select class="input" onchange="app.applyAbayaModel(${idx}, this.value)">
                   <option value="">-- Custom / Select Abaya Model --</option>
-                  ${abayaModels.map(p => `<option value="${p.id}" ${ab.modelNumber === p.modelNumber ? 'selected' : ''}>${esc(p.modelNumber)} • ${esc(p.name)} (${money(p.sellPrice)})</option>`).join('')}
+                  ${abayaModels.map(p => `<option value="${p.id}" ${ab.modelNumber === p.modelNumber ? 'selected' : ''}>${esc(p.modelNumber)} • ${esc(p.name)} (${money(round2((Number(p.sellPrice) || 0) * 1.05))} Incl. VAT)</option>`).join('')}
                 </select>
               </div>
               <div class="field"><label>Fabric</label><input class="input" value="${esc(ab.fabric)}" oninput="app.updateAbaya(${idx}, 'fabric', this.value)"/></div>
@@ -2892,7 +3226,7 @@
             </div>
 
             <div class="grid-4">
-              <div class="field"><label>Price Excl. VAT (AED)</label><input type="number" class="input" value="${ab.price}" oninput="app.updateAbayaNum(${idx}, 'price', this.value)"/></div>
+              <div class="field"><label>Stitching Rate (AED • Incl. 5% VAT)</label><input type="number" class="input" value="${ab.price}" oninput="app.updateAbayaNum(${idx}, 'price', this.value)"/></div>
               <div class="field"><label>Sheila Length</label><input class="input" value="${esc(ab.sheilaLength)}" oninput="app.updateAbaya(${idx}, 'sheilaLength', this.value)"/></div>
               <div class="field"><label>Sheila Width</label><input class="input" value="${esc(ab.sheilaWidth)}" oninput="app.updateAbaya(${idx}, 'sheilaWidth', this.value)"/></div>
               <div class="field"><label>Work Notes</label><input class="input" value="${esc(ab.notes)}" placeholder="Beading, piping, zip..." oninput="app.updateAbaya(${idx}, 'notes', this.value)"/></div>
@@ -2973,10 +3307,11 @@
                 ${['Cash', 'Card', 'Bank Transfer'].map(m => `<option ${bespokeDraft.paymentMode === m ? 'selected' : ''}>${m}</option>`).join('')}
               </select>
             </div>
-            <div style="background:var(--ivory);padding:10px;border-radius:10px;border:1px solid var(--sand);">
-              <div style="font-size:11px;color:var(--muted);">Net: <strong>${money(net)}</strong> • 5% VAT: <strong>${money(vat)}</strong></div>
-              <div style="font-size:15px;font-weight:900;color:var(--gold-dark);">Gross: ${money(gross)}</div>
-              <div style="font-size:12.5px;font-weight:800;color:${bal > 0 ? 'var(--crimson)' : 'var(--emerald)'};">Balance Due: <span id="bespoke-bal-lbl">${money(bal)}</span></div>
+            <div style="background:var(--ivory);padding:10px;border-radius:10px;border:1px solid var(--sand);display:flex;flex-direction:column;gap:2px;">
+              <div style="font-size:15px;font-weight:900;color:var(--gold-text);">Total (Incl. 5% VAT): <span id="bespoke-gross-lbl">${money(gross)}</span></div>
+              <div style="font-size:11.5px;color:var(--crimson-text);font-weight:700;">Less 5% VAT (Included): <span id="bespoke-vat-lbl">-${money(vat)}</span></div>
+              <div style="font-size:11.5px;color:var(--text-sub);font-weight:700;">Taxable Net (Excl. VAT): <span id="bespoke-net-lbl">${money(net)}</span></div>
+              <div style="font-size:12.5px;font-weight:800;color:${bal > 0 ? 'var(--crimson-text)' : 'var(--emerald-text)'};">Balance Due: <span id="bespoke-bal-lbl">${money(bal)}</span></div>
             </div>
           </div>
 
@@ -3400,13 +3735,17 @@
     const q = ordersSearch.trim().toLowerCase();
     const customers = buildCustomerSummaries();
     const orderStats = computeOrderProgressStats();
+    const weeklyPending = computeWeeklyPendingOrders();
+    const weeklyIds = new Set(weeklyPending.map(w => w.order.id));
 
-    const filteredOrders = db.orders.filter(o => {
+    const filteredOrders = [...db.orders].sort(compareOrdersNewestFirst).filter(o => {
       let statusOk = true;
       if (ordersFilter === 'Pending') statusOk = o.status !== 'Delivered' && o.status !== 'Refunded';
       else if (ordersFilter === 'DueSoon') {
         const dInfo = evaluateOrderDue(o);
         statusOk = !!(dInfo && dInfo.days <= 3);
+      } else if (ordersFilter === 'Overdue1W') {
+        statusOk = weeklyIds.has(o.id);
       } else if (ordersFilter !== 'All') statusOk = o.status === ordersFilter;
       const qOk = !q || o.invoiceNo.toLowerCase().includes(q) || o.customerName.toLowerCase().includes(q) || o.mobile.toLowerCase().includes(q);
       return statusOk && qOk;
@@ -3418,13 +3757,14 @@
 
     container.innerHTML = `
       <div style="display:flex;flex-direction:column;gap:12px;max-width:980px;margin:0 auto;">
-        ${renderOrderSummaryAndDueColumnHtml(orderStats, ordersSubTab === 'orders')}
+        ${ordersSubTab !== 'weekly' ? renderOrderSummaryAndDueColumnHtml(orderStats, ordersSubTab === 'orders') : ''}
 
         <div class="card">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
             <div class="pill-row">
               <button class="pill ${ordersSubTab === 'orders' ? 'active' : ''}" onclick="app.setOrdersSubTab('orders')">Orders (${db.orders.length})</button>
               <button class="pill ${ordersSubTab === 'clients' ? 'active' : ''}" onclick="app.setOrdersSubTab('clients')">VIP &amp; Clients (${customers.length})</button>
+              <button class="pill ${ordersSubTab === 'weekly' ? 'active' : ''}" onclick="app.setOrdersSubTab('weekly')" style="${weeklyPending.length && ordersSubTab !== 'weekly' ? 'border-color:var(--crimson);color:var(--crimson);' : ''}">⏰ 7+ Days (${weeklyPending.length})</button>
             </div>
             <div style="display:flex;gap:6px;">
               <button class="btn btn-sm btn-outline-blue" onclick="app.syncCloudNow()">☁ Sync Cloud</button>
@@ -3432,9 +3772,11 @@
             </div>
           </div>
 
-          <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;">
-            <input id="ord-search-inp" class="input" style="flex:1;min-width:200px;" value="${esc(ordersSearch)}" placeholder="Search Invoice #, Customer Name or Mobile..." />
-          </div>
+          ${ordersSubTab !== 'weekly' ? `
+            <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;">
+              <input id="ord-search-inp" class="input" style="flex:1;min-width:200px;" value="${esc(ordersSearch)}" placeholder="Search Order #, Customer Name or Mobile..." />
+            </div>
+          ` : ''}
 
           ${ordersSubTab === 'orders' ? `
             <div class="pill-row" style="margin-top:10px;">
@@ -3442,6 +3784,7 @@
                 ['All', 'All'],
                 ['Pending', `Pending (${orderStats.pending})`],
                 ['DueSoon', `Due ≤3d (${orderStats.near3Days.length})`],
+                ['Overdue1W', `7+ Days (${weeklyPending.length})`],
                 ['In Cutting', 'In Cutting'],
                 ['In Stitching', 'In Stitching'],
                 ['Ready Pickup', 'Ready Pickup'],
@@ -3454,7 +3797,7 @@
           ` : ''}
         </div>
 
-        ${ordersSubTab === 'orders' ? (
+        ${ordersSubTab === 'weekly' ? renderWeeklyPendingSectionHtml(weeklyPending) : ordersSubTab === 'orders' ? (
           filteredOrders.map(o => {
             const tier = getVipTierFor(o.customerName, o.mobile);
             const isRef = o.status === 'Refunded';
@@ -3474,9 +3817,9 @@
                     <div class="muted" style="font-size:11px;">Due: ${esc(o.dueDate)} • ${(o.abayas||[]).length} piece(s) • Staff: ${esc(o.staff)}</div>
                   </div>
                   <div style="text-align:right;">
-                    <div style="font-size:15px;font-weight:900;color:${isRef ? 'var(--crimson)' : 'var(--gold-dark)'};">${money(o.grossTotal)}</div>
+                    <div style="font-size:15px;font-weight:900;color:${isRef ? 'var(--crimson-text)' : 'var(--gold-text)'};">${money(o.grossTotal)}</div>
                     <div class="muted" style="font-size:11px;">Paid: ${money(o.advancePaid)}</div>
-                    <div style="font-size:12px;font-weight:800;color:${o.balanceDue > 0 ? 'var(--crimson)' : 'var(--emerald)'};">Bal: ${money(o.balanceDue)}</div>
+                    <div style="font-size:12px;font-weight:800;color:${o.balanceDue > 0 ? 'var(--crimson-text)' : 'var(--emerald-text)'};">Bal: ${money(o.balanceDue)}</div>
                   </div>
                 </div>
 
@@ -3515,18 +3858,20 @@
     `;
 
     const inp = document.getElementById('ord-search-inp');
-    inp.addEventListener('input', (e) => {
-      ordersSearch = e.target.value;
-      renderOrders(container);
-      setTimeout(() => { const n = document.getElementById('ord-search-inp'); if(n){ n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 0);
-    });
+    if (inp) {
+      inp.addEventListener('input', (e) => {
+        ordersSearch = e.target.value;
+        renderOrders(container);
+        setTimeout(() => { const n = document.getElementById('ord-search-inp'); if(n){ n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 0);
+      });
+    }
   }
 
   // ==================== 4. CUTTING MASTER KOT (ZERO PRICES) ====================
   function renderKot(container) {
     const q = kotSearch.trim().toLowerCase();
     const kotDueStats = computeOrderProgressStats();
-    const list = db.orders.filter(o => {
+    const list = [...db.orders].sort(compareOrdersNewestFirst).filter(o => {
       if (o.status === 'Refunded') return false;
       let stOk = true;
       if (kotFilter === 'Active') stOk = (o.status === 'In Cutting' || o.status === 'In Stitching' || o.status === 'Ready Pickup');
@@ -3671,6 +4016,15 @@
     const mNetVat = mOutVat - mInVat;
     const mNetProfit = mSalesNet - (mExpTot - mInVat);
 
+    const weeklyPending = computeWeeklyPendingOrders();
+    const readyMadeCount = db.products.filter(p => p.categoryId !== 'cat_abayas').length;
+    const bespokeModelCount = db.products.filter(p => p.categoryId === 'cat_abayas').length;
+    const filteredStock = stockFilter === 'readymade'
+      ? db.products.filter(p => p.categoryId !== 'cat_abayas')
+      : stockFilter === 'abayas'
+        ? db.products.filter(p => p.categoryId === 'cat_abayas')
+        : db.products;
+
     container.innerHTML = `
       <div style="display:flex;flex-direction:column;gap:12px;max-width:980px;margin:0 auto;">
         <div class="card navy-hero" style="display:flex;flex-direction:column;gap:10px;">
@@ -3682,10 +4036,21 @@
             <button class="btn btn-sm ${dashTab === 'sales' ? 'btn-gold' : 'btn-outline'}" onclick="app.setDashTab('sales')">Sales</button>
             <button class="btn btn-sm ${dashTab === 'vat' ? 'btn-gold' : 'btn-outline'}" onclick="app.setDashTab('vat')">Monthly VAT &amp; Expenses</button>
             <button class="btn btn-sm ${dashTab === 'stock' ? 'btn-gold' : 'btn-outline'}" onclick="app.setDashTab('stock')">Stock (${db.products.length})</button>
+            <button class="btn btn-sm ${dashTab === 'weeklyPending' ? 'btn-crimson' : 'btn-outline'}" onclick="app.setDashTab('weeklyPending')">⏰ 7+ Days (${weeklyPending.length})</button>
           </div>
         </div>
 
         ${dashTab === 'sales' ? `
+          ${weeklyPending.length > 0 ? `
+            <div onclick="app.setDashTab('weeklyPending')" style="cursor:pointer;background:var(--crimson-soft);border:1.5px solid var(--crimson);border-radius:12px;padding:10px 14px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+              <div>
+                <div style="font-weight:900;font-size:13.5px;color:var(--crimson-text);">🔔 ${weeklyPending.length} Uncollected / Overdue 7+ Days Order${weeklyPending.length === 1 ? '' : 's'}</div>
+                <div class="muted" style="font-size:11.5px;">Tap to open the 7+ Days Overdue Report &amp; send Weekly EN+AR WhatsApp reminders</div>
+              </div>
+              <span class="btn btn-sm btn-crimson">View Report →</span>
+            </div>
+          ` : ''}
+
           <div class="pill-row">
             ${[['today','Today'], ['weekly','Weekly'], ['monthly','Monthly'], ['all','All Time']].map(([k, lbl]) => `
               <button class="pill ${dashPeriod === k ? 'active' : ''}" onclick="app.setDashPeriod('${k}')">${lbl}</button>
@@ -3693,12 +4058,12 @@
           </div>
 
           <div class="kpi-grid">
-            <div class="kpi-card"><div class="kpi-label">Total Revenue</div><div class="kpi-val" style="color:var(--gold-dark);">${money(totRev)}</div><div class="kpi-sub">Bespoke ${bespokeRev.toFixed(0)} • POS ${posRev.toFixed(0)}</div></div>
-            <div class="kpi-card"><div class="kpi-label">Orders &amp; Bills</div><div class="kpi-val" style="color:var(--blue);">${fOrd.length + fPos.length}</div><div class="kpi-sub">${fOrd.length} Bespoke • ${fPos.length} POS</div></div>
-            <div class="kpi-card"><div class="kpi-label">Collected</div><div class="kpi-val" style="color:var(--emerald);">${money(collected)}</div><div class="kpi-sub">5% VAT: ${money(totVat)}</div></div>
-            <div class="kpi-card"><div class="kpi-label">Pending Balance</div><div class="kpi-val" style="color:var(--crimson);">${money(pendingBal)}</div><div class="kpi-sub">Across open orders</div></div>
-            <div class="kpi-card"><div class="kpi-label">Expenses</div><div class="kpi-val" style="color:var(--crimson);">${money(expTot)}</div><div class="kpi-sub">Input VAT: ${money(inputVat)}</div></div>
-            <div class="kpi-card"><div class="kpi-label">Net Profit (Excl. VAT)</div><div class="kpi-val" style="color:${netProfit >= 0 ? 'var(--emerald)' : 'var(--crimson)'};">${money(netProfit)}</div><div class="kpi-sub">Sales Net − Expenses Net</div></div>
+            <div class="kpi-card"><div class="kpi-label">Total Revenue</div><div class="kpi-val" style="color:var(--gold-text);">${money(totRev)}</div><div class="kpi-sub">Bespoke ${bespokeRev.toFixed(0)} • POS ${posRev.toFixed(0)}</div></div>
+            <div class="kpi-card"><div class="kpi-label">Orders &amp; Bills</div><div class="kpi-val" style="color:var(--blue-text);">${fOrd.length + fPos.length}</div><div class="kpi-sub">${fOrd.length} Bespoke • ${fPos.length} POS</div></div>
+            <div class="kpi-card"><div class="kpi-label">Collected</div><div class="kpi-val" style="color:var(--emerald-text);">${money(collected)}</div><div class="kpi-sub">5% VAT: ${money(totVat)}</div></div>
+            <div class="kpi-card"><div class="kpi-label">Pending Balance</div><div class="kpi-val" style="color:var(--crimson-text);">${money(pendingBal)}</div><div class="kpi-sub">Across open orders</div></div>
+            <div class="kpi-card"><div class="kpi-label">Expenses</div><div class="kpi-val" style="color:var(--crimson-text);">${money(expTot)}</div><div class="kpi-sub">Input VAT: ${money(inputVat)}</div></div>
+            <div class="kpi-card"><div class="kpi-label">Net Profit (Excl. VAT)</div><div class="kpi-val" style="color:${netProfit >= 0 ? 'var(--emerald-text)' : 'var(--crimson-text)'};">${money(netProfit)}</div><div class="kpi-sub">Sales Net − Expenses Net</div></div>
           </div>
 
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
@@ -3727,17 +4092,17 @@
               <div style="display:flex;justify-content:space-between;"><span>Bespoke Sales (${mOrd.length}) — Net ${money(mBespokeNet)}</span><strong>VAT ${money(mBespokeVat)}</strong></div>
               <div style="display:flex;justify-content:space-between;"><span>POS Retail Sales (${mPos.length}) — Net ${money(mPosNet)}</span><strong>VAT ${money(mPosVat)}</strong></div>
               <div style="display:flex;justify-content:space-between;border-top:1px solid var(--sand);padding-top:6px;">
-                <span>Total Output VAT (${money(mSalesGross)})</span><strong style="color:var(--emerald);">+ ${money(mOutVat)}</strong>
+                <span>Total Output VAT (${money(mSalesGross)})</span><strong style="color:var(--emerald-text);">+ ${money(mOutVat)}</strong>
               </div>
               <div style="display:flex;justify-content:space-between;">
-                <span>Expenses Input VAT (${mExp.length} • ${money(mExpTot)})</span><strong style="color:var(--crimson);">- ${money(mInVat)}</strong>
+                <span>Expenses Input VAT (${mExp.length} • ${money(mExpTot)})</span><strong style="color:var(--crimson-text);">- ${money(mInVat)}</strong>
               </div>
               <div style="display:flex;justify-content:space-between;border-top:1.5px solid var(--gold);padding-top:6px;font-size:15px;">
-                <strong>Net VAT Payable</strong><strong style="color:var(--gold-dark);">${money(mNetVat)}</strong>
+                <strong>Net VAT Payable</strong><strong style="color:var(--gold-text);">${money(mNetVat)}</strong>
               </div>
               <div style="display:flex;justify-content:space-between;">
                 <span class="muted">Monthly Net Profit (Excl. VAT)</span>
-                <strong style="color:${mNetProfit >= 0 ? 'var(--emerald)' : 'var(--crimson)'};">${money(mNetProfit)}</strong>
+                <strong style="color:${mNetProfit >= 0 ? 'var(--emerald-text)' : 'var(--crimson-text)'};">${money(mNetProfit)}</strong>
               </div>
               ${mRefCount > 0 ? `<div class="muted" style="font-size:11px;">${mRefCount} refunded bill(s) in this month excluded from Output VAT.</div>` : ''}
             </div>
@@ -3754,7 +4119,7 @@
             <div style="display:flex;justify-content:space-between;align-items:center;">
               <div>
                 <h3 class="section-title">Atelier Expenses (${mExp.length})</h3>
-                <div class="muted" style="color:var(--crimson);font-weight:700;">Total: ${money(mExpTot)}</div>
+                <div class="muted" style="color:var(--crimson-text);font-weight:700;">Total: ${money(mExpTot)}</div>
               </div>
               <button class="btn btn-sm btn-gold" onclick="app.openAddExpenseModal()">+ Add Expense</button>
             </div>
@@ -3765,23 +4130,34 @@
                   <div class="muted" style="font-size:11px;">${esc(e.paymentMode)} • ${formatDateTime(e.dateIso)} ${e.vatAmount > 0 ? '• Input VAT ' + money(e.vatAmount) : ''}</div>
                 </div>
                 <div style="display:flex;align-items:center;gap:8px;">
-                  <strong style="color:var(--crimson);">-${money(e.amount)}</strong>
+                  <strong style="color:var(--crimson-text);">-${money(e.amount)}</strong>
                   <button class="btn btn-sm btn-outline-crimson" onclick="app.deleteExpenseConfirm('${e.id}')">Delete</button>
                 </div>
               </div>
             `).join('') || `<div class="muted">No expenses logged in ${formatMonthLabel(vatYearMonth)}.</div>`}
           </div>
-        ` : `
+        ` : dashTab === 'weeklyPending' ? renderWeeklyPendingSectionHtml(weeklyPending) : `
           <div class="card">
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
-              <h3 class="section-title">Abaya &amp; Atelier Catalog (${db.products.length})</h3>
-              <button class="btn btn-sm btn-blue" onclick="app.openProductEditor(null)">+ Add Model</button>
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+              <h3 class="section-title">Abaya &amp; Ready-Made Catalog (${filteredStock.length})</h3>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button class="btn btn-sm btn-outline-gold" onclick="app.openProductEditor(null, '', 'cat_readymade')">+ Ready-Made</button>
+                <button class="btn btn-sm btn-blue" onclick="app.openProductEditor(null, '', 'cat_abayas')">+ Abaya Model</button>
+              </div>
+            </div>
+            <div class="pill-row" style="margin-bottom:10px;">
+              <button class="pill ${stockFilter === 'all' ? 'active' : ''}" onclick="app.setStockFilter('all')">All (${db.products.length})</button>
+              <button class="pill ${stockFilter === 'readymade' ? 'active' : ''}" onclick="app.setStockFilter('readymade')">POS Ready-Made (${readyMadeCount})</button>
+              <button class="pill ${stockFilter === 'abayas' ? 'active' : ''}" onclick="app.setStockFilter('abayas')">Bespoke Models (${bespokeModelCount})</button>
             </div>
             <div class="product-grid">
-              ${db.products.map(p => `
+              ${filteredStock.map(p => `
                 <div class="prod-card" style="cursor:default;">
                   <div class="prod-thumb">${p.imageDataUri ? `<img src="${p.imageDataUri}"/>` : `<span class="muted">No Img</span>`}</div>
-                  <span class="badge badge-gold" style="align-self:flex-start;">${esc(p.modelNumber)}</span>
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:4px;">
+                    <span class="badge badge-gold">${esc(p.modelNumber)}</span>
+                    <span class="badge ${p.categoryId === 'cat_abayas' ? 'badge-blue' : 'badge-emerald'}">${p.categoryId === 'cat_abayas' ? 'Bespoke' : 'POS'}</span>
+                  </div>
                   <strong>${esc(p.name)}</strong>
                   <div class="muted" style="font-size:11px;">Stock: ${p.stock} • ${money(p.sellPrice)}</div>
                   <div style="display:flex;gap:6px;margin-top:auto;">
@@ -3818,26 +4194,40 @@
       const pSum = activePos.filter(r => r.createdAtMillis >= s && r.createdAtMillis < e).reduce((sum, r) => sum + r.grossTotal, 0);
       buckets.push({ lbl: d.toLocaleDateString('en-US', { weekday: 'short' }), bSum, pSum });
     }
+    const dark = isDarkTheme();
     const maxV = Math.max(100, ...buckets.map(b => b.bSum + b.pSum));
     const slotW = W / 7, barW = Math.min(36, slotW * 0.48), baseY = H - 24;
-    ctx.strokeStyle = '#E2E8F0';
+    ctx.strokeStyle = dark ? '#334155' : '#E2E8F0';
     ctx.beginPath(); ctx.moveTo(0, baseY); ctx.lineTo(W, baseY); ctx.stroke();
     buckets.forEach((b, i) => {
       const cx = i * slotW + slotW / 2, x = cx - barW / 2;
       const bH = (b.bSum / maxV) * (baseY - 16);
       const pH = (b.pSum / maxV) * (baseY - 16);
       if (bH > 0) { ctx.fillStyle = '#C5A059'; ctx.fillRect(x, baseY - bH, barW, bH); }
-      if (pH > 0) { ctx.fillStyle = '#1D4ED8'; ctx.fillRect(x, baseY - bH - pH, barW, pH); }
-      if (bH + pH === 0) { ctx.fillStyle = '#E2E8F0'; ctx.fillRect(x, baseY - 4, barW, 4); }
-      ctx.fillStyle = '#0F172A'; ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'center';
+      if (pH > 0) { ctx.fillStyle = '#3B82F6'; ctx.fillRect(x, baseY - bH - pH, barW, pH); }
+      if (bH + pH === 0) { ctx.fillStyle = dark ? '#334155' : '#E2E8F0'; ctx.fillRect(x, baseY - 4, barW, 4); }
+      ctx.fillStyle = dark ? '#F8FAFC' : '#0F172A'; ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'center';
       ctx.fillText(b.lbl, cx, H - 6);
     });
   }
 
   // ==================== 6. SETTINGS (OWNER ONLY) ====================
   function renderSettings(container) {
+    const dark = isDarkTheme();
+    const curYear = new Date().getFullYear();
     container.innerHTML = `
       <div style="display:flex;flex-direction:column;gap:14px;max-width:900px;margin:0 auto;">
+        <div class="card gold-border" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+          <div>
+            <h3 class="section-title">Appearance &amp; Theme</h3>
+            <div class="muted">Switch seamlessly between Warm Ivory Light Mode and Midnight Navy Dark Mode.</div>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <button class="btn btn-sm ${!dark ? 'btn-gold' : 'btn-outline'}" onclick="app.setTheme(false)">☀️ Light Mode</button>
+            <button class="btn btn-sm ${dark ? 'btn-gold' : 'btn-outline'}" onclick="app.setTheme(true)">🌙 Dark Mode</button>
+          </div>
+        </div>
+
         <div class="card gold-border" style="display:flex;flex-direction:column;gap:10px;">
           <h3 class="section-title">Shop Profile &amp; Google Sheets 2-Way Sync</h3>
           <div class="grid-2">
@@ -3845,13 +4235,18 @@
             <div class="field"><label>Shop Name (AR)</label><input id="set-name-ar" class="input" value="${esc(db.shop.nameAr)}"/></div>
             <div class="field"><label>UAE VAT TRN</label><input id="set-trn" class="input" value="${esc(db.shop.trn)}"/></div>
             <div class="field"><label>Phone</label><input id="set-phone" class="input" value="${esc(db.shop.phone)}"/></div>
+            <div class="field">
+              <label>Next Order # (Custom Start Number)</label>
+              <input id="set-next-order" type="number" min="1" class="input" value="${Math.max(1, parseInt(db.shop.nextOrderNumber, 10) || 1)}"/>
+              <span class="muted" style="font-size:10.5px;">Invoice format: FF-${curYear}-1, FF-${curYear}-2, FF-${curYear}-3... Owner can set starting #</span>
+            </div>
           </div>
           <div class="field"><label>Address</label><input id="set-address" class="input" value="${esc(db.shop.address)}"/></div>
           <div class="field"><label>Google Sheets Apps Script Webhook URL</label><input id="set-webhook" class="input" value="${esc(db.shop.webhookUrl)}"/></div>
 
-          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;padding:10px;border-radius:10px;background:${db.cloudSync.isError ? 'var(--crimson-soft)' : 'var(--emerald-soft)'};border:1px solid ${db.cloudSync.isError ? '#FECACA' : '#A7F3D0'};">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;padding:10px;border-radius:10px;background:${db.cloudSync.isError ? 'var(--crimson-soft)' : 'var(--emerald-soft)'};border:1px solid ${db.cloudSync.isError ? 'var(--crimson-border)' : 'var(--emerald-border)'};">
             <div>
-              <strong style="font-size:12.5px;color:${db.cloudSync.isError ? 'var(--crimson)' : 'var(--emerald)'};">Google Sheets Cloud Status</strong>
+              <strong style="font-size:12.5px;color:${db.cloudSync.isError ? 'var(--crimson-text)' : 'var(--emerald-text)'};">Google Sheets Cloud Status</strong>
               <div style="font-size:11.5px;">${esc(db.cloudSync.status)} ${db.cloudSync.lastSyncedAt ? '• ' + db.cloudSync.lastSyncedAt : ''}</div>
             </div>
             <button class="btn btn-sm btn-gold" onclick="app.backupAllToCloud()">☁ Backup &amp; Sync All Now</button>
@@ -4197,8 +4592,10 @@
         { x: page.M + 950, w: 174, text: vals[4], align: 'right', bold: true }
       ];
 
-      y += drawPdfTableRow(page.ctx, colsSpec(['#', 'Model', 'Fabric', 'Measurements & Notes', 'Amount (AED)'], true), y, true);
+      y += drawPdfTableRow(page.ctx, colsSpec(['#', 'Model', 'Fabric', 'Measurements & Notes', 'Rate (Incl. VAT)'], true), y, true);
       const abayas = o.abayas || [];
+      const rawAbSum = abayas.reduce((s, x) => s + (Number(x.price) || 0), 0);
+      const rowScale = (rawAbSum > 0 && Math.abs(rawAbSum - (Number(o.netTotal) || 0)) < 0.5 && Math.abs((Number(o.grossTotal) || 0) - rawAbSum) > 0.5) ? 1.05 : 1;
       for (let i = 0; i < abayas.length; i++) {
         const a = abayas[i];
         const measStr = `L:${a.length || '-'}" C:${a.chest || '-'}" W:${a.waist || '-'}" H:${a.hip || '-'}" SL:${a.sleeve || '-'}" AH:${a.armhole || '-'}"` +
@@ -4208,14 +4605,14 @@
           pages.push(page);
           page = makeA4Page();
           y = await drawPdfShopHeader(page.ctx, page.W, page.M, logoImg, 'TAX INVOICE (CONT.)', `Invoice #${o.invoiceNo}`);
-          y += drawPdfTableRow(page.ctx, colsSpec(['#', 'Model', 'Fabric', 'Measurements & Notes', 'Amount (AED)'], true), y, true);
+          y += drawPdfTableRow(page.ctx, colsSpec(['#', 'Model', 'Fabric', 'Measurements & Notes', 'Rate (Incl. VAT)'], true), y, true);
         }
         y += drawPdfTableRow(page.ctx, colsSpec([
           String(i + 1),
           String(a.modelNumber || '-'),
           String(a.fabric || '-'),
           measStr,
-          Number(a.price || 0).toFixed(2)
+          round2((Number(a.price) || 0) * rowScale).toFixed(2)
         ]), y, false, i % 2 === 1 ? '#F8FAFC' : '#FFFFFF');
       }
 
@@ -4225,12 +4622,12 @@
         y = await drawPdfShopHeader(page.ctx, page.W, page.M, logoImg, 'TAX INVOICE (SUMMARY)', `Invoice #${o.invoiceNo}`);
       }
       y += 24;
-      const boxW = 430, boxX = page.M + page.CW - boxW;
+      const boxW = 450, boxX = page.M + page.CW - boxW;
       drawPdfRoundRect(page.ctx, boxX, y, boxW, 166, 10, '#FAF8F5', '#C5A059', 2);
       const rows = [
-        ['Subtotal (Excl. VAT)', money(o.netTotal), false, '#334155'],
-        ['UAE 5% VAT', money(o.vat), false, '#334155'],
-        ['Gross Total (Incl. VAT)', money(o.grossTotal), true, '#0F172A'],
+        ['Total (Incl. 5% VAT)', money(o.grossTotal), true, '#0F172A'],
+        ['Less 5% VAT (Included)', '-' + money(o.vat), false, '#B91C1C'],
+        ['Taxable Net (Excl. VAT)', money(o.netTotal), false, '#334155'],
         ['Advance Paid', money(o.advancePaid), false, '#059669'],
         ['Balance Due', money(o.balanceDue), true, o.balanceDue > 0.01 ? '#DC2626' : '#059669']
       ];
@@ -4727,6 +5124,60 @@
     return JSON.stringify(spec) + ':' + (db.shop.name || '') + ':' + (db.shop.trn || '');
   }
 
+  async function renderWeeklyPendingPdfPages() {
+    const weeklyPending = computeWeeklyPendingOrders();
+    const logoSrc = db.shop.logoDataUri || ('data:image/svg+xml;utf8,' + encodeURIComponent(DEFAULT_LOGO_SVG.trim()));
+    const logoImg = await loadPdfImage(logoSrc);
+    const totalBal = weeklyPending.reduce((s, x) => s + Math.max(0, Number(x.order.balanceDue) || 0), 0);
+    const pages = [];
+    let page = makeA4Page();
+    let y = await drawPdfShopHeader(
+      page.ctx, page.W, page.M, logoImg,
+      '7+ DAYS OVERDUE REPORT',
+      `Uncollected Orders (${weeklyPending.length}) • Bal: ${money(totalBal)}`,
+      '1+ WEEK', '#DC2626'
+    );
+
+    const makeRow = (vals, isH = false) => {
+      const widths = [110, 290, 145, 130, 150, 140, 159];
+      let cx = page.M;
+      return vals.map((v, idx) => {
+        const obj = { x: cx, w: widths[idx], text: String(v), align: idx === 5 ? 'right' : 'left', bold: isH || idx === 0 };
+        cx += widths[idx];
+        return obj;
+      });
+    };
+    const headers = ['Order #', 'Customer & Mobile', 'Due Date', 'Overdue / Age', 'Status', 'Balance', 'WA Sent'];
+    y += drawPdfTableRow(page.ctx, makeRow(headers, true), y, true);
+    if (!weeklyPending.length) {
+      y += drawPdfTableRow(page.ctx, [{ x: page.M, w: page.CW, text: 'No orders overdue or uncollected for 7+ days.', align: 'center' }], y, false);
+    } else {
+      for (let i = 0; i < weeklyPending.length; i++) {
+        if (y + 72 > page.H - 80) {
+          pages.push(page);
+          page = makeA4Page();
+          y = await drawPdfShopHeader(page.ctx, page.W, page.M, logoImg, '7+ DAYS REPORT (CONT.)', `Uncollected Orders (${weeklyPending.length})`);
+          y += drawPdfTableRow(page.ctx, makeRow(headers, true), y, true);
+        }
+        const info = weeklyPending[i];
+        const o = info.order;
+        const waTxt = info.reminderCount > 0 ? `Sent #${info.reminderCount}` : 'Not Yet';
+        y += drawPdfTableRow(page.ctx, makeRow([
+          '#' + o.invoiceNo,
+          `${o.customerName}\n${o.mobile || '-'}`,
+          info.formattedDueDate,
+          `${info.weeksWaiting}W+ (${info.daysWaiting}d)`,
+          o.status,
+          Number(o.balanceDue || 0).toFixed(2),
+          waTxt
+        ], false), y, false, i % 2 === 1 ? '#FEF2F2' : '#FFFFFF');
+      }
+    }
+    pages.push(page);
+    addPdfFooters(pages);
+    return pages.map(p => p.canvas);
+  }
+
   async function generatePdfForSpec(spec) {
     let canvases = null;
     if (spec?.kind === 'order') {
@@ -4737,6 +5188,8 @@
       if (s) canvases = await renderPosPdfPages(s);
     } else if (spec?.kind === 'monthly') {
       canvases = await renderMonthlyPdfPages(spec.yearMonth || vatYearMonth);
+    } else if (spec?.kind === 'weekly_pending') {
+      canvases = await renderWeeklyPendingPdfPages();
     } else if (spec?.kind === 'barcode') {
       const p = db.products.find(x => x.id === spec.productId);
       if (p) canvases = await renderBarcodePdfPages(p);
@@ -4781,18 +5234,22 @@
     showModal(`
       <div class="modal-head"><h3>🖨 Print &amp; Save PDF</h3><button class="btn btn-sm btn-outline" onclick="app.closeModal()">✕</button></div>
       <div class="modal-body">
-        <div style="background:#FFFBEB;border:1px solid var(--gold);color:#92400E;padding:9px 12px;border-radius:10px;font-size:12px;">
+        <div style="background:var(--amber-soft);border:1px solid var(--gold);color:var(--amber-text);padding:9px 12px;border-radius:10px;font-size:12px;">
           ${notice}
         </div>
-        <div style="border:1px solid var(--sand);border-radius:10px;padding:12px;background:#fff;max-height:360px;overflow-y:auto;">
+        <div class="print-paper" style="max-height:360px;">
           ${htmlContent}
         </div>
       </div>
-      <div class="modal-foot">
-        <button class="btn btn-outline-blue" onclick="app.downloadCurrentPdf()">⬇ Save PDF</button>
-        <button class="btn btn-gold" onclick="app.shareOrAirPrintPdf()">📤 AirPrint / Share PDF</button>
-        <button class="btn btn-emerald" onclick="app.openCurrentPdfTab()">👁 Open PDF</button>
-        <button class="btn btn-blue" onclick="app.retryNativePrint()">🖨 Print Now</button>
+      <div class="modal-foot-stack">
+        <div class="modal-foot-row">
+          <button class="btn btn-blue" onclick="app.retryNativePrint()">🖨 Print Now</button>
+          <button class="btn btn-gold" onclick="app.shareOrAirPrintPdf()">📤 AirPrint / Share PDF</button>
+        </div>
+        <div class="modal-foot-row">
+          <button class="btn btn-outline-blue" onclick="app.downloadCurrentPdf()">⬇ Save PDF</button>
+          <button class="btn btn-emerald" onclick="app.openCurrentPdfTab()">👁 Open PDF</button>
+        </div>
       </div>
     `, true);
   }
@@ -4819,22 +5276,26 @@
     window.addEventListener('beforeprint', markSeen, { once: true });
     window.addEventListener('afterprint', markSeen, { once: true });
 
-    const t0 = performance.now();
-    try {
-      window.print();
-    } catch (e) {
-      openPrintFallbackModal(htmlContent, docTitle, isIosDevice());
-      return;
-    }
-    const elapsed = performance.now() - t0;
-
-    setTimeout(() => {
-      window.removeEventListener('beforeprint', markSeen);
-      window.removeEventListener('afterprint', markSeen);
-      if (!printEventSeen && elapsed < 120 && document.hasFocus()) {
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      const t0 = performance.now();
+      try {
+        window.print();
+      } catch (e) {
+        window.removeEventListener('beforeprint', markSeen);
+        window.removeEventListener('afterprint', markSeen);
         openPrintFallbackModal(htmlContent, docTitle, isIosDevice());
+        return;
       }
-    }, 360);
+      const elapsed = performance.now() - t0;
+
+      setTimeout(() => {
+        window.removeEventListener('beforeprint', markSeen);
+        window.removeEventListener('afterprint', markSeen);
+        if (!printEventSeen && elapsed < 120 && document.hasFocus()) {
+          openPrintFallbackModal(htmlContent, docTitle, isIosDevice());
+        }
+      }, 450);
+    }));
   }
 
   function buildDocHtml(o, tab) {
@@ -4845,6 +5306,9 @@
     let out = '';
 
     if (showCustomer) {
+      const custAbayas = o.abayas || [];
+      const custSum = custAbayas.reduce((s, x) => s + (Number(x.price) || 0), 0);
+      const custScale = (custSum > 0 && Math.abs(custSum - (Number(o.netTotal) || 0)) < 0.5 && Math.abs((Number(o.grossTotal) || 0) - custSum) > 0.5) ? 1.05 : 1;
       out += `<div class="print-doc">
         <div style="display:flex;justify-content:space-between;border-bottom:2px solid #0F172A;padding-bottom:8px;">
           <div>
@@ -4859,15 +5323,16 @@
         </div>
         <div style="margin:8px 0;font-size:12px;">Customer: <strong>${esc(o.customerName)}</strong> • Mobile: ${esc(o.mobile)} • Staff: ${esc(o.staff)}</div>
         <table class="print-table">
-          <tr><th>#</th><th>Model</th><th>Fabric</th><th>Tailor / Sizes</th><th>Amount (AED)</th></tr>
-          ${(o.abayas||[]).map((a, i) => `<tr>
+          <tr><th>#</th><th>Model</th><th>Fabric</th><th>Tailor / Sizes</th><th>Amount (AED Incl. VAT)</th></tr>
+          ${custAbayas.map((a, i) => `<tr>
             <td>${i+1}</td><td>${esc(a.modelNumber)}</td><td>${esc(a.fabric)}</td>
             <td>L:${esc(a.length)} C:${esc(a.chest)} W:${esc(a.waist)} H:${esc(a.hip)} SL:${esc(a.sleeve)}</td>
-            <td>${Number(a.price).toFixed(2)}</td>
+            <td>${round2((Number(a.price) || 0) * custScale).toFixed(2)}</td>
           </tr>`).join('')}
         </table>
-        <div style="margin-top:10px;text-align:right;font-size:12.5px;">
-          Subtotal: ${money(o.netTotal)} • 5% VAT: ${money(o.vat)} • <strong>Gross: ${money(o.grossTotal)}</strong><br/>
+        <div style="margin-top:10px;text-align:right;font-size:12.5px;line-height:1.6;">
+          <strong>Total (Incl. 5% VAT): ${money(o.grossTotal)}</strong><br/>
+          <span style="color:#B91C1C;">Less 5% VAT (Included): -${money(o.vat)}</span> • Taxable Net (Excl. VAT): ${money(o.netTotal)}<br/>
           Advance Paid: ${money(o.advancePaid)} • <strong>Balance Due: ${money(o.balanceDue)}</strong>
         </div>
       </div>`;
@@ -4957,6 +5422,10 @@
     addToCart(pid) {
       const p = db.products.find(x => x.id === pid);
       if (!p) return;
+      if (p.categoryId === 'cat_abayas') {
+        toast(`${p.modelNumber} is a Bespoke Abaya Model — POS is Ready-Made only`);
+        return;
+      }
       if (p.stock <= 0) { toast('Out of stock: ' + p.name); return; }
       const item = cart.find(c => c.productId === pid);
       if (item) {
@@ -4990,12 +5459,21 @@
       });
       const resBox = document.getElementById('scan-result-box');
       if (prod) {
+        if (prod.categoryId === 'cat_abayas') {
+          if (resBox) {
+            resBox.className = '';
+            resBox.style.cssText = 'padding:8px 10px;border-radius:9px;background:var(--amber-soft);border:1px solid var(--gold);color:var(--amber-text);font-size:12px;font-weight:800;';
+            resBox.textContent = `${prod.modelNumber} is a Bespoke Abaya Model (not Ready-Made POS)`;
+          }
+          toast(`${prod.modelNumber} is a Bespoke Abaya Model — POS is Ready-Made only`);
+          return false;
+        }
         playScanBeep();
         app.addToCart(prod.id);
         if (fromSearch) { posSearch = ''; renderApp(); }
         if (resBox) {
           resBox.className = '';
-          resBox.style.cssText = 'padding:8px 10px;border-radius:9px;background:#ECFDF5;border:1px solid #86EFAC;color:#065F46;font-size:12px;font-weight:800;';
+          resBox.style.cssText = 'padding:8px 10px;border-radius:9px;background:var(--emerald-soft);border:1px solid var(--emerald-border);color:var(--emerald-text);font-size:12px;font-weight:800;';
           resBox.textContent = '✓ Added: ' + prod.name + ' (' + prod.modelNumber + ')';
         }
         toast('Added ' + prod.name);
@@ -5004,13 +5482,13 @@
       if (fromScannerModal && resBox) {
         playScanBeep();
         resBox.className = '';
-        resBox.style.cssText = 'padding:8px 10px;border-radius:9px;background:#FEF2F2;border:1px solid #FCA5A5;color:#991B1B;font-size:12px;font-weight:700;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;';
+        resBox.style.cssText = 'padding:8px 10px;border-radius:9px;background:var(--crimson-soft);border:1px solid var(--crimson-border);color:var(--crimson-text);font-size:12px;font-weight:700;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;';
         resBox.innerHTML = `
           <span>Detected <strong>${esc(code)}</strong> — Not in Catalog</span>
-          ${isAdmin() ? `<button class="btn btn-sm btn-blue" onclick="app.stopCamClose();app.openProductEditor(null,'${esc(code)}')">+ Add Model</button>` : ''}
+          ${isAdmin() ? `<button class="btn btn-sm btn-blue" onclick="app.stopCamClose();app.openProductEditor(null,'${esc(code)}','cat_readymade')">+ Add Ready-Made</button>` : ''}
         `;
       } else {
-        toast('No product found for barcode: ' + code);
+        toast('No ready-made item found for barcode: ' + code);
       }
       return false;
     },
@@ -5158,7 +5636,7 @@
           if (stEl) stEl.textContent = 'Could not detect barcode. Hold closer & steady in bright light, or type code below.';
           if (resBox) {
             resBox.className = '';
-            resBox.style.cssText = 'padding:8px 10px;border-radius:9px;background:#FFFBEB;border:1px solid var(--gold);color:#92400E;font-size:12px;font-weight:700;';
+            resBox.style.cssText = 'padding:8px 10px;border-radius:9px;background:var(--amber-soft);border:1px solid var(--gold);color:var(--amber-text);font-size:12px;font-weight:700;';
             resBox.textContent = 'No clear Code 39 / Code 128 / EAN barcode detected in that photo. Try cropping closer or typing code below.';
           }
         }
@@ -5291,14 +5769,14 @@
             <button class="btn btn-sm btn-blue" onclick="app.testBell()">🔊 Test Bell &amp; Alert</button>
           </div>
           ${!window.isSecureContext && perm !== 'granted' ? `
-            <div class="muted" style="font-size:11px;background:#FFFBEB;border:1px solid var(--gold);padding:7px 10px;border-radius:8px;color:#92400E;">
+            <div class="muted" style="font-size:11px;background:var(--amber-soft);border:1px solid var(--gold);padding:7px 10px;border-radius:8px;color:var(--amber-text);">
               Tip: Opening HTML from local storage (file://) restricts desktop push popups in some browsers. In-app Bell, Sound Chime &amp; Due Banner always work automatically!
             </div>
           ` : ''}
 
-          <div style="font-weight:900;font-size:13px;color:var(--crimson);margin-top:4px;">📅 Due Date Alerts (≤ 2 Days / Overdue: ${stats.urgent2Days.length})</div>
+          <div style="font-weight:900;font-size:13px;color:var(--crimson-text);margin-top:4px;">📅 Due Date Alerts (≤ 2 Days / Overdue: ${stats.urgent2Days.length})</div>
           ${stats.urgent2Days.length === 0 ? `<div class="muted" style="font-size:12px;">No urgent due dates within 2 days.</div>` : stats.urgent2Days.map(info => `
-            <div onclick="app.closeModal();app.openDocPrintCenter('${info.order.id}', 'kot')" style="cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 10px;background:#FEF2F2;border:1px solid #FCA5A5;border-radius:9px;">
+            <div onclick="app.closeModal();app.openDocPrintCenter('${info.order.id}', 'kot')" style="cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 10px;background:var(--crimson-soft);border:1px solid var(--crimson-border);border-radius:9px;">
               <div>
                 <div style="font-weight:800;font-size:12.5px;">#${esc(info.order.invoiceNo)} • ${esc(info.order.customerName)}</div>
                 <div class="muted" style="font-size:11px;">${esc(info.order.status)} • ${(info.order.abayas||[]).length} pc</div>
@@ -5401,28 +5879,35 @@
       showModal(`
         <div class="modal-head"><h3>POS Tax Receipt • ${esc(s.receiptNo)}</h3><button class="btn btn-sm btn-outline" onclick="app.closeModal()">✕</button></div>
         <div class="modal-body">
-          <div style="text-align:center;border-bottom:1px dashed var(--slate-border);padding-bottom:8px;">
-            <strong>${esc(db.shop.name)} (${esc(db.shop.nameAr)})</strong><br/>
-            <span class="muted">${esc(db.shop.address)} • TRN: ${esc(db.shop.trn)}</span>
-            ${isRef ? `<div class="badge badge-crimson" style="margin-top:4px;">REFUNDED</div>` : ''}
-          </div>
-          ${(s.items||[]).map(i => `
-            <div style="display:flex;justify-content:space-between;font-size:12.5px;">
-              <span>${i.qty}× ${esc(i.name)} (${esc(i.modelNumber)})</span>
-              <strong>${money(i.price * i.qty)}</strong>
+          <div class="print-paper" style="max-width:360px;width:100%;margin:0 auto;">
+            <div style="text-align:center;border-bottom:1px dashed #CBD5E1;padding-bottom:8px;margin-bottom:8px;">
+              <strong>${esc(db.shop.name)} (${esc(db.shop.nameAr)})</strong><br/>
+              <span class="muted">${esc(db.shop.address)} • TRN: ${esc(db.shop.trn)}</span>
+              ${isRef ? `<div class="badge badge-crimson" style="margin-top:4px;">REFUNDED</div>` : ''}
             </div>
-          `).join('')}
-          <div style="border-top:1px dashed var(--slate-border);padding-top:8px;display:flex;flex-direction:column;gap:4px;">
-            <div style="display:flex;justify-content:space-between;"><span>Subtotal</span><span>${money(s.subtotal)}</span></div>
-            <div style="display:flex;justify-content:space-between;"><span>UAE 5% VAT</span><span>${money(s.vat)}</span></div>
-            <div style="display:flex;justify-content:space-between;font-size:15px;"><strong>Total (${esc(s.paymentMode)})</strong><strong>${money(s.grossTotal)}</strong></div>
+            ${(s.items||[]).map(i => `
+              <div style="display:flex;justify-content:space-between;font-size:12.5px;margin-bottom:4px;">
+                <span>${i.qty}× ${esc(i.name)} (${esc(i.modelNumber)})</span>
+                <strong>${money(i.price * i.qty)}</strong>
+              </div>
+            `).join('')}
+            <div style="border-top:1px dashed #CBD5E1;padding-top:8px;margin-top:8px;display:flex;flex-direction:column;gap:4px;">
+              <div style="display:flex;justify-content:space-between;"><span>Subtotal</span><span>${money(s.subtotal)}</span></div>
+              <div style="display:flex;justify-content:space-between;"><span>UAE 5% VAT</span><span>${money(s.vat)}</span></div>
+              <div style="display:flex;justify-content:space-between;font-size:15px;"><strong>Total (${esc(s.paymentMode)})</strong><strong>${money(s.grossTotal)}</strong></div>
+            </div>
           </div>
         </div>
-        <div class="modal-foot">
-          <button class="btn btn-emerald" onclick="app.whatsappPos('${s.id}')">WhatsApp</button>
-          <button class="btn btn-outline-blue" onclick="app.downloadCurrentPdf()">⬇ Save PDF</button>
-          <button class="btn btn-gold" onclick="app.shareOrAirPrintPdf()">📤 AirPrint / PDF</button>
-          <button class="btn btn-blue" onclick="app.printPosReceipt('${s.id}')">🖨 Print</button>
+        <div class="modal-foot-stack">
+          <div class="modal-foot-row">
+            <button class="btn btn-blue" onclick="app.printPosReceipt('${s.id}')">🖨 Print 80mm</button>
+            <button class="btn btn-gold" onclick="app.shareOrAirPrintPdf()">📤 AirPrint / PDF</button>
+            <button class="btn btn-outline-blue" onclick="app.downloadCurrentPdf()">⬇ Save PDF</button>
+          </div>
+          <div class="modal-foot-row">
+            <button class="btn btn-outline" onclick="app.closeModal()">Close</button>
+            <button class="btn btn-emerald" onclick="app.whatsappPos('${s.id}')">WhatsApp</button>
+          </div>
         </div>
       `);
     },
@@ -5430,7 +5915,7 @@
       showModal(`
         <div class="modal-head"><h3>📄 PDF Ready • ${esc(st.filename)}</h3><button class="btn btn-sm btn-outline" onclick="app.closeModal()">✕</button></div>
         <div class="modal-body">
-          <div style="background:#ECFDF5;border:1px solid var(--emerald);color:#065F46;padding:10px 12px;border-radius:10px;font-size:12.5px;">
+          <div style="background:var(--emerald-soft);border:1px solid var(--emerald);color:var(--emerald-text);padding:10px 12px;border-radius:10px;font-size:12.5px;">
             Your <strong>.pdf</strong> file is ready. On iPhone/iPad, tap <strong>📤 AirPrint / Share PDF</strong> and choose <strong>Print</strong> (or Save to Files).
           </div>
         </div>
@@ -5584,10 +6069,18 @@
     updateDraftField(k, v) { bespokeDraft[k] = v; },
     updateDraftAdvance(v) {
       bespokeDraft.advancePaid = Number(v) || 0;
-      const net = bespokeDraft.abayas.reduce((s, a) => s + (Number(a.price) || 0), 0);
-      const bal = Math.max(0, net * 1.05 - bespokeDraft.advancePaid);
+      const gross = round2(bespokeDraft.abayas.reduce((s, a) => s + (Number(a.price) || 0), 0));
+      const net = round2(gross / 1.05);
+      const vat = round2(gross - net);
+      const bal = Math.max(0, round2(gross - bespokeDraft.advancePaid));
+      const grossLbl = document.getElementById('bespoke-gross-lbl');
+      const vatLbl = document.getElementById('bespoke-vat-lbl');
+      const netLbl = document.getElementById('bespoke-net-lbl');
       const lbl = document.getElementById('bespoke-bal-lbl');
-      if (lbl) { lbl.textContent = money(bal); lbl.style.color = bal > 0 ? 'var(--crimson)' : 'var(--emerald)'; }
+      if (grossLbl) grossLbl.textContent = money(gross);
+      if (vatLbl) vatLbl.textContent = '-' + money(vat);
+      if (netLbl) netLbl.textContent = money(net);
+      if (lbl) { lbl.textContent = money(bal); lbl.style.color = bal > 0 ? 'var(--crimson-text)' : 'var(--emerald-text)'; }
     },
     updateAbaya(idx, k, v) { bespokeDraft.abayas[idx][k] = v; },
     updateAbayaNum(idx, k, v) { bespokeDraft.abayas[idx][k] = Number(v) || 0; app.updateDraftAdvance(bespokeDraft.advancePaid); },
@@ -5604,7 +6097,7 @@
       ab.barcode = p.barcode;
       ab.selectedModelLabel = `${p.modelNumber} • ${p.name}`;
       ab.fabric = p.fabric;
-      ab.price = p.sellPrice;
+      ab.price = round2((Number(p.sellPrice) || 0) * 1.05);
       // Strict Abayas-only shadow sketch isolation
       ab.sketchBaseDataUri = (p.categoryId === 'cat_abayas') ? (p.sketchDataUri || '') : '';
       renderApp();
@@ -5730,13 +6223,14 @@
       if (!bespokeDraft.customerName.trim() || !bespokeDraft.mobile.trim()) {
         toast('Customer Name & Mobile are required'); return;
       }
-      const net = bespokeDraft.abayas.reduce((s, a) => s + (Number(a.price) || 0), 0);
-      const vat = net * 0.05;
-      const gross = net + vat;
+      const seqInv = bespokeDraft.invoiceNo.trim() || formatFfInvoiceNo(resolveNextOrderNumber());
+      const gross = round2(bespokeDraft.abayas.reduce((s, a) => s + (Number(a.price) || 0), 0));
+      const net = round2(gross / 1.05);
+      const vat = round2(gross - net);
       const adv = Number(bespokeDraft.advancePaid) || 0;
       const order = {
         id: 'ord_' + Date.now(),
-        invoiceNo: bespokeDraft.invoiceNo.trim() || ('KFF-' + Math.floor(1000 + Math.random() * 9000)),
+        invoiceNo: seqInv,
         dateIso: new Date().toISOString(),
         createdAtMillis: Date.now(),
         dueDate: bespokeDraft.dueDate,
@@ -5746,11 +6240,17 @@
         status: 'In Cutting',
         netTotal: net, vat, grossTotal: gross,
         advancePaid: adv,
-        balanceDue: Math.max(0, gross - adv),
+        balanceDue: Math.max(0, round2(gross - adv)),
         paymentMode: bespokeDraft.paymentMode,
         abayas: bespokeDraft.abayas.map(a => ({ ...a }))
       };
       db.orders.unshift(order);
+      db.orders.sort(compareOrdersNewestFirst);
+      const numSubmitted = extractBillSeq(seqInv);
+      const nextNum = numSubmitted > 0
+        ? Math.max(resolveNextOrderNumber(), numSubmitted + 1)
+        : (resolveNextOrderNumber() + 1);
+      db.shop.nextOrderNumber = nextNum;
       saveState();
       playKotChime();
       pushNotificationItem({
@@ -5766,7 +6266,7 @@
       };
       sendOsNotification('KIFAF New Cutting KOT!', `#${order.invoiceNo} • ${order.customerName}`, 'kot_' + order.invoiceNo);
       postCloudPayload(orderToCloudPayload(order));
-      bespokeDraft = createFreshDraft();
+      bespokeDraft = createFreshDraft(nextNum);
       renderApp();
       checkAndToastDueAlerts(false);
       app.openDocPrintCenter(order.id, 'all');
@@ -5858,34 +6358,121 @@
       postCloudPayload({ type: 'BILL_DELETED', billType: 'BESPOKE', billId: o.invoiceNo, invoiceNo: o.invoiceNo });
       toast('Order #' + o.invoiceNo + ' deleted');
     },
+    toggleTheme() {
+      const next = !isDarkTheme();
+      applyTheme(next, true);
+      renderApp();
+      toast(next ? 'Dark Mode enabled' : 'Light Mode enabled');
+    },
+    setTheme(isDark) {
+      applyTheme(!!isDark, true);
+      renderApp();
+    },
+    openCustomerDirectoryModal(reset = true) {
+      if (isCuttingMaster()) { toast('Client directory unavailable in Cutting KOT role'); return; }
+      if (reset) { window._custDirSearch = ''; window._custDirFilter = 'ALL'; }
+      const q = String(window._custDirSearch || '').trim();
+      const flt = window._custDirFilter || 'ALL';
+      showModal(`
+        <div class="modal-head"><h3>👥 Customer Directory &amp; History</h3><button class="btn btn-sm btn-outline" onclick="app.closeModal()">✕</button></div>
+        <div class="modal-body" style="gap:10px;">
+          <input id="cust-dir-search-inp" class="input" value="${esc(q)}" placeholder="Search client name, mobile, or invoice #..." oninput="app.filterCustomerDirectory(this.value)"/>
+          <div class="pill-row" id="cust-dir-pills">
+            ${[
+              ['ALL', 'All Clients'],
+              ['READY', 'Ready Pickup'],
+              ['VIP', 'VIP+'],
+              ['GOLD_VIP', 'Gold VIP']
+            ].map(([k, lbl]) => `<button class="pill ${flt === k ? 'active' : ''}" onclick="app.setCustomerDirectoryFilter('${k}')">${lbl}</button>`).join('')}
+          </div>
+          <div id="cust-dir-list" style="display:flex;flex-direction:column;gap:8px;max-height:420px;overflow-y:auto;"></div>
+        </div>
+      `, true);
+      app.renderCustomerDirectoryList();
+    },
+    filterCustomerDirectory(val) {
+      window._custDirSearch = val;
+      app.renderCustomerDirectoryList();
+    },
+    setCustomerDirectoryFilter(flt) {
+      window._custDirFilter = flt;
+      document.querySelectorAll('#cust-dir-pills .pill').forEach(btn => {
+        const isAct = btn.getAttribute('onclick')?.includes(`'${flt}'`);
+        btn.classList.toggle('active', !!isAct);
+      });
+      app.renderCustomerDirectoryList();
+    },
+    renderCustomerDirectoryList() {
+      const host = document.getElementById('cust-dir-list');
+      if (!host) return;
+      const q = String(window._custDirSearch || '').trim().toLowerCase();
+      const flt = window._custDirFilter || 'ALL';
+      const all = buildCustomerSummaries();
+      const filtered = all.filter(c => {
+        const tierOk = flt === 'ALL'
+          || (flt === 'READY' && c.orders.some(o => o.status === 'Ready Pickup'))
+          || (flt === 'VIP' && (c.vipTier === 'VIP' || c.vipTier === 'GOLD_VIP'))
+          || (flt === 'GOLD_VIP' && c.vipTier === 'GOLD_VIP');
+        const qOk = !q
+          || c.customerName.toLowerCase().includes(q)
+          || c.mobile.toLowerCase().includes(q)
+          || c.orders.some(o => String(o.invoiceNo || '').toLowerCase().includes(q));
+        return tierOk && qOk;
+      });
+      if (!filtered.length) {
+        host.innerHTML = `<div class="muted" style="text-align:center;padding:24px;">No matching clients found.</div>`;
+        return;
+      }
+      host.innerHTML = filtered.map(c => {
+        const readyCount = c.orders.filter(o => o.status === 'Ready Pickup').length;
+        return `
+          <div onclick="app.openCustomerDetail('${esc(c.key)}', false)" style="cursor:pointer;background:var(--ivory);border:1px solid var(--sand);border-radius:11px;padding:10px 12px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+            <div style="min-width:0;flex:1;">
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                <strong style="font-size:13.5px;color:var(--text);">${esc(c.customerName)}</strong>
+                ${vipBadgeHtml(c.vipTier)}
+                ${readyCount > 0 ? `<span class="badge badge-emerald">${readyCount} Ready</span>` : ''}
+              </div>
+              <div class="muted" style="font-size:11.5px;margin-top:2px;">${esc(c.mobile || '-')} • Last Order #${esc(c.lastInvoiceNo)}</div>
+              <div class="muted" style="font-size:11px;">${c.totalOrders} orders • ${c.totalAbayas} abayas • Spend <strong style="color:var(--gold-text);">${money(c.totalSpent)}</strong>${c.pendingBalance > 0 ? ` • <span style="color:var(--crimson-text);font-weight:800;">Due ${money(c.pendingBalance)}</span>` : ''}</div>
+            </div>
+            <div style="display:flex;gap:6px;flex-shrink:0;">
+              <button class="btn btn-sm btn-gold" onclick="event.stopPropagation();app.closeModal();app.startOrderForCustomer('${esc(c.key)}')">+ Order</button>
+              <button class="btn btn-sm btn-blue" onclick="event.stopPropagation();app.openCustomerDetail('${esc(c.key)}', false)">Details →</button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    },
     openCustomerDetail(key, fromBespoke = false) {
       const c = buildCustomerSummaries().find(x => x.key === key);
       if (!c) return;
+      const orderedList = [...c.orders].sort(compareOrdersNewestFirst);
       const cleanPhone = sanitizePhoneForWa(c.mobile);
       const greet = encodeURIComponent(`✨ *${db.shop.name}* ✨\nDear *${c.customerName}*, warm greetings from *${db.shop.name}*!\n──────────\nعزيزتنا *${c.customerName}*، تحية طيبة من *${db.shop.nameAr || db.shop.name}* ✨🤍`);
       showModal(`
-        <div class="modal-head"><h3>${esc(c.customerName)} ${vipBadgeHtml(c.vipTier)} • ${c.orders.length} Order${c.orders.length === 1 ? '' : 's'}</h3><button class="btn btn-sm btn-outline" onclick="app.closeModal()">✕</button></div>
+        <div class="modal-head"><h3>${esc(c.customerName)} ${vipBadgeHtml(c.vipTier)} • ${orderedList.length} Order${orderedList.length === 1 ? '' : 's'}</h3><button class="btn btn-sm btn-outline" onclick="app.closeModal()">✕</button></div>
         <div class="modal-body" style="gap:10px;">
           <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;background:var(--ivory);padding:10px 12px;border-radius:10px;border:1px solid var(--sand);">
             <div>Mobile: <strong>${esc(c.mobile)}</strong></div>
             <div>Orders: <strong>${c.totalOrders}</strong> (${c.totalAbayas} Abayas)</div>
-            <div>Total Spend: <strong style="color:var(--gold-dark);">${money(c.totalSpent)}</strong></div>
+            <div>Total Spend: <strong style="color:var(--gold-text);">${money(c.totalSpent)}</strong></div>
           </div>
-          <div style="font-weight:900;font-size:13px;color:var(--navy);">SEPARATE ORDER HISTORY — MODELS, MEASUREMENTS &amp; DRAWINGS</div>
-          ${c.orders.map((o, ordIdx) => {
+          <div style="font-weight:900;font-size:13px;color:var(--text);">SEPARATE ORDER HISTORY — MODELS, MEASUREMENTS &amp; DRAWINGS</div>
+          ${orderedList.map((o, ordIdx) => {
             const stBadge = o.status === 'Delivered' ? 'badge-emerald' : (o.status === 'Ready Pickup' ? 'badge-gold' : 'badge-blue');
             const abList = o.abayas || [];
             return `
-              <div style="border:1.5px solid var(--gold);border-radius:12px;padding:10px;background:#fff;display:flex;flex-direction:column;gap:8px;">
+              <div style="border:1.5px solid var(--gold);border-radius:12px;padding:10px;background:var(--white);display:flex;flex-direction:column;gap:8px;">
                 <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;border-bottom:1px solid var(--sand);padding-bottom:6px;">
                   <div>
-                    <strong style="font-size:13.5px;color:var(--navy);">Order ${ordIdx + 1}: #${esc(o.invoiceNo)}</strong>
+                    <strong style="font-size:13.5px;color:var(--text);">Order ${ordIdx + 1}: #${esc(o.invoiceNo)}</strong>
                     <span class="badge ${stBadge}">${esc(o.status)}</span>
                     <div class="muted" style="font-size:11px;">Ordered: ${esc(formatDateTime(o.dateIso))} • Due: ${esc(o.dueDate || '-')}</div>
                   </div>
                   <div style="text-align:right;">
-                    <strong style="color:var(--gold-dark);">${money(o.grossTotal)}</strong>
-                    ${o.balanceDue > 0 ? `<div style="font-size:11px;color:var(--crimson);font-weight:800;">Bal: ${money(o.balanceDue)}</div>` : `<div style="font-size:11px;color:var(--emerald);font-weight:800;">Paid Full</div>`}
+                    <strong style="color:var(--gold-text);">${money(o.grossTotal)}</strong>
+                    ${o.balanceDue > 0 ? `<div style="font-size:11px;color:var(--crimson-text);font-weight:800;">Bal: ${money(o.balanceDue)}</div>` : `<div style="font-size:11px;color:var(--emerald-text);font-weight:800;">Paid Full</div>`}
                   </div>
                 </div>
                 ${abList.map((ab, pIdx) => {
@@ -5902,19 +6489,19 @@
                           <strong style="font-size:12.5px;">${esc(ab.modelNumber || 'CUSTOM')}</strong>
                           <span class="muted" style="font-size:11.5px;">• ${esc(ab.fabric || '-')}</span>
                         </div>
-                        <span style="font-size:11.5px;font-weight:800;color:var(--navy);">${ab.assignedTailor ? 'Tailor: ' + esc(ab.assignedTailor) + ' • ' : ''}${money(ab.price || 0)}</span>
+                        <span style="font-size:11.5px;font-weight:800;color:var(--text);">${ab.assignedTailor ? 'Tailor: ' + esc(ab.assignedTailor) + ' • ' : ''}${money(ab.price || 0)}</span>
                       </div>
-                      <div style="font-size:11.5px;color:#1E293B;font-weight:700;">
+                      <div style="font-size:11.5px;color:var(--text-sub);font-weight:700;">
                         L:${esc(ab.length||'-')}" • C:${esc(ab.chest||'-')}" • W:${esc(ab.waist||'-')}" • H:${esc(ab.hip||'-')}" • SL:${esc(ab.sleeve||'-')}" • AH:${esc(ab.armhole||'-')}" • N/S:${esc(ab.neckShoulder||'-')}"
                         • Sheila: ${esc(ab.sheilaLength||'200')}×${esc(ab.sheilaWidth||'55')}
                       </div>
-                      ${ab.notes ? `<div style="font-size:11px;color:#92400E;">Notes: ${esc(ab.notes)}</div>` : ''}
+                      ${ab.notes ? `<div style="font-size:11px;color:var(--amber-text);">Notes: ${esc(ab.notes)}</div>` : ''}
                       ${imgs.length ? `
                         <div style="display:flex;gap:8px;overflow-x:auto;padding-top:2px;">
                           ${imgs.map(([lbl, src]) => `
                             <div onclick="app.zoomImage('${esc(o.invoiceNo + ' - ' + lbl)}', this.dataset.src)" data-src="${esc(src)}" style="cursor:pointer;flex-shrink:0;text-align:center;background:#fff;border:1px solid var(--slate-border);border-radius:8px;padding:4px;">
                               <img src="${src}" style="width:76px;height:76px;object-fit:contain;display:block;border-radius:5px;"/>
-                              <span style="font-size:9.5px;font-weight:800;color:var(--muted);">${esc(lbl)}</span>
+                              <span style="font-size:9.5px;font-weight:800;color:#64748B;">${esc(lbl)}</span>
                             </div>
                           `).join('')}
                         </div>
@@ -5959,16 +6546,21 @@
           <div class="pill-row">
             ${allowedTabs.map(([k, lbl]) => `<button class="pill ${tab === k ? 'active' : ''}" onclick="app.openDocPrintCenter('${o.id}', '${k}')">${lbl}</button>`).join('')}
           </div>
-          <div style="border:1px solid var(--sand);border-radius:12px;padding:12px;background:var(--ivory);max-height:430px;overflow-y:auto;">
+          <div class="print-paper">
             ${docHtml}
           </div>
         </div>
-        <div class="modal-foot">
-          <button class="btn btn-emerald" onclick="app.whatsappOrder('${o.id}', '${tab}')">WhatsApp</button>
-          ${!isCuttingMaster() ? `<button class="btn btn-outline-emerald" onclick="app.whatsappCustomerStatus('${o.id}')">📲 ${o.status === 'Ready Pickup' ? 'WA Ready ✨' : 'WA Status (EN+AR)'}</button>` : ''}
-          <button class="btn btn-outline-blue" onclick="app.downloadCurrentPdf()">⬇ Save PDF</button>
-          <button class="btn btn-gold" onclick="app.shareOrAirPrintPdf()">📤 AirPrint / PDF</button>
-          <button class="btn btn-blue" onclick="app.printOrderDoc('${o.id}', '${tab}')">🖨 Print</button>
+        <div class="modal-foot-stack">
+          <div class="modal-foot-row">
+            <button class="btn btn-blue" onclick="app.printOrderDoc('${o.id}', '${tab}')">🖨 Print</button>
+            <button class="btn btn-gold" onclick="app.shareOrAirPrintPdf()">📤 AirPrint / PDF</button>
+            <button class="btn btn-outline-blue" onclick="app.downloadCurrentPdf()">⬇ Save PDF</button>
+          </div>
+          <div class="modal-foot-row">
+            <button class="btn btn-outline" onclick="app.closeModal()">Close</button>
+            <button class="btn btn-emerald" onclick="app.whatsappOrder('${o.id}', '${tab}')">WhatsApp</button>
+            ${!isCuttingMaster() ? `<button class="btn btn-outline-emerald" onclick="app.whatsappCustomerStatus('${o.id}')">📲 ${o.status === 'Ready Pickup' ? 'WA Ready ✨' : 'WA Status (EN+AR)'}</button>` : ''}
+          </div>
         </div>
       `, true);
     },
@@ -5992,6 +6584,67 @@
       if (!ph) toast('Customer mobile missing — choose contact in WhatsApp');
       window.open(`https://wa.me/${ph}?text=${encodeURIComponent(msg)}`, '_blank');
     },
+    sendWeeklyPendingWa(orderId) {
+      const info = computeWeeklyPendingOrders().find(x => x.order.id === orderId);
+      const o = info ? info.order : db.orders.find(x => x.id === orderId);
+      if (!o) return;
+      const fallbackInfo = info || {
+        order: o, daysWaiting: 7, weeksWaiting: 1, formattedDueDate: o.dueDate || '-',
+        isReadyUncollected: o.status === 'Ready Pickup', lastReminderSentAtMillis: null, reminderCount: 0, reminderNeedsSending: true
+      };
+      const msg = buildWeeklyPendingWaMsg(fallbackInfo);
+      const ph = sanitizePhoneForWa(o.mobile);
+      if (!ph) toast('Customer mobile missing — choose contact in WhatsApp');
+      if (!db.weeklyReminders || typeof db.weeklyReminders !== 'object') db.weeklyReminders = {};
+      const key = normalizeBillKey(o.invoiceNo);
+      const prevCount = Number(db.weeklyReminders[key]?.sendCount || 0);
+      db.weeklyReminders[key] = { lastSentAtMillis: Date.now(), sendCount: prevCount + 1 };
+      saveState();
+      renderApp();
+      window.open(`https://wa.me/${ph}?text=${encodeURIComponent(msg)}`, '_blank');
+    },
+    printWeeklyPendingReport(isPdf = false) {
+      const list = computeWeeklyPendingOrders();
+      const totalBal = list.reduce((s, x) => s + Math.max(0, Number(x.order.balanceDue) || 0), 0);
+      const html = `
+        <div class="print-doc">
+          <div style="display:flex;justify-content:space-between;border-bottom:2px solid #0F172A;padding-bottom:8px;">
+            <div>
+              <strong style="font-size:17px;">${esc(db.shop.name)} (${esc(db.shop.nameAr)})</strong><br/>
+              <span style="font-size:11px;">${esc(db.shop.address)} • Tel: ${esc(db.shop.phone)} • TRN: ${esc(db.shop.trn)}</span>
+            </div>
+            <div style="text-align:right;">
+              <strong style="color:#991B1B;">7+ DAYS UNCOLLECTED REPORT</strong><br/>
+              Orders: ${list.length} • Balance: ${money(totalBal)}
+            </div>
+          </div>
+          <table class="print-table" style="margin-top:10px;">
+            <tr><th>Order #</th><th>Customer &amp; Mobile</th><th>Due Date</th><th>Overdue</th><th>Status</th><th>Balance</th><th>WA Sent</th></tr>
+            ${list.map(info => `
+              <tr>
+                <td><strong>#${esc(info.order.invoiceNo)}</strong></td>
+                <td>${esc(info.order.customerName)}<br/><span style="font-size:10px;">${esc(info.order.mobile || '-')}</span></td>
+                <td>${esc(info.formattedDueDate)}</td>
+                <td style="color:#991B1B;font-weight:800;">${info.weeksWaiting}W+ (${info.daysWaiting}d)</td>
+                <td>${esc(info.order.status)}</td>
+                <td style="text-align:right;">${Number(info.order.balanceDue || 0).toFixed(2)}</td>
+                <td>${info.reminderCount > 0 ? 'Sent #' + info.reminderCount : 'Not Yet'}</td>
+              </tr>
+            `).join('') || '<tr><td colspan="7" style="text-align:center;">No 7+ days overdue or uncollected orders</td></tr>'}
+          </table>
+        </div>
+      `;
+      const title = 'KIFAF_7Plus_Days_Overdue_Report_' + todayIsoDate();
+      const spec = { kind: 'weekly_pending' };
+      lastPrintDoc = { html, title };
+      lastPrintSpec = spec;
+      if (isPdf) {
+        app.downloadCurrentPdf();
+        return;
+      }
+      triggerPrintHtml(html, title, spec);
+    },
+    setStockFilter(f) { stockFilter = f; renderApp(); },
     whatsappOrder(orderId, tab) {
       const o = db.orders.find(x => x.id === orderId);
       if (!o) return;
@@ -6309,9 +6962,12 @@
     },
 
     // CATALOG PRODUCT EDITOR (ABAYAS ONLY SKETCH GENERATOR)
-    openProductEditor(prodId, prefillBarcode = '') {
+    openProductEditor(prodId, prefillBarcode = '', defaultCategoryId = 'cat_abayas') {
       if (!isAdmin()) { toast('Owner PIN required'); return; }
       const existing = prodId ? db.products.find(p => p.id === prodId) : null;
+      const chosenCat = db.categories.some(c => c.id === defaultCategoryId)
+        ? defaultCategoryId
+        : (db.categories[0]?.id || defaultCategoryId);
       window._editingProd = existing ? {
         ...existing,
         sellPrice: Number(Number(existing.sellPrice || 0).toFixed(2)),
@@ -6320,10 +6976,13 @@
         costPriceInclVat: false
       } : {
         id: 'p_' + Date.now(),
-        modelNumber: 'KFF-' + (101 + db.products.length),
-        barcode: prefillBarcode || String(890100101 + db.products.length),
-        name: '', fabric: 'Japanese Royal Nada', categoryId: 'cat_abayas',
-        sellPrice: 680, costPrice: 300, stock: 5, sketchThreshold: 40,
+        modelNumber: nextModelNumberForCat(chosenCat),
+        barcode: prefillBarcode || nextBarcodeNumberForCatalog(),
+        name: '', fabric: chosenCat === 'cat_readymade' ? 'Korean Crepe (Black)' : 'Japanese Royal Nada',
+        categoryId: chosenCat,
+        sellPrice: chosenCat === 'cat_readymade' ? 280 : 680,
+        costPrice: chosenCat === 'cat_readymade' ? 120 : 300,
+        stock: 5, sketchThreshold: 40,
         sellPriceInclVat: false, costPriceInclVat: false,
         imageDataUri: '', sketchDataUri: ''
       };
@@ -6425,18 +7084,23 @@
               ${db.products.map(x => `<option value="${x.id}" ${x.id === p.id ? 'selected' : ''}>${esc(x.modelNumber)} • ${esc(x.name)}</option>`).join('')}
             </select>
           </div>
-          <div style="border:1.5px dashed var(--slate-border);border-radius:12px;padding:14px;text-align:center;background:#fff;">
-            <div style="font-weight:900;font-size:13px;">${esc(db.shop.name)}</div>
-            <div style="font-size:11.5px;margin-bottom:6px;">${esc(p.modelNumber)} • ${esc(p.name)}</div>
+          <div style="border:1.5px dashed #CBD5E1;border-radius:12px;padding:14px;text-align:center;background:#FFFFFF;color:#0F172A;">
+            <div style="font-weight:900;font-size:13px;color:#0F172A;">${esc(db.shop.name)}</div>
+            <div style="font-size:11.5px;margin-bottom:6px;color:#334155;">${esc(p.modelNumber)} • ${esc(p.name)}</div>
             ${renderBarcodeSvg(p.barcode, 52)}
-            <div style="font-size:11px;font-weight:800;letter-spacing:2px;margin-top:4px;">${esc(p.barcode)}</div>
-            <div style="font-weight:900;color:var(--gold-dark);margin-top:4px;">${money(p.sellPrice)} <span class="muted" style="font-size:10px;">(+5% VAT)</span></div>
+            <div style="font-size:11px;font-weight:800;letter-spacing:2px;margin-top:4px;color:#0F172A;">${esc(p.barcode)}</div>
+            <div style="font-weight:900;color:#A17F3D;margin-top:4px;">${money(p.sellPrice)} <span style="color:#64748B;font-size:10px;">(+5% VAT)</span></div>
           </div>
         </div>
-        <div class="modal-foot">
-          <button class="btn btn-outline-blue" onclick="app.downloadCurrentPdf()">⬇ Save Tag PDF</button>
-          <button class="btn btn-gold" onclick="app.shareOrAirPrintPdf()">📤 AirPrint / PDF</button>
-          <button class="btn btn-blue" onclick="app.printBarcodeTag('${p.id}')">🖨 Print Tag</button>
+        <div class="modal-foot-stack">
+          <div class="modal-foot-row">
+            <button class="btn btn-blue" onclick="app.printBarcodeTag('${p.id}')">🖨 Print Tag</button>
+            <button class="btn btn-gold" onclick="app.shareOrAirPrintPdf()">📤 AirPrint / PDF</button>
+            <button class="btn btn-outline-blue" onclick="app.downloadCurrentPdf()">⬇ Save Tag PDF</button>
+          </div>
+          <div class="modal-foot-row">
+            <button class="btn btn-outline" onclick="app.closeModal()">Close</button>
+          </div>
         </div>
       `);
     },
@@ -6462,8 +7126,19 @@
       db.shop.phone = document.getElementById('set-phone').value.trim();
       db.shop.address = document.getElementById('set-address').value.trim();
       db.shop.webhookUrl = document.getElementById('set-webhook').value.trim();
+      const rawNext = parseInt(document.getElementById('set-next-order')?.value, 10);
+      if (Number.isFinite(rawNext) && rawNext >= 1) {
+        db.shop.nextOrderNumber = rawNext;
+      } else {
+        db.shop.nextOrderNumber = Math.max(1, parseInt(db.shop.nextOrderNumber, 10) || 1);
+      }
+      const resolvedNext = resolveNextOrderNumber(db.shop.nextOrderNumber);
+      const nextInvoiceStr = formatFfInvoiceNo(resolvedNext);
+      if (!bespokeDraft.customerName.trim() && !bespokeDraft.mobile.trim()) {
+        bespokeDraft.invoiceNo = nextInvoiceStr;
+      }
       saveState(); renderApp();
-      toast('Shop settings saved');
+      toast('Shop settings saved • Next Order #' + nextInvoiceStr);
     },
     async uploadLogoFile(input) {
       const f = input.files?.[0];
@@ -6590,11 +7265,11 @@
           <div class="field" style="grid-column:1 / -1;">
             <label>Price VAT Mode * (With or Without 5% UAE VAT)</label>
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:4px;">
-              <button type="button" onclick="app.setEditorSellVatMode(false)" style="padding:8px 10px;border-radius:10px;cursor:pointer;border:1.5px solid ${!p.sellPriceInclVat ? 'var(--gold)' : 'var(--slate-border)'};background:${!p.sellPriceInclVat ? 'var(--navy)' : 'var(--ivory)'};color:${!p.sellPriceInclVat ? '#fff' : 'var(--navy)'};text-align:center;">
+              <button type="button" onclick="app.setEditorSellVatMode(false)" style="padding:8px 10px;border-radius:10px;cursor:pointer;border:1.5px solid ${!p.sellPriceInclVat ? 'var(--gold)' : 'var(--slate-border)'};background:${!p.sellPriceInclVat ? 'var(--navy)' : 'var(--ivory)'};color:${!p.sellPriceInclVat ? '#fff' : 'var(--text)'};text-align:center;">
                 <div style="font-weight:800;font-size:12px;">Without VAT (Excl.)</div>
                 <div style="font-size:10px;opacity:0.8;">+5% VAT added at bill</div>
               </button>
-              <button type="button" onclick="app.setEditorSellVatMode(true)" style="padding:8px 10px;border-radius:10px;cursor:pointer;border:1.5px solid ${p.sellPriceInclVat ? 'var(--emerald)' : 'var(--slate-border)'};background:${p.sellPriceInclVat ? 'var(--emerald)' : 'var(--ivory)'};color:${p.sellPriceInclVat ? '#fff' : 'var(--navy)'};text-align:center;">
+              <button type="button" onclick="app.setEditorSellVatMode(true)" style="padding:8px 10px;border-radius:10px;cursor:pointer;border:1.5px solid ${p.sellPriceInclVat ? 'var(--emerald)' : 'var(--slate-border)'};background:${p.sellPriceInclVat ? 'var(--emerald)' : 'var(--ivory)'};color:${p.sellPriceInclVat ? '#fff' : 'var(--text)'};text-align:center;">
                 <div style="font-weight:800;font-size:12px;">With 5% VAT (Incl.)</div>
                 <div style="font-size:10px;opacity:0.85;">5% VAT already inside</div>
               </button>
@@ -6602,7 +7277,7 @@
           </div>
           <div class="field"><label>Fabric</label><input id="ed-fabric" class="input" value="${esc(p.fabric)}"/></div>
           <div class="field"><label>Sell Price (AED • ${p.sellPriceInclVat ? 'Incl. 5% VAT' : 'Excl. VAT'})</label><input id="ed-sell" type="number" step="0.01" class="input" value="${p.sellPrice}" oninput="window.updateEditorVatPreview()"/></div>
-          <div id="ed-vat-preview" style="grid-column:1 / -1;display:flex;justify-content:space-between;align-items:center;padding:8px 12px;border-radius:10px;background:${p.sellPriceInclVat ? '#ECFDF5' : 'var(--ivory)'};border:1px solid ${p.sellPriceInclVat ? 'var(--emerald)' : 'var(--sand)'};font-size:12px;"></div>
+          <div id="ed-vat-preview" style="grid-column:1 / -1;display:flex;justify-content:space-between;align-items:center;padding:8px 12px;border-radius:10px;background:${p.sellPriceInclVat ? 'var(--emerald-soft)' : 'var(--ivory)'};border:1px solid ${p.sellPriceInclVat ? 'var(--emerald)' : 'var(--sand)'};font-size:12px;"></div>
           <div class="field"><label>Cost Price (AED • ${p.costPriceInclVat ? 'Incl. 5% VAT' : 'Excl. VAT'})</label><input id="ed-cost" type="number" step="0.01" class="input" value="${p.costPrice}" oninput="window.updateEditorVatPreview()"/></div>
           <div class="field"><label>Stock Qty</label><input id="ed-stock" type="number" class="input" value="${p.stock}"/></div>
           <label style="grid-column:1 / -1;display:flex;align-items:center;gap:8px;font-size:12px;cursor:pointer;padding:2px 0;">

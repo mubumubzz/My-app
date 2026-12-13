@@ -32,6 +32,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.CalendarMonth
@@ -39,8 +40,12 @@ import androidx.compose.material.icons.filled.Checkroom
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.CloudUpload
+import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Share
@@ -56,6 +61,8 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -110,15 +117,14 @@ import com.example.ui.theme.EmeraldSoft
 import com.example.ui.theme.EmeraldSuccess
 import com.example.ui.theme.GoldDark
 import com.example.ui.theme.GoldLight
-import com.example.ui.theme.IvoryPaper
-import com.example.ui.theme.MutedSlate
+import com.example.ui.theme.LocalKifafColors
 import com.example.ui.theme.NavyObsidian
 import com.example.ui.theme.PureWhite
-import com.example.ui.theme.SandBorder
-import com.example.ui.theme.SlateBorder
 import com.example.util.AtelierPrintManager
 import com.example.util.BackupSummary
 import com.example.util.DueDateUtils
+import com.example.util.WeeklyPendingOrderInfo
+import com.example.util.WeeklyReminderRecord
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -148,6 +154,7 @@ fun DashboardScreen(
     retailSales: List<RetailSaleEntity>,
     expenses: List<ExpenseEntity>,
     products: List<ProductEntity>,
+    weeklyReminders: Map<String, WeeklyReminderRecord> = emptyMap(),
     parseAbayas: (OrderEntity) -> List<BespokeAbayaItem>,
     parseSaleItems: (RetailSaleEntity) -> List<RetailCartItem>,
     onAddModel: () -> Unit,
@@ -155,15 +162,22 @@ fun DashboardScreen(
     onBarcodeModel: (String) -> Unit,
     onAddExpense: (title: String, category: String, amountInput: String, includesVat: Boolean, paymentMode: String, notes: String) -> Unit,
     onDeleteExpense: (String) -> Unit,
+    onRecordWeeklyReminder: (String) -> Unit = {},
     onOpenOrder: (OrderEntity) -> Unit = {},
     onToast: (String) -> Unit
 ) {
+    val context = LocalContext.current
+    val kc = LocalKifafColors.current
     var selectedPeriod by remember { mutableStateOf(DashboardPeriod.WEEKLY) }
-    var selectedSection by remember { mutableStateOf(0) } // 0 = Sales, 1 = VAT & Expenses, 2 = Inventory
+    var selectedSection by remember { mutableStateOf(0) } // 0 = Sales, 1 = VAT & Expenses, 2 = Inventory, 3 = 7+ Days Overdue
+    var inventoryFilter by remember { mutableStateOf("all") } // all | readymade | bespoke
     var selectedYearMonth by remember { mutableStateOf(currentYearMonthString()) }
     var showAddExpenseDialog by remember { mutableStateOf(false) }
 
     val orderProgressStats = remember(orders) { DueDateUtils.computeOrderProgressStats(orders) }
+    val weeklyPendingOrders = remember(orders, weeklyReminders) {
+        DueDateUtils.findWeeklyPendingOrders(orders, weeklyReminders)
+    }
 
     val nowCal = remember { Calendar.getInstance() }
     val periodStartMillis = remember(selectedPeriod) {
@@ -322,7 +336,7 @@ fun DashboardScreen(
             parseAbayas(order).forEach { ab ->
                 val key = ab.modelNumber.ifBlank { "CUSTOM" }
                 val prev = counts[key] ?: (0 to 0.0)
-                counts[key] = (prev.first + 1) to (prev.second + ab.price * 1.05)
+                counts[key] = (prev.first + 1) to (prev.second + ab.price)
             }
         }
         filteredRetail.forEach { sale ->
@@ -375,7 +389,12 @@ fun DashboardScreen(
                         }
                     }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
                         OutlinedButton(
                             onClick = { selectedSection = 0 },
                             colors = ButtonDefaults.outlinedButtonColors(
@@ -383,8 +402,8 @@ fun DashboardScreen(
                                 contentColor = if (selectedSection == 0) NavyObsidian else PureWhite
                             ),
                             border = BorderStroke(1.dp, BurnishedGold),
-                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
-                            modifier = Modifier.weight(1f).testTag("dash_tab_analytics")
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                            modifier = Modifier.testTag("dash_tab_analytics")
                         ) {
                             Text("Sales", fontWeight = FontWeight.Bold, fontSize = 11.5.sp, maxLines = 1, softWrap = false)
                         }
@@ -395,10 +414,22 @@ fun DashboardScreen(
                                 contentColor = if (selectedSection == 1) NavyObsidian else PureWhite
                             ),
                             border = BorderStroke(1.dp, BurnishedGold),
-                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
-                            modifier = Modifier.weight(1.25f).testTag("dash_tab_vat_expenses")
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                            modifier = Modifier.testTag("dash_tab_vat_expenses")
                         ) {
                             Text("VAT & Expenses", fontWeight = FontWeight.Bold, fontSize = 11.5.sp, maxLines = 1, softWrap = false)
+                        }
+                        OutlinedButton(
+                            onClick = { selectedSection = 3 },
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = if (selectedSection == 3) CrimsonError else Color.Transparent,
+                                contentColor = if (selectedSection == 3) PureWhite else Color(0xFFFCA5A5)
+                            ),
+                            border = BorderStroke(1.dp, if (selectedSection == 3) CrimsonError else Color(0xFFF87171)),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                            modifier = Modifier.testTag("dash_tab_weekly_overdue")
+                        ) {
+                            Text("7+ Days (${weeklyPendingOrders.size})", fontWeight = FontWeight.Black, fontSize = 11.5.sp, maxLines = 1, softWrap = false)
                         }
                         OutlinedButton(
                             onClick = { selectedSection = 2 },
@@ -407,8 +438,8 @@ fun DashboardScreen(
                                 contentColor = if (selectedSection == 2) NavyObsidian else PureWhite
                             ),
                             border = BorderStroke(1.dp, BurnishedGold),
-                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
-                            modifier = Modifier.weight(1f).testTag("dash_tab_inventory")
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                            modifier = Modifier.testTag("dash_tab_inventory")
                         ) {
                             Text("Stock (${products.size})", fontWeight = FontWeight.Bold, fontSize = 11.5.sp, maxLines = 1, softWrap = false)
                         }
@@ -435,8 +466,8 @@ fun DashboardScreen(
                                 .clickable { selectedPeriod = period }
                                 .testTag("dash_period_${period.name.lowercase()}"),
                             shape = RoundedCornerShape(999.dp),
-                            color = if (active) AtelierBlue else PureWhite,
-                            border = BorderStroke(1.dp, if (active) AtelierBlue else SlateBorder)
+                            color = if (active) AtelierBlue else kc.cardBg,
+                            border = BorderStroke(1.dp, if (active) AtelierBlue else kc.slateBorder)
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 14.dp),
@@ -446,14 +477,14 @@ fun DashboardScreen(
                                 Icon(
                                     Icons.Default.CalendarMonth,
                                     contentDescription = null,
-                                    tint = if (active) PureWhite else MutedSlate,
+                                    tint = if (active) PureWhite else kc.textMuted,
                                     modifier = Modifier.size(15.dp)
                                 )
                                 Text(
                                     text = period.label,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = if (active) PureWhite else NavyObsidian
+                                    color = if (active) PureWhite else kc.textPrimary
                                 )
                             }
                         }
@@ -469,14 +500,14 @@ fun DashboardScreen(
                             label = "${selectedPeriod.label} Revenue",
                             value = AtelierPrintManager.formatMoney(totalRevenue),
                             sub = "Bespoke ${String.format(Locale.US, "%.0f", bespokeRevenue)} • POS ${String.format(Locale.US, "%.0f", retailRevenue)}",
-                            valueColor = GoldDark,
+                            valueColor = kc.goldText,
                             modifier = Modifier.weight(1f)
                         )
                         KpiCard(
                             label = "Orders & Sales",
                             value = "${filteredOrders.size + filteredRetail.size}",
                             sub = "${filteredOrders.size} Bespoke • ${filteredRetail.size} POS ($totalPieces pcs)",
-                            valueColor = AtelierBlue,
+                            valueColor = kc.blue,
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -485,14 +516,14 @@ fun DashboardScreen(
                             label = "Collected Cash/Card",
                             value = AtelierPrintManager.formatMoney(collectedAdvance),
                             sub = "5% VAT: ${AtelierPrintManager.formatMoney(totalVat)}",
-                            valueColor = EmeraldSuccess,
+                            valueColor = kc.emerald,
                             modifier = Modifier.weight(1f)
                         )
                         KpiCard(
                             label = "Pending Balance",
                             value = AtelierPrintManager.formatMoney(pendingBalance),
                             sub = "Tailor Wages: ${AtelierPrintManager.formatMoney(tailorWages)}",
-                            valueColor = CrimsonError,
+                            valueColor = kc.crimson,
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -501,14 +532,14 @@ fun DashboardScreen(
                             label = "${selectedPeriod.label} Expenses",
                             value = AtelierPrintManager.formatMoney(periodExpensesTotal),
                             sub = "${filteredExpenses.size} items • Input VAT ${AtelierPrintManager.formatMoney(periodInputVat)}",
-                            valueColor = CrimsonError,
+                            valueColor = kc.crimson,
                             modifier = Modifier.weight(1f)
                         )
                         KpiCard(
                             label = "Net Profit (Excl. VAT)",
                             value = AtelierPrintManager.formatMoney(periodNetProfit),
                             sub = "Sales Net − Expenses Net",
-                            valueColor = if (periodNetProfit >= 0) EmeraldSuccess else CrimsonError,
+                            valueColor = if (periodNetProfit >= 0) kc.emerald else kc.crimson,
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -526,20 +557,62 @@ fun DashboardScreen(
                         }
                         OutlinedButton(
                             onClick = { selectedSection = 1 },
-                            border = BorderStroke(1.dp, AtelierBlue),
+                            border = BorderStroke(1.dp, kc.blue),
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text("Monthly Report (PDF / Print)", fontWeight = FontWeight.Bold, fontSize = 11.5.sp, color = AtelierBlue, maxLines = 1, softWrap = false)
+                            Text("Monthly Report (PDF / Print)", fontWeight = FontWeight.Bold, fontSize = 11.5.sp, color = kc.blue, maxLines = 1, softWrap = false)
                         }
                     }
                 }
             }
 
-            // Order Progress (Total / Completed / Pending) + 2-Day Due Alert + Due Date Column
+            // Order Progress (Total / Completed / Pending) + 2-Day Due Alert + 7+ Days Overdue Callout
             item {
                 OrderProgressSummaryRow(stats = orderProgressStats)
+            }
+
+            if (weeklyPendingOrders.isNotEmpty()) {
+                item {
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { selectedSection = 3 },
+                        shape = RoundedCornerShape(12.dp),
+                        color = kc.crimsonSoft,
+                        border = BorderStroke(1.5.dp, kc.crimson)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(Icons.Default.NotificationsActive, contentDescription = null, tint = kc.crimson)
+                                Column {
+                                    Text(
+                                        "${weeklyPendingOrders.size} Uncollected / Overdue 7+ Days",
+                                        fontWeight = FontWeight.Black,
+                                        fontSize = 12.5.sp,
+                                        color = kc.crimson
+                                    )
+                                    Text(
+                                        "Tap to view 1+ week report, print & send weekly WhatsApp reminders",
+                                        fontSize = 11.sp,
+                                        color = kc.textPrimary
+                                    )
+                                }
+                            }
+                            Text("Open →", fontWeight = FontWeight.Black, fontSize = 11.5.sp, color = kc.crimson)
+                        }
+                    }
+                }
             }
 
             if (orderProgressStats.urgentTwoDayOrders.isNotEmpty()) {
@@ -575,28 +648,28 @@ fun DashboardScreen(
             item {
                 val totalOrd = filteredOrders.size.coerceAtLeast(1)
                 val statusList = listOf(
-                    Triple(OrderStatus.IN_CUTTING, filteredOrders.count { it.status == OrderStatus.IN_CUTTING }, AtelierBlue),
-                    Triple(OrderStatus.IN_STITCHING, filteredOrders.count { it.status == OrderStatus.IN_STITCHING }, AmberHighlight),
-                    Triple(OrderStatus.READY_FOR_DISPATCH, filteredOrders.count { it.status == OrderStatus.READY_FOR_DISPATCH }, EmeraldSuccess),
-                    Triple(OrderStatus.DELIVERED, filteredOrders.count { it.status == OrderStatus.DELIVERED }, GoldDark)
+                    Triple(OrderStatus.IN_CUTTING, filteredOrders.count { it.status == OrderStatus.IN_CUTTING }, kc.blue),
+                    Triple(OrderStatus.IN_STITCHING, filteredOrders.count { it.status == OrderStatus.IN_STITCHING }, kc.amber),
+                    Triple(OrderStatus.READY_FOR_DISPATCH, filteredOrders.count { it.status == OrderStatus.READY_FOR_DISPATCH }, kc.emerald),
+                    Triple(OrderStatus.DELIVERED, filteredOrders.count { it.status == OrderStatus.DELIVERED }, kc.goldText)
                 )
                 Surface(
                     shape = RoundedCornerShape(14.dp),
-                    color = PureWhite,
-                    border = BorderStroke(1.dp, SandBorder)
+                    color = kc.cardBg,
+                    border = BorderStroke(1.dp, kc.sandBorder)
                 ) {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
                             "Order Status Breakdown (${filteredOrders.size} Bespoke)",
                             fontWeight = FontWeight.Black,
                             fontSize = 14.sp,
-                            color = NavyObsidian
+                            color = kc.textPrimary
                         )
                         statusList.forEach { (label, count, color) ->
                             val ratio = count.toFloat() / totalOrd.toFloat()
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text(label, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = NavyObsidian)
+                                    Text(label, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = kc.textPrimary)
                                     Text("$count order${if (count == 1) "" else "s"}", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = color)
                                 }
                                 LinearProgressIndicator(
@@ -606,7 +679,7 @@ fun DashboardScreen(
                                         .height(8.dp)
                                         .clip(RoundedCornerShape(999.dp)),
                                     color = color,
-                                    trackColor = Color(0xFFE2E8F0)
+                                    trackColor = kc.chipNeutralBg
                                 )
                             }
                         }
@@ -618,21 +691,21 @@ fun DashboardScreen(
             item {
                 Surface(
                     shape = RoundedCornerShape(14.dp),
-                    color = PureWhite,
-                    border = BorderStroke(1.dp, SandBorder)
+                    color = kc.cardBg,
+                    border = BorderStroke(1.dp, kc.sandBorder)
                 ) {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
                             "Top Abaya Models (${selectedPeriod.label})",
                             fontWeight = FontWeight.Black,
                             fontSize = 14.sp,
-                            color = NavyObsidian
+                            color = kc.textPrimary
                         )
                         if (topModels.isEmpty()) {
                             Text(
                                 "No orders or retail sales recorded in this period yet.",
                                 fontSize = 12.sp,
-                                color = MutedSlate,
+                                color = kc.textMuted,
                                 modifier = Modifier.padding(vertical = 8.dp)
                             )
                         } else {
@@ -643,26 +716,26 @@ fun DashboardScreen(
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Surface(shape = CircleShape, color = AmberSoft, border = BorderStroke(1.dp, BurnishedGold)) {
+                                        Surface(shape = CircleShape, color = kc.amberSoft, border = BorderStroke(1.dp, BurnishedGold)) {
                                             Text(
                                                 "${idx + 1}",
                                                 fontSize = 11.sp,
                                                 fontWeight = FontWeight.Black,
-                                                color = GoldDark,
+                                                color = kc.goldText,
                                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                                             )
                                         }
-                                        Text(entry.key, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                                        Text("(${entry.value.first} pcs)", fontSize = 11.sp, color = MutedSlate)
+                                        Text(entry.key, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = kc.textPrimary)
+                                        Text("(${entry.value.first} pcs)", fontSize = 11.sp, color = kc.textMuted)
                                     }
                                     Text(
                                         AtelierPrintManager.formatMoney(entry.value.second),
                                         fontWeight = FontWeight.Black,
                                         fontSize = 12.5.sp,
-                                        color = GoldDark
+                                        color = kc.goldText
                                     )
                                 }
-                                if (idx < topModels.lastIndex) HorizontalDivider(color = SandBorder)
+                                if (idx < topModels.lastIndex) HorizontalDivider(color = kc.sandBorder)
                             }
                         }
                     }
@@ -673,22 +746,22 @@ fun DashboardScreen(
             item {
                 Surface(
                     shape = RoundedCornerShape(14.dp),
-                    color = PureWhite,
-                    border = BorderStroke(1.dp, SandBorder)
+                    color = kc.cardBg,
+                    border = BorderStroke(1.dp, kc.sandBorder)
                 ) {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
                             "Recent Activity (${selectedPeriod.label})",
                             fontWeight = FontWeight.Black,
                             fontSize = 14.sp,
-                            color = NavyObsidian
+                            color = kc.textPrimary
                         )
                         val combinedCount = recentOrdersInPeriod.size + recentRetailInPeriod.size
                         if (combinedCount == 0) {
                             Text(
                                 "Create a POS sale or Bespoke order to populate live sales reports.",
                                 fontSize = 12.sp,
-                                color = MutedSlate
+                                color = kc.textMuted
                             )
                         } else {
                             recentOrdersInPeriod.take(5).forEach { o ->
@@ -700,29 +773,29 @@ fun DashboardScreen(
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
                                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                            Text("#${o.invoiceNo} • ${o.customerName}", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                                            Text("#${o.invoiceNo} • ${o.customerName}", fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = kc.textPrimary)
                                             if (isRefunded) {
-                                                Surface(shape = RoundedCornerShape(999.dp), color = CrimsonSoft) {
+                                                Surface(shape = RoundedCornerShape(999.dp), color = kc.crimsonSoft) {
                                                     Text(
                                                         "REFUNDED",
                                                         fontSize = 9.sp,
                                                         fontWeight = FontWeight.Black,
-                                                        color = CrimsonError,
+                                                        color = kc.crimson,
                                                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
                                                     )
                                                 }
                                             }
                                         }
-                                        Text("Bespoke • ${o.status} • ${AtelierPrintManager.formatDateTime(o.dateIso)}", fontSize = 10.5.sp, color = MutedSlate)
+                                        Text("Bespoke • ${o.status} • ${AtelierPrintManager.formatDateTime(o.dateIso)}", fontSize = 10.5.sp, color = kc.textMuted)
                                     }
                                     Text(
                                         AtelierPrintManager.formatMoney(o.grossTotal),
                                         fontWeight = FontWeight.Black,
                                         fontSize = 12.5.sp,
-                                        color = if (isRefunded) CrimsonError else GoldDark
+                                        color = if (isRefunded) kc.crimson else kc.goldText
                                     )
                                 }
-                                HorizontalDivider(color = SandBorder)
+                                HorizontalDivider(color = kc.sandBorder)
                             }
                             recentRetailInPeriod.take(5).forEach { r ->
                                 val isRefunded = r.status.equals("Refunded", ignoreCase = true)
@@ -733,29 +806,29 @@ fun DashboardScreen(
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
                                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                            Text("${r.receiptNo} • POS (${r.paymentMode})", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                                            Text("${r.receiptNo} • POS (${r.paymentMode})", fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = kc.textPrimary)
                                             if (isRefunded) {
-                                                Surface(shape = RoundedCornerShape(999.dp), color = CrimsonSoft) {
+                                                Surface(shape = RoundedCornerShape(999.dp), color = kc.crimsonSoft) {
                                                     Text(
                                                         "REFUNDED",
                                                         fontSize = 9.sp,
                                                         fontWeight = FontWeight.Black,
-                                                        color = CrimsonError,
+                                                        color = kc.crimson,
                                                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
                                                     )
                                                 }
                                             }
                                         }
-                                        Text("Cashier: ${r.staff} • ${AtelierPrintManager.formatDateTime(r.dateIso)}", fontSize = 10.5.sp, color = MutedSlate)
+                                        Text("Cashier: ${r.staff} • ${AtelierPrintManager.formatDateTime(r.dateIso)}", fontSize = 10.5.sp, color = kc.textMuted)
                                     }
                                     Text(
                                         AtelierPrintManager.formatMoney(r.grossTotal),
                                         fontWeight = FontWeight.Black,
                                         fontSize = 12.5.sp,
-                                        color = if (isRefunded) CrimsonError else AtelierBlue
+                                        color = if (isRefunded) kc.crimson else kc.blue
                                     )
                                 }
-                                HorizontalDivider(color = SandBorder)
+                                HorizontalDivider(color = kc.sandBorder)
                             }
                         }
                     }
@@ -773,13 +846,152 @@ fun DashboardScreen(
                 onDeleteExpense = onDeleteExpense,
                 onToast = onToast
             )
+        } else if (selectedSection == 3) {
+            item {
+                val totalOverdueBal = weeklyPendingOrders.sumOf { it.order.balanceDue.coerceAtLeast(0.0) }
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = kc.crimsonSoft,
+                    border = BorderStroke(1.5.dp, kc.crimson)
+                ) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    "Uncollected & Overdue Report (7+ Days)",
+                                    fontWeight = FontWeight.Black,
+                                    fontSize = 15.sp,
+                                    color = kc.crimson
+                                )
+                                Text(
+                                    "${weeklyPendingOrders.size} Order(s) 1+ Week • Balance Due: ${AtelierPrintManager.formatMoney(totalOverdueBal)}",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = kc.textPrimary
+                                )
+                            }
+                            Button(
+                                onClick = {
+                                    AtelierPrintManager.printWeeklyPendingReport(context, shop, weeklyPendingOrders)
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = AtelierBlue, contentColor = PureWhite),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                            ) {
+                                Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Print Report", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+            }
+            if (weeklyPendingOrders.isEmpty()) {
+                item {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        color = kc.emeraldSoft,
+                        border = BorderStroke(1.dp, kc.emerald)
+                    ) {
+                        Text(
+                            "No uncollected or overdue orders older than 7 days.",
+                            color = kc.emerald,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(24.dp)
+                        )
+                    }
+                }
+            } else {
+                weeklyPendingOrders.forEach { info ->
+                    item(key = "dash_wk_${info.order.invoiceNo}") {
+                        val o = info.order
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = kc.cardBg,
+                            border = BorderStroke(1.2.dp, if (info.isWeeklyReminderDue) kc.crimson else kc.emerald)
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("#${o.invoiceNo} • ${o.customerName}", fontWeight = FontWeight.Black, fontSize = 13.5.sp, color = kc.textPrimary)
+                                        Text("${o.mobile} • ${o.status} • Due: ${info.formattedDueDate}", fontSize = 11.sp, color = kc.textMuted)
+                                    }
+                                    Surface(shape = RoundedCornerShape(999.dp), color = kc.crimsonSoft) {
+                                        Text(
+                                            "${info.weeksWaiting}W+ (${info.daysWaiting}d)",
+                                            color = kc.crimson,
+                                            fontWeight = FontWeight.Black,
+                                            fontSize = 10.5.sp,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                        )
+                                    }
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        "Bal: ${AtelierPrintManager.formatMoney(o.balanceDue.coerceAtLeast(0.0))}",
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp,
+                                        color = if (o.balanceDue > 0) kc.crimson else kc.emerald
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Button(
+                                            onClick = {
+                                                onRecordWeeklyReminder(o.invoiceNo)
+                                                AtelierPrintManager.shareToWhatsApp(
+                                                    context = context,
+                                                    rawPhone = o.mobile,
+                                                    message = AtelierPrintManager.buildWeeklyPendingReminderWhatsAppMessage(shop, info)
+                                                )
+                                            },
+                                            colors = ButtonDefaults.buttonColors(containerColor = EmeraldSuccess, contentColor = PureWhite),
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                            modifier = Modifier.height(34.dp)
+                                        ) {
+                                            Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(14.dp))
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text("Weekly WA", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                        OutlinedButton(
+                                            onClick = { onOpenOrder(o) },
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                            modifier = Modifier.height(34.dp)
+                                        ) {
+                                            Text("View", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         } else {
             // Inventory Section
             item {
+                val filteredInvProducts = remember(products, inventoryFilter) {
+                    when (inventoryFilter) {
+                        "readymade" -> products.filter { it.categoryId != "cat_abayas" }
+                        "bespoke" -> products.filter { it.categoryId == "cat_abayas" }
+                        else -> products
+                    }
+                }
                 Surface(
                     shape = RoundedCornerShape(14.dp),
-                    color = PureWhite,
-                    border = BorderStroke(1.dp, SandBorder)
+                    color = kc.cardBg,
+                    border = BorderStroke(1.dp, kc.sandBorder)
                 ) {
                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(
@@ -788,14 +1000,14 @@ fun DashboardScreen(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                "Abaya Model Inventory (${products.size})",
+                                "Catalog Inventory (${filteredInvProducts.size})",
                                 fontWeight = FontWeight.Black,
                                 fontSize = 15.sp,
-                                color = NavyObsidian
+                                color = kc.textPrimary
                             )
                             Button(
                                 onClick = onAddModel,
-                                colors = ButtonDefaults.buttonColors(containerColor = AtelierBlue),
+                                colors = ButtonDefaults.buttonColors(containerColor = AtelierBlue, contentColor = PureWhite),
                                 contentPadding = PaddingValues(horizontal = 12.dp)
                             ) {
                                 Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -804,14 +1016,40 @@ fun DashboardScreen(
                             }
                         }
 
-                        products.chunked(2).forEach { rowProducts ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            listOf(
+                                "all" to "All (${products.size})",
+                                "readymade" to "Ready-Made POS (${products.count { it.categoryId != "cat_abayas" }})",
+                                "bespoke" to "Bespoke Models (${products.count { it.categoryId == "cat_abayas" }})"
+                            ).forEach { (key, lbl) ->
+                                val selected = inventoryFilter == key
+                                OutlinedButton(
+                                    onClick = { inventoryFilter = key },
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        containerColor = if (selected) NavyObsidian else kc.subtleBg,
+                                        contentColor = if (selected) PureWhite else kc.textPrimary
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                    modifier = Modifier.height(34.dp)
+                                ) {
+                                    Text(lbl, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+
+                        filteredInvProducts.chunked(2).forEach { rowProducts ->
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 rowProducts.forEach { prod ->
                                     Surface(
                                         modifier = Modifier.weight(1f),
                                         shape = RoundedCornerShape(12.dp),
-                                        color = IvoryPaper,
-                                        border = BorderStroke(1.dp, SlateBorder)
+                                        color = kc.subtleBg,
+                                        border = BorderStroke(1.dp, kc.slateBorder)
                                     ) {
                                         Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -820,7 +1058,7 @@ fun DashboardScreen(
                                                         .size(52.dp)
                                                         .clip(RoundedCornerShape(8.dp))
                                                         .background(PureWhite)
-                                                        .border(1.dp, SandBorder, RoundedCornerShape(8.dp)),
+                                                        .border(1.dp, kc.sandBorder, RoundedCornerShape(8.dp)),
                                                     contentAlignment = Alignment.Center
                                                 ) {
                                                     val f = prod.imagePath.takeIf { it.isNotBlank() }?.let { File(it) }?.takeIf { it.exists() }
@@ -831,17 +1069,27 @@ fun DashboardScreen(
                                                     }
                                                 }
                                                 Column(modifier = Modifier.weight(1f)) {
-                                                    Surface(shape = RoundedCornerShape(999.dp), color = AmberSoft, border = BorderStroke(1.dp, BurnishedGold)) {
-                                                        Text(prod.modelNumber, fontSize = 9.5.sp, fontWeight = FontWeight.Black, color = GoldDark, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+                                                    Surface(
+                                                        shape = RoundedCornerShape(999.dp),
+                                                        color = if (prod.categoryId == "cat_abayas") kc.amberSoft else kc.emeraldSoft,
+                                                        border = BorderStroke(1.dp, if (prod.categoryId == "cat_abayas") BurnishedGold else kc.emerald)
+                                                    ) {
+                                                        Text(
+                                                            "${prod.modelNumber} • ${if (prod.categoryId == "cat_abayas") "Bespoke" else "POS"}",
+                                                            fontSize = 9.sp,
+                                                            fontWeight = FontWeight.Black,
+                                                            color = if (prod.categoryId == "cat_abayas") kc.goldText else kc.emerald,
+                                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                        )
                                                     }
-                                                    Text(prod.name, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                                    Text(AtelierPrintManager.formatMoney(prod.sellPrice), fontWeight = FontWeight.Black, fontSize = 11.5.sp, color = GoldDark)
+                                                    Text(prod.name, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = kc.textPrimary)
+                                                    Text(AtelierPrintManager.formatMoney(prod.sellPrice), fontWeight = FontWeight.Black, fontSize = 11.5.sp, color = kc.goldText)
                                                 }
                                             }
                                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                                 Button(
                                                     onClick = { onBarcodeModel(prod.id) },
-                                                    colors = ButtonDefaults.buttonColors(containerColor = AtelierBlue),
+                                                    colors = ButtonDefaults.buttonColors(containerColor = AtelierBlue, contentColor = PureWhite),
                                                     contentPadding = PaddingValues(horizontal = 6.dp),
                                                     modifier = Modifier.weight(1f).height(34.dp)
                                                 ) {
@@ -887,16 +1135,17 @@ private fun KpiCard(
     valueColor: Color,
     modifier: Modifier = Modifier
 ) {
+    val kc = LocalKifafColors.current
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(12.dp),
-        color = PureWhite,
-        border = BorderStroke(1.dp, SandBorder)
+        color = kc.cardBg,
+        border = BorderStroke(1.dp, kc.sandBorder)
     ) {
         Column(modifier = Modifier.padding(11.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(label.uppercase(), fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = MutedSlate, maxLines = 1)
+            Text(label.uppercase(), fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = kc.textMuted, maxLines = 1)
             Text(value, fontWeight = FontWeight.Black, fontSize = 15.5.sp, color = valueColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(sub, fontSize = 10.sp, color = MutedSlate, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(sub, fontSize = 10.sp, color = kc.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -906,12 +1155,13 @@ private fun SalesTrendChartCard(
     title: String,
     buckets: List<ChartBucket>
 ) {
+    val kc = LocalKifafColors.current
     val maxVal = buckets.maxOfOrNull { it.totalSales }?.coerceAtLeast(100.0) ?: 100.0
 
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = PureWhite,
-        border = BorderStroke(1.dp, SandBorder)
+        color = kc.cardBg,
+        border = BorderStroke(1.dp, kc.sandBorder)
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
@@ -919,10 +1169,10 @@ private fun SalesTrendChartCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(title, fontWeight = FontWeight.Black, fontSize = 13.5.sp, color = NavyObsidian, modifier = Modifier.weight(1f))
+                Text(title, fontWeight = FontWeight.Black, fontSize = 13.5.sp, color = kc.textPrimary, modifier = Modifier.weight(1f))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     LegendDot("Bespoke", BurnishedGold)
-                    LegendDot("POS", AtelierBlue)
+                    LegendDot("POS", kc.blue)
                 }
             }
 
@@ -938,13 +1188,13 @@ private fun SalesTrendChartCard(
 
                 // Horizontal baseline & mid guide
                 drawLine(
-                    color = Color(0xFFE2E8F0),
+                    color = kc.chipNeutralBg,
                     start = Offset(0f, chartH),
                     end = Offset(size.width, chartH),
                     strokeWidth = 2f
                 )
                 drawLine(
-                    color = Color(0xFFF1F5F9),
+                    color = kc.elevatedSlateBg,
                     start = Offset(0f, chartH * 0.5f),
                     end = Offset(size.width, chartH * 0.5f),
                     strokeWidth = 1.5f
@@ -960,7 +1210,7 @@ private fun SalesTrendChartCard(
                     if (totalH <= 1f) {
                         // Subtle empty bar base
                         drawRoundRect(
-                            color = Color(0xFFE2E8F0),
+                            color = kc.chipNeutralBg,
                             topLeft = Offset(left, chartH - 6f),
                             size = Size(barW, 6f),
                             cornerRadius = CornerRadius(4f, 4f)
@@ -997,13 +1247,13 @@ private fun SalesTrendChartCard(
                             text = bucket.label,
                             fontSize = 10.5.sp,
                             fontWeight = FontWeight.Bold,
-                            color = NavyObsidian,
+                            color = kc.textPrimary,
                             textAlign = TextAlign.Center
                         )
                         Text(
                             text = "${bucket.orderCount} ord",
                             fontSize = 9.sp,
-                            color = MutedSlate,
+                            color = kc.textMuted,
                             textAlign = TextAlign.Center
                         )
                     }
@@ -1015,9 +1265,10 @@ private fun SalesTrendChartCard(
 
 @Composable
 private fun LegendDot(label: String, color: Color) {
+    val kc = LocalKifafColors.current
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(color))
-        Text(label, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MutedSlate)
+        Text(label, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = kc.textMuted)
     }
 }
 
@@ -1026,7 +1277,9 @@ fun SettingsScreen(
     shop: ShopSettingsEntity,
     staffList: List<StaffEntity>,
     cloudSyncStatus: CloudSyncStatus,
-    onSaveShop: (name: String, nameAr: String, trn: String, phone: String, address: String, webhook: String) -> Unit,
+    isDarkTheme: Boolean = false,
+    onToggleTheme: (Boolean) -> Unit = {},
+    onSaveShop: (name: String, nameAr: String, trn: String, phone: String, address: String, webhook: String, nextOrderNumber: String) -> Unit,
     onSyncNow: () -> Unit,
     onUploadLogo: (android.net.Uri) -> Unit,
     onRemoveLogo: () -> Unit,
@@ -1038,12 +1291,14 @@ fun SettingsScreen(
     onInspectBackupJson: (String) -> Result<BackupSummary>,
     onRestoreBackupJson: suspend (String) -> Result<BackupSummary>
 ) {
+    val kc = LocalKifafColors.current
     var name by remember(shop.name) { mutableStateOf(shop.name) }
     var nameAr by remember(shop.nameAr) { mutableStateOf(shop.nameAr) }
     var trn by remember(shop.trn) { mutableStateOf(shop.trn) }
     var phone by remember(shop.phone) { mutableStateOf(shop.phone) }
     var address by remember(shop.address) { mutableStateOf(shop.address) }
     var webhook by remember(shop.webhookUrl) { mutableStateOf(shop.webhookUrl) }
+    var nextOrderNumInput by remember(shop.nextOrderNumber) { mutableStateOf(shop.nextOrderNumber.toString()) }
 
     var newStaffName by remember { mutableStateOf("") }
     var newStaffPin by remember { mutableStateOf("") }
@@ -1142,13 +1397,95 @@ fun SettingsScreen(
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        // Appearance / Theme Switcher Card (Light / Dark Mode)
         Surface(
             shape = RoundedCornerShape(14.dp),
-            color = PureWhite,
-            border = BorderStroke(1.dp, SandBorder)
+            color = kc.cardBg,
+            border = BorderStroke(1.5.dp, BurnishedGold)
         ) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Shop Profile & Google Sheets Cloud Sync", fontWeight = FontWeight.Black, fontSize = 15.sp, color = NavyObsidian)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = if (isDarkTheme) Icons.Default.DarkMode else Icons.Default.LightMode,
+                            contentDescription = "Theme Mode",
+                            tint = if (isDarkTheme) GoldLight else GoldDark
+                        )
+                        Column {
+                            Text(
+                                "Appearance Theme",
+                                fontWeight = FontWeight.Black,
+                                fontSize = 15.sp,
+                                color = kc.textPrimary
+                            )
+                            Text(
+                                if (isDarkTheme) "Dark Mode Active • Soft Obsidian" else "Light Mode Active • Warm Ivory",
+                                fontSize = 11.5.sp,
+                                color = kc.textMuted
+                            )
+                        }
+                    }
+                    Switch(
+                        checked = isDarkTheme,
+                        onCheckedChange = onToggleTheme,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = NavyObsidian,
+                            checkedTrackColor = BurnishedGold,
+                            uncheckedThumbColor = PureWhite,
+                            uncheckedTrackColor = kc.textMuted
+                        ),
+                        modifier = Modifier.testTag("settings_theme_toggle")
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { onToggleTheme(false) },
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = if (!isDarkTheme) NavyObsidian else kc.subtleBg,
+                            contentColor = if (!isDarkTheme) GoldLight else kc.textPrimary
+                        ),
+                        border = BorderStroke(1.dp, if (!isDarkTheme) BurnishedGold else kc.slateBorder),
+                        modifier = Modifier.weight(1f).height(48.dp).testTag("settings_light_mode_btn")
+                    ) {
+                        Icon(Icons.Default.LightMode, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Light Mode", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                    }
+                    OutlinedButton(
+                        onClick = { onToggleTheme(true) },
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = if (isDarkTheme) BurnishedGold else kc.subtleBg,
+                            contentColor = if (isDarkTheme) NavyObsidian else kc.textPrimary
+                        ),
+                        border = BorderStroke(1.dp, if (isDarkTheme) BurnishedGold else kc.slateBorder),
+                        modifier = Modifier.weight(1f).height(48.dp).testTag("settings_dark_mode_btn")
+                    ) {
+                        Icon(Icons.Default.DarkMode, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Dark Mode", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                    }
+                }
+            }
+        }
+
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = kc.cardBg,
+            border = BorderStroke(1.dp, kc.sandBorder)
+        ) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Shop Profile & Google Sheets Cloud Sync", fontWeight = FontWeight.Black, fontSize = 15.sp, color = kc.textPrimary)
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Shop Name (EN)") }, singleLine = true, modifier = Modifier.weight(1f))
@@ -1159,14 +1496,23 @@ fun SettingsScreen(
                     OutlinedTextField(value = phone, onValueChange = { phone = it }, label = { Text("Phone") }, singleLine = true, modifier = Modifier.weight(1f))
                 }
                 OutlinedTextField(value = address, onValueChange = { address = it }, label = { Text("Address") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(
+                    value = nextOrderNumInput,
+                    onValueChange = { v -> nextOrderNumInput = v.filter { it.isDigit() }.take(7) },
+                    label = { Text("Next Order # (Custom Start Number)") },
+                    supportingText = { Text("Sequential invoices: FF-2026-1, FF-2026-2, FF-2026-3... Owner can set starting bill number anytime.") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("settings_next_order_number_input")
+                )
                 OutlinedTextField(value = webhook, onValueChange = { webhook = it }, label = { Text("Google Sheets Webhook URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
 
                 Surface(
                     shape = RoundedCornerShape(10.dp),
-                    color = if (cloudSyncStatus.isError) CrimsonSoft else EmeraldSoft,
+                    color = if (cloudSyncStatus.isError) kc.crimsonSoft else kc.emeraldSoft,
                     border = BorderStroke(
                         1.dp,
-                        if (cloudSyncStatus.isError) CrimsonError.copy(alpha = 0.5f) else EmeraldSuccess.copy(alpha = 0.5f)
+                        if (cloudSyncStatus.isError) kc.crimson.copy(alpha = 0.5f) else kc.emerald.copy(alpha = 0.5f)
                     )
                 ) {
                     Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1180,25 +1526,25 @@ fun SettingsScreen(
                                     text = if (cloudSyncStatus.isSyncing) "Syncing with Google Sheets..." else "Google Sheets Backup Status",
                                     fontWeight = FontWeight.Black,
                                     fontSize = 12.sp,
-                                    color = if (cloudSyncStatus.isError) CrimsonError else EmeraldSuccess
+                                    color = if (cloudSyncStatus.isError) kc.crimson else kc.emerald
                                 )
                                 Text(
                                     text = cloudSyncStatus.lastMessage,
                                     fontSize = 11.sp,
-                                    color = NavyObsidian
+                                    color = kc.textPrimary
                                 )
                                 if (cloudSyncStatus.lastSyncedAt.isNotBlank()) {
                                     Text(
                                         text = "Last sync: ${cloudSyncStatus.lastSyncedAt}",
                                         fontSize = 10.sp,
-                                        color = MutedSlate
+                                        color = kc.textMuted
                                     )
                                 }
                             }
                             Button(
                                 onClick = {
-                                    if (webhook != shop.webhookUrl) {
-                                        onSaveShop(name, nameAr, trn, phone, address, webhook)
+                                    if (webhook != shop.webhookUrl || nextOrderNumInput != shop.nextOrderNumber.toString()) {
+                                        onSaveShop(name, nameAr, trn, phone, address, webhook, nextOrderNumInput)
                                     } else {
                                         onSyncNow()
                                     }
@@ -1247,15 +1593,15 @@ fun SettingsScreen(
                     }
                     if (shop.logoPath.isNotBlank()) {
                         TextButton(onClick = onRemoveLogo) {
-                            Text("Reset Default", color = CrimsonError, fontSize = 12.sp)
+                            Text("Reset Default", color = kc.crimson, fontSize = 12.sp)
                         }
                     }
                 }
 
                 Button(
-                    onClick = { onSaveShop(name, nameAr, trn, phone, address, webhook) },
+                    onClick = { onSaveShop(name, nameAr, trn, phone, address, webhook, nextOrderNumInput) },
                     modifier = Modifier.fillMaxWidth().height(46.dp).testTag("save_shop_settings_btn"),
-                    colors = ButtonDefaults.buttonColors(containerColor = AtelierBlue)
+                    colors = ButtonDefaults.buttonColors(containerColor = AtelierBlue, contentColor = PureWhite)
                 ) {
                     Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
@@ -1266,11 +1612,11 @@ fun SettingsScreen(
 
         Surface(
             shape = RoundedCornerShape(14.dp),
-            color = PureWhite,
-            border = BorderStroke(1.dp, SandBorder)
+            color = kc.cardBg,
+            border = BorderStroke(1.dp, kc.sandBorder)
         ) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Staff & 4-Digit PINs", fontWeight = FontWeight.Black, fontSize = 15.sp, color = NavyObsidian)
+                Text("Staff & 4-Digit PINs", fontWeight = FontWeight.Black, fontSize = 15.sp, color = kc.textPrimary)
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(value = newStaffName, onValueChange = { newStaffName = it }, label = { Text("Name") }, singleLine = true, modifier = Modifier.weight(1.2f))
@@ -1312,7 +1658,7 @@ fun SettingsScreen(
                             newStaffName = ""
                             newStaffPin = ""
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = GoldDark)
+                        colors = ButtonDefaults.buttonColors(containerColor = GoldDark, contentColor = PureWhite)
                     ) {
                         Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
@@ -1320,7 +1666,7 @@ fun SettingsScreen(
                     }
                 }
 
-                HorizontalDivider(color = SandBorder)
+                HorizontalDivider(color = kc.sandBorder)
 
                 staffList.forEach { st ->
                     var pinEdit by remember(st.id, st.pin) { mutableStateOf(st.pin) }
@@ -1330,9 +1676,9 @@ fun SettingsScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Column(modifier = Modifier.weight(1.2f)) {
-                            Text(st.name, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                            Surface(shape = RoundedCornerShape(999.dp), color = AtelierBlueSoft) {
-                                Text(st.roleLabel, fontSize = 10.sp, color = AtelierBlue, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp))
+                            Text(st.name, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = kc.textPrimary)
+                            Surface(shape = RoundedCornerShape(999.dp), color = kc.blueSoft) {
+                                Text(st.roleLabel, fontSize = 10.sp, color = kc.blue, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp))
                             }
                         }
                         OutlinedTextField(
@@ -1348,29 +1694,29 @@ fun SettingsScreen(
                         )
                         if (st.id != "st1") {
                             IconButton(onClick = { staffToDelete = st }) {
-                                Icon(Icons.Default.Delete, contentDescription = "Delete staff", tint = CrimsonError)
+                                Icon(Icons.Default.Delete, contentDescription = "Delete staff", tint = kc.crimson)
                             }
                         } else {
-                            Surface(shape = RoundedCornerShape(999.dp), color = AmberSoft, border = BorderStroke(1.dp, BurnishedGold)) {
-                                Text("Owner", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = GoldDark, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+                            Surface(shape = RoundedCornerShape(999.dp), color = kc.amberSoft, border = BorderStroke(1.dp, BurnishedGold)) {
+                                Text("Owner", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = kc.goldText, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
                             }
                         }
                     }
-                    HorizontalDivider(color = SandBorder)
+                    HorizontalDivider(color = kc.sandBorder)
                 }
             }
         }
         Surface(
             shape = RoundedCornerShape(14.dp),
-            color = PureWhite,
+            color = kc.cardBg,
             border = BorderStroke(1.5.dp, BurnishedGold)
         ) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Standalone Website (.html)", fontWeight = FontWeight.Black, fontSize = 15.sp, color = NavyObsidian)
+                Text("Standalone Website (.html)", fontWeight = FontWeight.Black, fontSize = 15.sp, color = kc.textPrimary)
                 Text(
                     text = "Exports a complete single-file HTML replica pre-loaded with all current Orders, Drawings, Photos, Stock Catalog, Staff PINs, Shop Logo & Google Sheets 2-way Sync.",
                     fontSize = 12.sp,
-                    color = MutedSlate
+                    color = kc.textMuted
                 )
                 if (isExportingHtml) {
                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
@@ -1419,11 +1765,11 @@ fun SettingsScreen(
                             }
                         },
                         enabled = !isExportingHtml,
-                        border = BorderStroke(1.dp, AtelierBlue),
+                        border = BorderStroke(1.dp, kc.blue),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                         modifier = Modifier.weight(1f).height(46.dp).testTag("share_html_website_btn")
                     ) {
-                        Text("Share / Send HTML", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = AtelierBlue, maxLines = 1, softWrap = false)
+                        Text("Share / Send HTML", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = kc.blue, maxLines = 1, softWrap = false)
                     }
                 }
             }
@@ -1431,15 +1777,15 @@ fun SettingsScreen(
 
         Surface(
             shape = RoundedCornerShape(14.dp),
-            color = PureWhite,
-            border = BorderStroke(1.5.dp, EmeraldSuccess)
+            color = kc.cardBg,
+            border = BorderStroke(1.5.dp, kc.emerald)
         ) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Full Device Backup & Restore (.json)", fontWeight = FontWeight.Black, fontSize = 15.sp, color = NavyObsidian)
+                Text("Full Device Backup & Restore (.json)", fontWeight = FontWeight.Black, fontSize = 15.sp, color = kc.textPrimary)
                 Text(
                     text = "Uninstalling this app erases local product photos, sketches, logo, catalog stock & PINs. Save a complete backup file before deleting, and upload it here after reinstalling.",
                     fontSize = 12.sp,
-                    color = MutedSlate
+                    color = kc.textMuted
                 )
                 if (isWorkingBackup) {
                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
@@ -1494,13 +1840,13 @@ fun SettingsScreen(
                             }
                         },
                         enabled = !isWorkingBackup,
-                        border = BorderStroke(1.dp, EmeraldSuccess),
+                        border = BorderStroke(1.dp, kc.emerald),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                         modifier = Modifier.weight(1f).height(46.dp).testTag("share_full_backup_btn")
                     ) {
-                        Icon(Icons.Default.Share, contentDescription = null, tint = EmeraldSuccess, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Default.Share, contentDescription = null, tint = kc.emerald, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(5.dp))
-                        Text("Send Backup", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = EmeraldSuccess, maxLines = 1, softWrap = false)
+                        Text("Send Backup", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = kc.emerald, maxLines = 1, softWrap = false)
                     }
                 }
                 Button(

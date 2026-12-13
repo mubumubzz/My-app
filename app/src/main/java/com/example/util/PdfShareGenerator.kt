@@ -499,8 +499,9 @@ object PdfShareGenerator {
         val normalTot = textPaint(11f, Color.parseColor("#334155"))
         cursor.y += drawMultilineText(
             totCanvas,
-            "Net Total: ${AtelierPrintManager.formatMoney(order.netTotal)}\n" +
-                "UAE 5% VAT: ${AtelierPrintManager.formatMoney(order.vat)}",
+            "Order Total (Incl. 5% VAT): ${AtelierPrintManager.formatMoney(order.grossTotal)}\n" +
+                "Less Included 5% UAE VAT: -${AtelierPrintManager.formatMoney(order.vat)}\n" +
+                "Taxable Net (Excl. VAT): ${AtelierPrintManager.formatMoney(order.netTotal)}",
             rightColX,
             cursor.y,
             rightColW,
@@ -514,7 +515,7 @@ object PdfShareGenerator {
         cursor.y += 6f
         cursor.y += drawMultilineText(
             totCanvas,
-            "Gross Total: ${AtelierPrintManager.formatMoney(order.grossTotal)}",
+            "Total Payable: ${AtelierPrintManager.formatMoney(order.grossTotal)}",
             rightColX,
             cursor.y,
             rightColW,

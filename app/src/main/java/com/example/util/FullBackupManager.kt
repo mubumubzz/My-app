@@ -96,9 +96,11 @@ object FullBackupManager {
                     put("webhookUrl", shop.webhookUrl)
                     put("tailorPointer", shop.tailorPointer)
                     put("activeStaffId", shop.activeStaffId)
+                    put("nextOrderNumber", shop.nextOrderNumber)
                     put("logoDataUri", SketchAndImageUtils.fileToDataUri(shop.logoPath))
                 }
             )
+            put("weeklyReminders", WeeklyReminderStore.exportJsonObject(context))
             put(
                 "staff",
                 JSONArray().apply {
@@ -394,7 +396,8 @@ object FullBackupManager {
                 logoPath = restoredLogoPath,
                 webhookUrl = shopObj?.optString("webhookUrl")?.ifBlank { DEFAULT_WEBHOOK_URL } ?: DEFAULT_WEBHOOK_URL,
                 tailorPointer = shopObj?.optInt("tailorPointer", 0) ?: 0,
-                activeStaffId = validActiveStaffId
+                activeStaffId = validActiveStaffId,
+                nextOrderNumber = (shopObj?.optInt("nextOrderNumber", existingShop.nextOrderNumber) ?: existingShop.nextOrderNumber).coerceAtLeast(1)
             )
 
             val restoredTailors = mutableListOf<TailorEntity>()
@@ -660,6 +663,7 @@ object FullBackupManager {
                 if (restoredDeleted.isNotEmpty()) dao.upsertAllDeletedBills(restoredDeleted)
             }
 
+            WeeklyReminderStore.importJsonObject(context, root.optJSONObject("weeklyReminders"))
             repo.ensureSeeded()
             summary
         }

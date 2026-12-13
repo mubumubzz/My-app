@@ -128,6 +128,7 @@ import com.example.ui.theme.EmeraldSuccess
 import com.example.ui.theme.GoldDark
 import com.example.ui.theme.GoldLight
 import com.example.ui.theme.IvoryPaper
+import com.example.ui.theme.LocalKifafColors
 import com.example.ui.theme.MutedSlate
 import com.example.ui.theme.NavyObsidian
 import com.example.ui.theme.PureWhite
@@ -171,16 +172,17 @@ fun BespokeOrderScreen(
     onResetDraft: () -> Unit,
     onSubmitOrder: () -> Unit
 ) {
+    val kc = LocalKifafColors.current
     var lookupTerm by remember { mutableStateOf("") }
     var phoneLookupMode by remember { mutableStateOf(false) }
     var showCustomerHistoryModal by remember { mutableStateOf(false) }
     val lookupMatches = remember(lookupTerm) { searchPastCustomers(lookupTerm) }
 
-    val netTotal = draft.abayas.sumOf { it.item.price }
-    val vatTotal = netTotal * 0.05
-    val grossTotal = netTotal + vatTotal
+    val grossTotal = kotlin.math.round(draft.abayas.sumOf { it.item.price } * 100.0) / 100.0
+    val netTotal = kotlin.math.round((grossTotal / 1.05) * 100.0) / 100.0
+    val vatTotal = kotlin.math.round((grossTotal - netTotal) * 100.0) / 100.0
     val advance = draft.advancePaidInput.toDoubleOrNull() ?: 0.0
-    val balanceDue = (grossTotal - advance).coerceAtLeast(0.0)
+    val balanceDue = kotlin.math.round((grossTotal - advance).coerceAtLeast(0.0) * 100.0) / 100.0
 
     Column(
         modifier = Modifier
@@ -266,7 +268,7 @@ fun BespokeOrderScreen(
         // Client Lookup Card
         Surface(
             shape = RoundedCornerShape(12.dp),
-            color = AmberSoft,
+            color = kc.amberSoft,
             border = BorderStroke(1.dp, BurnishedGold)
         ) {
             Column(modifier = Modifier.padding(12.dp)) {
@@ -274,7 +276,7 @@ fun BespokeOrderScreen(
                     text = "CLIENT LOOKUP BY MOBILE # OR NAME (AUTO-FILLS 7 UAE SIZES)",
                     fontSize = 10.5.sp,
                     fontWeight = FontWeight.Black,
-                    color = Color(0xFF92400E)
+                    color = kc.amberOnSoft
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 OutlinedTextField(
@@ -289,7 +291,7 @@ fun BespokeOrderScreen(
                                 Icon(
                                     imageVector = if (phoneLookupMode) Icons.Default.Keyboard else Icons.Default.Dialpad,
                                     contentDescription = if (phoneLookupMode) "Switch to text keyboard" else "Switch to phone keypad",
-                                    tint = if (phoneLookupMode) GoldDark else MutedSlate
+                                    tint = if (phoneLookupMode) kc.goldText else kc.textMuted
                                 )
                             }
                             if (lookupTerm.isNotEmpty()) {
@@ -309,8 +311,8 @@ fun BespokeOrderScreen(
                     Spacer(modifier = Modifier.height(6.dp))
                     Surface(
                         shape = RoundedCornerShape(10.dp),
-                        color = PureWhite,
-                        border = BorderStroke(1.dp, SlateBorder)
+                        color = kc.cardBg,
+                        border = BorderStroke(1.dp, kc.slateBorder)
                     ) {
                         Column {
                             lookupMatches.forEach { profile ->
@@ -326,20 +328,20 @@ fun BespokeOrderScreen(
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text("${profile.name} (${profile.mobile})", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
-                                        Text("Last Inv: #${profile.lastInvoiceNo} • ${AtelierPrintManager.formatMoney(profile.totalSpend)}", fontSize = 10.5.sp, color = MutedSlate)
+                                        Text("${profile.name} (${profile.mobile})", fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = kc.textPrimary)
+                                        Text("Last Inv: #${profile.lastInvoiceNo} • ${AtelierPrintManager.formatMoney(profile.totalSpend)}", fontSize = 10.5.sp, color = kc.textMuted)
                                     }
-                                    Surface(shape = RoundedCornerShape(999.dp), color = AtelierBlueSoft) {
+                                    Surface(shape = RoundedCornerShape(999.dp), color = kc.blueSoft) {
                                         Text(
                                             "Auto-Fill",
-                                            color = AtelierBlue,
+                                            color = kc.blue,
                                             fontSize = 10.5.sp,
                                             fontWeight = FontWeight.Bold,
                                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                                         )
                                     }
                                 }
-                                HorizontalDivider(color = SandBorder)
+                                HorizontalDivider(color = kc.sandBorder)
                             }
                         }
                     }
@@ -350,8 +352,8 @@ fun BespokeOrderScreen(
         // Customer Metadata Card
         Surface(
             shape = RoundedCornerShape(12.dp),
-            color = PureWhite,
-            border = BorderStroke(1.dp, SandBorder)
+            color = kc.cardBg,
+            border = BorderStroke(1.dp, kc.sandBorder)
         ) {
             Column(
                 modifier = Modifier.padding(12.dp),
@@ -426,8 +428,8 @@ fun BespokeOrderScreen(
         if (matchedCustomer != null) {
             Surface(
                 shape = RoundedCornerShape(12.dp),
-                color = EmeraldSoft,
-                border = BorderStroke(1.2.dp, EmeraldSuccess)
+                color = kc.emeraldSoft,
+                border = BorderStroke(1.2.dp, kc.emerald)
             ) {
                 Row(
                     modifier = Modifier
@@ -442,12 +444,12 @@ fun BespokeOrderScreen(
                             text = "Returning Client: ${matchedCustomer.name} (${matchedCustomer.orders.size} Past Orders)",
                             fontWeight = FontWeight.Black,
                             fontSize = 12.5.sp,
-                            color = NavyObsidian
+                            color = kc.textPrimary
                         )
                         Text(
                             text = "Tap to view all past orders, models, sizes & saved drawings separately",
                             fontSize = 10.5.sp,
-                            color = EmeraldSuccess,
+                            color = kc.emerald,
                             fontWeight = FontWeight.SemiBold
                         )
                     }
@@ -516,7 +518,7 @@ fun BespokeOrderScreen(
         // Order Financial Summary & Confirm
         Surface(
             shape = RoundedCornerShape(14.dp),
-            color = PureWhite,
+            color = kc.cardBg,
             border = BorderStroke(2.dp, BurnishedGold)
         ) {
             Column(
@@ -524,9 +526,9 @@ fun BespokeOrderScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SummaryStatBox("Net Total", AtelierPrintManager.formatMoney(netTotal), NavyObsidian, Modifier.weight(1f))
-                    SummaryStatBox("UAE 5% VAT", AtelierPrintManager.formatMoney(vatTotal), MutedSlate, Modifier.weight(1f))
-                    SummaryStatBox("Gross Total", AtelierPrintManager.formatMoney(grossTotal), AtelierBlue, Modifier.weight(1f))
+                    SummaryStatBox("Total (Incl. VAT)", AtelierPrintManager.formatMoney(grossTotal), kc.blue, Modifier.weight(1f))
+                    SummaryStatBox("Less 5% VAT", "-${AtelierPrintManager.formatMoney(vatTotal)}", kc.crimson, Modifier.weight(1f))
+                    SummaryStatBox("Taxable Net", AtelierPrintManager.formatMoney(netTotal), kc.textPrimary, Modifier.weight(1f))
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -544,7 +546,7 @@ fun BespokeOrderScreen(
                     SummaryStatBox(
                         label = "Balance Due",
                         value = AtelierPrintManager.formatMoney(balanceDue),
-                        valueColor = if (balanceDue > 0) CrimsonError else EmeraldSuccess,
+                        valueColor = if (balanceDue > 0) kc.crimson else kc.emerald,
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -593,14 +595,15 @@ private fun SummaryStatBox(
     valueColor: Color,
     modifier: Modifier = Modifier
 ) {
+    val kc = LocalKifafColors.current
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(10.dp),
-        color = IvoryPaper,
-        border = BorderStroke(1.dp, SandBorder)
+        color = kc.subtleBg,
+        border = BorderStroke(1.dp, kc.sandBorder)
     ) {
         Column(modifier = Modifier.padding(10.dp)) {
-            Text(label.uppercase(), fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = MutedSlate)
+            Text(label.uppercase(), fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = kc.textMuted)
             Spacer(modifier = Modifier.height(2.dp))
             Text(value, fontSize = 13.sp, fontWeight = FontWeight.Black, color = valueColor)
         }
@@ -626,6 +629,7 @@ private fun BespokeAbayaCard(
     onCopySizes: () -> Unit,
     onRemove: () -> Unit
 ) {
+    val kc = LocalKifafColors.current
     val ab = cardDraft.item
     var modelMenuOpen by remember { mutableStateOf(false) }
     var tailorMenuOpen by remember { mutableStateOf(false) }
@@ -640,8 +644,8 @@ private fun BespokeAbayaCard(
 
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = PureWhite,
-        border = BorderStroke(1.5.dp, SlateBorder)
+        color = kc.cardBg,
+        border = BorderStroke(1.5.dp, kc.slateBorder)
     ) {
         Column(
             modifier = Modifier.padding(12.dp),
@@ -657,19 +661,19 @@ private fun BespokeAbayaCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Surface(shape = RoundedCornerShape(999.dp), color = AtelierBlueSoft) {
+                    Surface(shape = RoundedCornerShape(999.dp), color = kc.blueSoft) {
                         Text(
                             "Abaya #${index + 1}",
-                            color = AtelierBlue,
+                            color = kc.blue,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Black,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                         )
                     }
-                    Surface(shape = RoundedCornerShape(999.dp), color = AmberSoft, border = BorderStroke(1.dp, BurnishedGold)) {
+                    Surface(shape = RoundedCornerShape(999.dp), color = kc.amberSoft, border = BorderStroke(1.dp, BurnishedGold)) {
                         Text(
                             ab.modelNumber,
-                            color = GoldDark,
+                            color = kc.amberOnSoft,
                             fontSize = 10.5.sp,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
@@ -682,7 +686,7 @@ private fun BespokeAbayaCard(
                             Text("Copy Sizes", fontSize = 11.5.sp)
                         }
                         IconButton(onClick = onRemove) {
-                            Icon(Icons.Default.Delete, contentDescription = "Remove Abaya", tint = CrimsonError)
+                            Icon(Icons.Default.Delete, contentDescription = "Remove Abaya", tint = kc.crimson)
                         }
                     }
                 }
@@ -691,8 +695,8 @@ private fun BespokeAbayaCard(
             // Model Quick-Load Selector
             Surface(
                 shape = RoundedCornerShape(10.dp),
-                color = AtelierBlueSoft,
-                border = BorderStroke(1.dp, Color(0xFFBFDBFE))
+                color = kc.blueSoft,
+                border = BorderStroke(1.dp, kc.blue.copy(alpha = 0.35f))
             ) {
                 Row(
                     modifier = Modifier
@@ -703,15 +707,15 @@ private fun BespokeAbayaCard(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("AUTO-LOAD MODEL (PHOTO, SKETCH & PRICE)", fontSize = 10.sp, fontWeight = FontWeight.Black, color = AtelierBlue)
+                        Text("AUTO-LOAD MODEL (PHOTO, SKETCH & PRICE)", fontSize = 10.sp, fontWeight = FontWeight.Black, color = kc.blue)
                         Text(
                             ab.selectedModelLabel.ifBlank { "Tap to pick model from catalog..." },
                             fontSize = 12.5.sp,
                             fontWeight = FontWeight.Bold,
-                            color = NavyObsidian
+                            color = kc.textPrimary
                         )
                     }
-                    Text("Pick ▾", fontWeight = FontWeight.Bold, color = AtelierBlue, fontSize = 12.sp)
+                    Text("Pick ▾", fontWeight = FontWeight.Bold, color = kc.blue, fontSize = 12.sp)
                 }
                 val bespokeAbayaModels = remember(products) {
                     products.filter { it.active && it.categoryId == "cat_abayas" }
@@ -724,8 +728,9 @@ private fun BespokeAbayaCard(
                         )
                     } else {
                         bespokeAbayaModels.forEach { prod ->
+                            val inclusiveModelRate = kotlin.math.round(prod.sellPrice * 1.05 * 100.0) / 100.0
                             DropdownMenuItem(
-                                text = { Text("${prod.modelNumber} — ${prod.name} (${String.format(Locale.US, "%.0f", prod.sellPrice)} AED)") },
+                                text = { Text("${prod.modelNumber} — ${prod.name} (${String.format(Locale.US, "%.0f", inclusiveModelRate)} AED Incl. VAT)") },
                                 onClick = {
                                     onApplyModel(prod)
                                     modelMenuOpen = false
@@ -764,7 +769,7 @@ private fun BespokeAbayaCard(
                         priceText = v
                         onUpdate { it.copy(price = v.toDoubleOrNull() ?: 0.0) }
                     },
-                    label = { Text("Price (Excl. VAT)") },
+                    label = { Text("Stitching Rate (AED • Incl. VAT)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
                     modifier = Modifier.weight(1f)
@@ -797,8 +802,8 @@ private fun BespokeAbayaCard(
             // 7 UAE Measurements Grid
             Surface(
                 shape = RoundedCornerShape(10.dp),
-                color = IvoryPaper,
-                border = BorderStroke(1.dp, SandBorder)
+                color = kc.subtleBg,
+                border = BorderStroke(1.dp, kc.sandBorder)
             ) {
                 Column(
                     modifier = Modifier.padding(10.dp),
@@ -808,7 +813,7 @@ private fun BespokeAbayaCard(
                         "7 UAE MEASUREMENTS (المقاسات السبعة — INCHES)",
                         fontSize = 10.5.sp,
                         fontWeight = FontWeight.Black,
-                        color = AtelierBlue
+                        color = kc.blue
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         MeasureField("1. Len", ab.m.length, Modifier.weight(1f)) { v -> onUpdate { it.copy(m = it.m.copy(length = v)) } }
@@ -886,11 +891,11 @@ private fun BespokeAbayaCard(
                 // 1. Model Photo
                 Surface(
                     shape = RoundedCornerShape(10.dp),
-                    color = IvoryPaper,
-                    border = BorderStroke(1.dp, SandBorder)
+                    color = kc.subtleBg,
+                    border = BorderStroke(1.dp, kc.sandBorder)
                 ) {
                     Column(modifier = Modifier.padding(10.dp)) {
-                        Text("1. Model Photo", fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
+                        Text("1. Model Photo", fontWeight = FontWeight.Bold, fontSize = 11.5.sp, color = kc.textPrimary)
                         Spacer(modifier = Modifier.height(6.dp))
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -901,7 +906,7 @@ private fun BespokeAbayaCard(
                                     .size(92.dp)
                                     .clip(RoundedCornerShape(8.dp))
                                     .background(PureWhite)
-                                    .border(1.dp, SlateBorder, RoundedCornerShape(8.dp)),
+                                    .border(1.dp, kc.slateBorder, RoundedCornerShape(8.dp)),
                                 contentAlignment = Alignment.Center
                             ) {
                                 val file = ab.photoPath.takeIf { it.isNotBlank() }?.let { File(it) }?.takeIf { it.exists() }
@@ -1030,6 +1035,7 @@ private fun InteractiveSketchPad(
     onClearStrokes: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val kc = LocalKifafColors.current
     var selectedTool by remember { mutableStateOf(if (defaultColorArgb == 0xFFDC2626L) "red" else "black") }
     var penWidth by remember { mutableStateOf(3.5f) }
     var isFullScreen by remember { mutableStateOf(false) }
@@ -1051,8 +1057,8 @@ private fun InteractiveSketchPad(
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(10.dp),
-        color = if (drawAbayaGuide) AmberSoft else IvoryPaper,
-        border = BorderStroke(1.dp, if (drawAbayaGuide) BurnishedGold else SandBorder)
+        color = if (drawAbayaGuide) kc.amberSoft else kc.subtleBg,
+        border = BorderStroke(1.dp, if (drawAbayaGuide) BurnishedGold else kc.sandBorder)
     ) {
         Column(modifier = Modifier.padding(10.dp)) {
             Row(
@@ -1064,7 +1070,7 @@ private fun InteractiveSketchPad(
                     text = title,
                     fontWeight = FontWeight.Bold,
                     fontSize = 12.sp,
-                    color = NavyObsidian,
+                    color = kc.textPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
@@ -1073,18 +1079,18 @@ private fun InteractiveSketchPad(
                 OutlinedButton(
                     onClick = { isFullScreen = true },
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                    border = BorderStroke(1.dp, AtelierBlue),
+                    border = BorderStroke(1.dp, kc.blue),
                     shape = RoundedCornerShape(8.dp),
                     modifier = Modifier.height(32.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.Fullscreen,
                         contentDescription = "Full Screen Drawing",
-                        tint = AtelierBlue,
+                        tint = kc.blue,
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Full Screen", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = AtelierBlue, maxLines = 1, softWrap = false)
+                    Text("Full Screen", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = kc.blue, maxLines = 1, softWrap = false)
                 }
             }
 
@@ -1312,6 +1318,7 @@ private fun FullScreenSketchDialog(
     onClearStrokes: () -> Unit,
     onClose: () -> Unit
 ) {
+    val kc = LocalKifafColors.current
     val activePoints = remember { mutableStateListOf<Pair<Float, Float>>() }
     var zoomScale by remember { mutableFloatStateOf(1f) }
     var panOffset by remember { mutableStateOf(Offset.Zero) }
@@ -1357,9 +1364,9 @@ private fun FullScreenSketchDialog(
         Surface(
             modifier = Modifier
                 .fillMaxSize()
-                .background(IvoryPaper)
+                .background(kc.pageBg)
                 .safeDrawingPadding(),
-            color = IvoryPaper
+            color = kc.pageBg
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
                 // Top Bar
@@ -1430,8 +1437,8 @@ private fun FullScreenSketchDialog(
 
                 // Zoom & Pan Control Strip
                 Surface(
-                    color = PureWhite,
-                    border = BorderStroke(1.dp, SandBorder)
+                    color = kc.cardBg,
+                    border = BorderStroke(1.dp, kc.sandBorder)
                 ) {
                     Row(
                         modifier = Modifier
@@ -1462,8 +1469,8 @@ private fun FullScreenSketchDialog(
                                     .clickable { updateZoom(1f) }
                                     .testTag("sketch_zoom_reset_button"),
                                 shape = RoundedCornerShape(8.dp),
-                                color = if (zoomScale > 1.05f) AtelierBlueSoft else IvoryPaper,
-                                border = BorderStroke(1.dp, if (zoomScale > 1.05f) AtelierBlue else SandBorder)
+                                color = if (zoomScale > 1.05f) kc.blueSoft else kc.subtleBg,
+                                border = BorderStroke(1.dp, if (zoomScale > 1.05f) kc.blue else kc.sandBorder)
                             ) {
                                 Box(
                                     modifier = Modifier.padding(horizontal = 10.dp),
@@ -1473,7 +1480,7 @@ private fun FullScreenSketchDialog(
                                         text = "${(zoomScale * 100f).roundToInt()}%",
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.ExtraBold,
-                                        color = if (zoomScale > 1.05f) AtelierBlue else NavyObsidian
+                                        color = if (zoomScale > 1.05f) kc.blue else kc.textPrimary
                                     )
                                 }
                             }
@@ -1498,8 +1505,8 @@ private fun FullScreenSketchDialog(
                                     .clickable { isPanMode = false }
                                     .testTag("sketch_mode_draw_button"),
                                 shape = RoundedCornerShape(8.dp),
-                                color = if (!isPanMode) AtelierBlue else IvoryPaper,
-                                border = BorderStroke(1.dp, if (!isPanMode) AtelierBlue else SandBorder)
+                                color = if (!isPanMode) AtelierBlue else kc.subtleBg,
+                                border = BorderStroke(1.dp, if (!isPanMode) AtelierBlue else kc.sandBorder)
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 10.dp),
@@ -1510,13 +1517,13 @@ private fun FullScreenSketchDialog(
                                         Icons.Default.Edit,
                                         contentDescription = "Draw Mode",
                                         modifier = Modifier.size(15.dp),
-                                        tint = if (!isPanMode) PureWhite else NavyObsidian
+                                        tint = if (!isPanMode) PureWhite else kc.textPrimary
                                     )
                                     Text(
                                         "Draw",
                                         fontSize = 11.5.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = if (!isPanMode) PureWhite else NavyObsidian
+                                        color = if (!isPanMode) PureWhite else kc.textPrimary
                                     )
                                 }
                             }
@@ -1527,8 +1534,8 @@ private fun FullScreenSketchDialog(
                                     .clickable { isPanMode = true }
                                     .testTag("sketch_mode_pan_button"),
                                 shape = RoundedCornerShape(8.dp),
-                                color = if (isPanMode) GoldDark else IvoryPaper,
-                                border = BorderStroke(1.dp, if (isPanMode) GoldDark else SandBorder)
+                                color = if (isPanMode) GoldDark else kc.subtleBg,
+                                border = BorderStroke(1.dp, if (isPanMode) GoldDark else kc.sandBorder)
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 10.dp),
@@ -1539,13 +1546,13 @@ private fun FullScreenSketchDialog(
                                         Icons.Default.PanTool,
                                         contentDescription = "Move Canvas",
                                         modifier = Modifier.size(15.dp),
-                                        tint = if (isPanMode) PureWhite else NavyObsidian
+                                        tint = if (isPanMode) PureWhite else kc.textPrimary
                                     )
                                     Text(
                                         "Move",
                                         fontSize = 11.5.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = if (isPanMode) PureWhite else NavyObsidian
+                                        color = if (isPanMode) PureWhite else kc.textPrimary
                                     )
                                 }
                             }
@@ -1699,9 +1706,9 @@ private fun FullScreenSketchDialog(
 
                 // Bottom Tool & Pen Size Bar
                 Surface(
-                    color = PureWhite,
+                    color = kc.cardBg,
                     shadowElevation = 8.dp,
-                    border = BorderStroke(1.dp, SandBorder)
+                    border = BorderStroke(1.dp, kc.sandBorder)
                 ) {
                     FlowRow(
                         modifier = Modifier
@@ -1730,21 +1737,22 @@ private fun FullScreenSketchDialog(
 
 @Composable
 private fun PenSizeChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    val kc = LocalKifafColors.current
     Surface(
         modifier = Modifier
             .height(40.dp)
             .clip(RoundedCornerShape(8.dp))
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(8.dp),
-        color = if (selected) AtelierBlue else IvoryPaper,
-        border = BorderStroke(1.dp, if (selected) AtelierBlue else SandBorder)
+        color = if (selected) AtelierBlue else kc.subtleBg,
+        border = BorderStroke(1.dp, if (selected) AtelierBlue else kc.sandBorder)
     ) {
         Box(modifier = Modifier.padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
             Text(
                 text = label,
                 fontSize = 11.5.sp,
                 fontWeight = FontWeight.Bold,
-                color = if (selected) PureWhite else NavyObsidian,
+                color = if (selected) PureWhite else kc.textPrimary,
                 maxLines = 1,
                 softWrap = false
             )
@@ -1785,6 +1793,7 @@ fun CopySizesDialog(
     onAddAndCopy: () -> Unit,
     onApplyCopy: (List<Int>) -> Unit
 ) {
+    val kc = LocalKifafColors.current
     val src = draft.abayas.getOrNull(sourceIdx)?.item ?: return
     val targetIndices = remember(draft.abayas.size, sourceIdx) {
         mutableStateListOf<Int>().apply {
@@ -1796,33 +1805,34 @@ fun CopySizesDialog(
         Surface(
             modifier = Modifier.fillMaxWidth().widthIn(max = 420.dp),
             shape = RoundedCornerShape(16.dp),
-            color = PureWhite
+            color = kc.cardBg
         ) {
             Column {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(IvoryPaper)
+                        .background(kc.subtleBg)
                         .padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text("Copy UAE Measurements & Sheila", fontWeight = FontWeight.Black, fontSize = 14.5.sp)
-                    IconButton(onClick = onDismiss) { Icon(Icons.Default.Clear, contentDescription = "Close") }
+                    Text("Copy UAE Measurements & Sheila", fontWeight = FontWeight.Black, fontSize = 14.5.sp, color = kc.textPrimary)
+                    IconButton(onClick = onDismiss) { Icon(Icons.Default.Clear, contentDescription = "Close", tint = kc.textPrimary) }
                 }
-                HorizontalDivider(color = SandBorder)
+                HorizontalDivider(color = kc.sandBorder)
 
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (draft.abayas.size < 2) {
                         Text(
                             "You currently have 1 Abaya in this order. Add Abaya #2 and copy all 7 UAE measurements & Sheila sizes from Abaya #1?",
                             fontSize = 13.sp,
-                            color = NavyObsidian
+                            color = kc.textPrimary
                         )
                     } else {
                         Text(
                             "Copy 7 UAE Measurements (Len ${src.m.length}, Chest ${src.m.chest}, Waist ${src.m.waist}, Hip ${src.m.hip}) & Sheila (${src.sheilaLength} × ${src.sheilaWidth}) from Abaya #${sourceIdx + 1} to:",
-                            fontSize = 12.5.sp
+                            fontSize = 12.5.sp,
+                            color = kc.textPrimary
                         )
                         draft.abayas.forEachIndexed { idx, card ->
                             if (idx != sourceIdx) {
@@ -1831,7 +1841,7 @@ fun CopySizesDialog(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(8.dp))
-                                        .background(IvoryPaper)
+                                        .background(kc.subtleBg)
                                         .clickable {
                                             if (checked) targetIndices.remove(idx) else targetIndices.add(idx)
                                         }
@@ -1844,18 +1854,18 @@ fun CopySizesDialog(
                                             if (it) targetIndices.add(idx) else targetIndices.remove(idx)
                                         }
                                     )
-                                    Text("Abaya #${idx + 1} (${card.item.modelNumber})", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                                    Text("Abaya #${idx + 1} (${card.item.modelNumber})", fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = kc.textPrimary)
                                 }
                             }
                         }
                     }
                 }
 
-                HorizontalDivider(color = SandBorder)
+                HorizontalDivider(color = kc.sandBorder)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(IvoryPaper)
+                        .background(kc.subtleBg)
                         .padding(12.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
                 ) {

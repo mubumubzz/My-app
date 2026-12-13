@@ -90,6 +90,7 @@ data class CloudOrderDto(
     val refundReason: String? = null,
     val refundedDateIso: String? = null,
     val modelsSummary: String = "",
+    val createdAtMillis: Long = 0L,
     val abayas: List<CloudAbayaDto> = emptyList()
 )
 
@@ -392,6 +393,7 @@ class CloudSyncService {
 
                         val parsedAbayas = parseAbayasFromObj(obj).ifEmpty { existing?.abayas.orEmpty() }
                         val modelsSummary = obj.optString("models").ifEmpty { existing?.modelsSummary.orEmpty() }
+                        val parsedCreatedMillis = obj.optLong("createdAtMillis", existing?.createdAtMillis ?: 0L)
 
                         byInvoice[key] = CloudOrderDto(
                             invoiceNo = inv,
@@ -421,6 +423,7 @@ class CloudSyncService {
                             refundReason = obj.optString("refundReason").ifEmpty { existing?.refundReason },
                             refundedDateIso = obj.optString("refundedDate").ifEmpty { existing?.refundedDateIso },
                             modelsSummary = modelsSummary,
+                            createdAtMillis = parsedCreatedMillis,
                             abayas = parsedAbayas
                         )
                     }

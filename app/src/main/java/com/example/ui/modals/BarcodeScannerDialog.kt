@@ -81,6 +81,7 @@ import com.example.ui.theme.EmeraldSuccess
 import com.example.ui.theme.GoldDark
 import com.example.ui.theme.GoldLight
 import com.example.ui.theme.IvoryPaper
+import com.example.ui.theme.LocalKifafColors
 import com.example.ui.theme.MutedSlate
 import com.example.ui.theme.NavyObsidian
 import com.example.ui.theme.PureWhite
@@ -105,6 +106,7 @@ fun BarcodeScannerDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val kc = LocalKifafColors.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
     var hasCameraPermission by remember {
@@ -165,7 +167,7 @@ fun BarcodeScannerDialog(
                 .fillMaxWidth(0.95f)
                 .widthIn(max = 520.dp),
             shape = RoundedCornerShape(16.dp),
-            color = PureWhite
+            color = kc.cardBg
         ) {
             Column {
                 // Header
@@ -222,7 +224,7 @@ fun BarcodeScannerDialog(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(IvoryPaper)
+                        .background(kc.subtleBg)
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -230,10 +232,10 @@ fun BarcodeScannerDialog(
                         onClick = { multiScanMode = true },
                         modifier = Modifier.weight(1f).height(36.dp),
                         colors = ButtonDefaults.outlinedButtonColors(
-                            containerColor = if (multiScanMode) NavyObsidian else PureWhite,
-                            contentColor = if (multiScanMode) BurnishedGold else NavyObsidian
+                            containerColor = if (multiScanMode) NavyObsidian else kc.cardBg,
+                            contentColor = if (multiScanMode) BurnishedGold else kc.textPrimary
                         ),
-                        border = BorderStroke(1.dp, if (multiScanMode) NavyObsidian else SlateBorder),
+                        border = BorderStroke(1.dp, if (multiScanMode) BurnishedGold else kc.slateBorder),
                         contentPadding = PaddingValues(horizontal = 8.dp)
                     ) {
                         Text("Multi-Scan (Cart)", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
@@ -242,16 +244,16 @@ fun BarcodeScannerDialog(
                         onClick = { multiScanMode = false },
                         modifier = Modifier.weight(1f).height(36.dp),
                         colors = ButtonDefaults.outlinedButtonColors(
-                            containerColor = if (!multiScanMode) NavyObsidian else PureWhite,
-                            contentColor = if (!multiScanMode) BurnishedGold else NavyObsidian
+                            containerColor = if (!multiScanMode) NavyObsidian else kc.cardBg,
+                            contentColor = if (!multiScanMode) BurnishedGold else kc.textPrimary
                         ),
-                        border = BorderStroke(1.dp, if (!multiScanMode) NavyObsidian else SlateBorder),
+                        border = BorderStroke(1.dp, if (!multiScanMode) BurnishedGold else kc.slateBorder),
                         contentPadding = PaddingValues(horizontal = 8.dp)
                     ) {
                         Text("Single Scan (Auto-Bill)", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                     }
                 }
-                HorizontalDivider(color = SandBorder)
+                HorizontalDivider(color = kc.sandBorder)
 
                 Column(
                     modifier = Modifier.padding(12.dp),
@@ -387,8 +389,8 @@ fun BarcodeScannerDialog(
                         is ScannerFeedback.Added -> {
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
-                                color = EmeraldSoft,
-                                border = BorderStroke(1.dp, EmeraldSuccess)
+                                color = kc.emeraldSoft,
+                                border = BorderStroke(1.dp, kc.emerald)
                             ) {
                                 Row(
                                     modifier = Modifier
@@ -397,11 +399,11 @@ fun BarcodeScannerDialog(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Icon(Icons.Default.CheckCircle, contentDescription = null, tint = EmeraldSuccess, modifier = Modifier.size(20.dp))
+                                    Icon(Icons.Default.CheckCircle, contentDescription = null, tint = kc.emerald, modifier = Modifier.size(20.dp))
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
                                             "Added: [${fb.product.modelNumber}] ${fb.product.name}",
-                                            color = EmeraldSuccess,
+                                            color = kc.emerald,
                                             fontWeight = FontWeight.Black,
                                             fontSize = 12.sp,
                                             maxLines = 1,
@@ -410,7 +412,7 @@ fun BarcodeScannerDialog(
                                         Text(
                                             "${AtelierPrintManager.formatMoney(fb.product.sellPrice)} • Barcode: ${fb.rawCode}",
                                             fontSize = 10.5.sp,
-                                            color = NavyObsidian
+                                            color = kc.textPrimary
                                         )
                                     }
                                 }
@@ -419,8 +421,8 @@ fun BarcodeScannerDialog(
                         is ScannerFeedback.NotFound -> {
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
-                                color = CrimsonSoft,
-                                border = BorderStroke(1.dp, CrimsonError)
+                                color = kc.crimsonSoft,
+                                border = BorderStroke(1.dp, kc.crimson)
                             ) {
                                 Row(
                                     modifier = Modifier
@@ -432,14 +434,14 @@ fun BarcodeScannerDialog(
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
                                             "Barcode not in catalog",
-                                            color = CrimsonError,
+                                            color = kc.crimson,
                                             fontWeight = FontWeight.Black,
                                             fontSize = 12.sp
                                         )
                                         Text(
                                             "Scanned: ${fb.rawCode}",
                                             fontSize = 11.sp,
-                                            color = NavyObsidian
+                                            color = kc.textPrimary
                                         )
                                     }
                                     if (onAddModelWithBarcode != null) {
@@ -499,12 +501,12 @@ fun BarcodeScannerDialog(
                     }
                 }
 
-                HorizontalDivider(color = SandBorder)
+                HorizontalDivider(color = kc.sandBorder)
                 // Bottom Cart Summary & Bill Now
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(IvoryPaper)
+                        .background(kc.subtleBg)
                         .padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
@@ -514,13 +516,13 @@ fun BarcodeScannerDialog(
                             "Cart: $cartCount item${if (cartCount == 1) "" else "s"}",
                             fontWeight = FontWeight.Black,
                             fontSize = 13.sp,
-                            color = NavyObsidian
+                            color = kc.textPrimary
                         )
                         Text(
                             AtelierPrintManager.formatMoney(cartGross) + " (Incl. 5% VAT)",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
-                            color = GoldDark
+                            color = kc.goldText
                         )
                     }
                     Button(

@@ -33,6 +33,9 @@ import androidx.compose.material.icons.filled.AddBox
 import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.ContentCut
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PhoneInTalk
@@ -91,6 +94,8 @@ import com.example.ui.modals.IntercomDialog
 import com.example.ui.modals.ProductEditorDialog
 import com.example.ui.screens.BespokeOrderScreen
 import com.example.ui.screens.CopySizesDialog
+import com.example.ui.screens.CustomerDetailsDialog
+import com.example.ui.screens.CustomerDirectoryPopupDialog
 import com.example.ui.screens.CuttingKotScreen
 import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.DeliverySettlementDialog
@@ -98,14 +103,15 @@ import com.example.ui.screens.OrdersAndDeliveryScreen
 import com.example.ui.screens.PosReceiptDialog
 import com.example.ui.screens.PosRegisterScreen
 import com.example.ui.screens.SettingsScreen
-import com.example.ui.theme.AlabasterBg
 import com.example.ui.theme.BurnishedGold
 import com.example.ui.theme.GoldDark
 import com.example.ui.theme.GoldLight
 import com.example.ui.theme.KifafCoutureTheme
+import com.example.ui.theme.LocalKifafColors
 import com.example.ui.theme.NavyObsidian
 import com.example.ui.theme.NavySlate
 import com.example.ui.theme.PureWhite
+import com.example.util.AtelierPrintManager
 import com.example.util.DocPrintTab
 import com.example.util.KotNotificationHelper
 import java.io.File
@@ -115,15 +121,17 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            KifafCoutureTheme {
-                KifafAtelierApp()
+            val vm: AtelierViewModel = viewModel()
+            val isDarkTheme by vm.isDarkTheme.collectAsStateWithLifecycle()
+            KifafCoutureTheme(darkTheme = isDarkTheme) {
+                KifafAtelierApp(vm = vm, isDarkTheme = isDarkTheme)
             }
         }
     }
 }
 
 @Composable
-fun KifafAtelierApp(vm: AtelierViewModel = viewModel()) {
+fun KifafAtelierApp(vm: AtelierViewModel, isDarkTheme: Boolean) {
     val shop by vm.shopSettings.collectAsStateWithLifecycle()
     val staffList by vm.staffList.collectAsStateWithLifecycle()
     val activeStaff by vm.activeStaff.collectAsStateWithLifecycle()
@@ -138,6 +146,7 @@ fun KifafAtelierApp(vm: AtelierViewModel = viewModel()) {
     val pendingOrdersCount by vm.pendingOrdersCount.collectAsStateWithLifecycle()
     val kotPendingCount by vm.kotPendingCount.collectAsStateWithLifecycle()
     val customerSummaries by vm.customerSummaries.collectAsStateWithLifecycle()
+    val weeklyReminders by vm.weeklyReminders.collectAsStateWithLifecycle()
 
     val isPinVisible by vm.isPinOverlayVisible.collectAsStateWithLifecycle()
     val pinStaffId by vm.pinSelectedStaffId.collectAsStateWithLifecycle()
@@ -234,12 +243,16 @@ fun KifafAtelierApp(vm: AtelierViewModel = viewModel()) {
         return
     }
 
+    var showCustomerDirectoryPopup by remember { mutableStateOf(false) }
+    var selectedGlobalCustomerKey by remember { mutableStateOf<String?>(null) }
+
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val isExpanded = maxWidth >= 840.dp
+        val kc = LocalKifafColors.current
 
         Scaffold(
             modifier = Modifier.fillMaxSize(),
-            containerColor = AlabasterBg,
+            containerColor = kc.pageBg,
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             snackbarHost = { SnackbarHost(snackbarHostState) },
             topBar = {
@@ -250,10 +263,14 @@ fun KifafAtelierApp(vm: AtelierViewModel = viewModel()) {
                     staffName = activeStaff?.name ?: "Staff",
                     staffRole = activeStaff?.roleLabel ?: "Atelier",
                     staffAvatar = activeStaff?.avatar ?: "M",
+                    isDarkTheme = isDarkTheme,
+                    canViewClients = !isCuttingMaster,
                     canManageCatalog = isAdmin,
                     canViewDashboard = isAdmin,
                     canOpenSettings = isAdmin,
                     unreadIntercomCount = unreadIntercomCount,
+                    onToggleTheme = vm::toggleTheme,
+                    onOpenClients = { showCustomerDirectoryPopup = true },
                     onOpenIntercom = vm::openIntercom,
                     onOpenAddModel = { vm.openProductEditor(null) },
                     onOpenBarcodes = { vm.openBarcodePrinter(null) },
@@ -427,10 +444,10 @@ fun KifafAtelierApp(vm: AtelierViewModel = viewModel()) {
                             onClearCart = vm::clearCart,
                             onPayModeChange = vm::setCartPayMode,
                             onCheckout = vm::checkoutRetailCart,
-                            onOpenAddModel = if (isAdmin) { { vm.openProductEditor(null) } } else null,
+                            onOpenAddModel = if (isAdmin) { { vm.openProductEditor(null, defaultCategoryId = "cat_readymade") } } else null,
                             onOpenBarcodeForProduct = { id -> vm.openBarcodePrinter(id) },
                             onScanBarcodeToCart = vm::scanBarcodeToCart,
-                            onAddModelWithBarcode = if (isAdmin) { { code -> vm.openProductEditor(null, code) } } else null,
+                            onAddModelWithBarcode = if (isAdmin) { { code -> vm.openProductEditor(null, code, defaultCategoryId = "cat_readymade") } } else null,
                             onViewSaleReceipt = vm::openPosSaleReceipt,
                             onRefundSale = vm::refundRetailSale,
                             onDeleteSale = vm::deleteRetailSale
@@ -469,6 +486,7 @@ fun KifafAtelierApp(vm: AtelierViewModel = viewModel()) {
                             shop = shop,
                             orders = orders,
                             customers = customerSummaries,
+                            weeklyReminders = weeklyReminders,
                             searchQuery = ordersSearch,
                             statusFilter = ordersFilter,
                             canManageBills = isAdmin,
@@ -481,6 +499,7 @@ fun KifafAtelierApp(vm: AtelierViewModel = viewModel()) {
                             onStartOrderWithPiece = vm::startOrderWithAbayaPiece,
                             onOpenPrint = vm::openDocPrintModal,
                             onOpenSettlement = vm::openSettlementModal,
+                            onRecordWeeklyReminder = vm::markWeeklyReminderSent,
                             onRefundOrder = vm::refundBespokeOrder,
                             onDeleteOrder = vm::deleteBespokeOrder
                         )
@@ -503,6 +522,7 @@ fun KifafAtelierApp(vm: AtelierViewModel = viewModel()) {
                                 retailSales = retailSales,
                                 expenses = expenses,
                                 products = products,
+                                weeklyReminders = weeklyReminders,
                                 parseAbayas = vm::parseOrderAbayas,
                                 parseSaleItems = vm::parseSaleItems,
                                 onAddModel = { vm.openProductEditor(null) },
@@ -510,6 +530,7 @@ fun KifafAtelierApp(vm: AtelierViewModel = viewModel()) {
                                 onBarcodeModel = { id -> vm.openBarcodePrinter(id) },
                                 onAddExpense = vm::addExpense,
                                 onDeleteExpense = vm::deleteExpense,
+                                onRecordWeeklyReminder = vm::markWeeklyReminderSent,
                                 onOpenOrder = { o -> vm.openDocPrintModal(o, DocPrintTab.ALL) },
                                 onToast = vm::emitToast
                             )
@@ -519,6 +540,8 @@ fun KifafAtelierApp(vm: AtelierViewModel = viewModel()) {
                                 shop = shop,
                                 staffList = staffList,
                                 cloudSyncStatus = cloudSyncStatus,
+                                isDarkTheme = isDarkTheme,
+                                onToggleTheme = vm::setDarkTheme,
                                 onSaveShop = vm::saveShopSettings,
                                 onSyncNow = vm::syncCloudOrders,
                                 onUploadLogo = vm::uploadShopLogo,
@@ -585,7 +608,7 @@ fun KifafAtelierApp(vm: AtelierViewModel = viewModel()) {
         ProductEditorDialog(
             state = productEditor,
             categories = categories,
-            nextModelNumber = vm::nextModelNumber,
+            nextModelNumber = { vm.nextModelNumber(productEditor.categoryId) },
             nextBarcodeNumber = vm::nextBarcodeNumber,
             onUpdateState = vm::updateProductEditor,
             onPickPhoto = vm::loadProductEditorPhoto,
@@ -620,6 +643,49 @@ fun KifafAtelierApp(vm: AtelierViewModel = viewModel()) {
             onToast = vm::emitToast
         )
     }
+
+    if (showCustomerDirectoryPopup && !isCuttingMaster) {
+        CustomerDirectoryPopupDialog(
+            customers = customerSummaries,
+            onSelectCustomer = { c ->
+                selectedGlobalCustomerKey = c.key
+            },
+            onDismiss = { showCustomerDirectoryPopup = false }
+        )
+    }
+
+    selectedGlobalCustomerKey?.let { key ->
+        val customer = customerSummaries.firstOrNull { it.key == key }
+        if (customer != null) {
+            CustomerDetailsDialog(
+                shop = shop,
+                customer = customer,
+                parseAbayas = vm::parseOrderAbayas,
+                onDismiss = { selectedGlobalCustomerKey = null },
+                onNewOrderForCustomer = { cust ->
+                    selectedGlobalCustomerKey = null
+                    showCustomerDirectoryPopup = false
+                    vm.startNewOrderForCustomer(cust)
+                },
+                onApplyPieceToOrder = { cust, ab, withModel ->
+                    selectedGlobalCustomerKey = null
+                    showCustomerDirectoryPopup = false
+                    vm.startOrderWithAbayaPiece(cust, ab, withModel)
+                },
+                onOpenPrint = vm::openDocPrintModal,
+                onShareOrderPdf = { orderItem, tab ->
+                    AtelierPrintManager.shareBespokePdfToWhatsApp(
+                        context = context,
+                        shop = shop,
+                        order = orderItem,
+                        abayas = vm.parseOrderAbayas(orderItem),
+                        tab = tab
+                    )
+                },
+                onOpenSettlement = vm::openSettlementModal
+            )
+        }
+    }
 }
 
 @Composable
@@ -649,10 +715,14 @@ private fun AtelierTopHeader(
     staffName: String,
     staffRole: String,
     staffAvatar: String,
+    isDarkTheme: Boolean,
+    canViewClients: Boolean,
     canManageCatalog: Boolean,
     canViewDashboard: Boolean,
     canOpenSettings: Boolean,
     unreadIntercomCount: Int,
+    onToggleTheme: () -> Unit,
+    onOpenClients: () -> Unit,
     onOpenIntercom: () -> Unit,
     onOpenAddModel: () -> Unit,
     onOpenBarcodes: () -> Unit,
@@ -725,7 +795,25 @@ private fun AtelierTopHeader(
                     }
                 }
 
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    IconButton(
+                        onClick = onToggleTheme,
+                        modifier = Modifier.minimumInteractiveComponentSize().testTag("hdr_theme_toggle_btn")
+                    ) {
+                        Icon(
+                            imageVector = if (isDarkTheme) Icons.Default.LightMode else Icons.Default.DarkMode,
+                            contentDescription = if (isDarkTheme) "Switch to Light Mode" else "Switch to Dark Mode",
+                            tint = GoldLight
+                        )
+                    }
+                    if (canViewClients) {
+                        IconButton(
+                            onClick = onOpenClients,
+                            modifier = Modifier.minimumInteractiveComponentSize().testTag("hdr_clients_btn")
+                        ) {
+                            Icon(Icons.Default.Groups, contentDescription = "Customer Details & Lookup", tint = GoldLight)
+                        }
+                    }
                     IconButton(
                         onClick = onOpenIntercom,
                         modifier = Modifier.minimumInteractiveComponentSize().testTag("hdr_intercom_btn")
@@ -774,6 +862,23 @@ private fun AtelierTopHeader(
                             Icon(Icons.Default.MoreVert, contentDescription = "More tools", tint = PureWhite)
                         }
                         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            if (canViewClients) {
+                                DropdownMenuItem(
+                                    text = { Text("Customer Details & Lookup") },
+                                    leadingIcon = { Icon(Icons.Default.Groups, contentDescription = null) },
+                                    onClick = { menuOpen = false; onOpenClients() }
+                                )
+                            }
+                            DropdownMenuItem(
+                                text = { Text(if (isDarkTheme) "Switch to Light Mode" else "Switch to Dark Mode") },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = if (isDarkTheme) Icons.Default.LightMode else Icons.Default.DarkMode,
+                                        contentDescription = null
+                                    )
+                                },
+                                onClick = { menuOpen = false; onToggleTheme() }
+                            )
                             if (canViewDashboard) {
                                 DropdownMenuItem(
                                     text = { Text("Dashboard & VAT Reports") },

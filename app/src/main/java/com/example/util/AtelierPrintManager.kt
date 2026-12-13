@@ -1,12 +1,17 @@
 package com.example.util
 
+import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.print.PrintAttributes
 import android.print.PrintManager
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Toast
 import com.example.data.BespokeAbayaItem
 import com.example.data.ExpenseEntity
 import com.example.data.OrderEntity
@@ -19,6 +24,7 @@ import java.net.URLEncoder
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 
 enum class DocPrintTab(val title: String) {
     ALL("All 3 Copies"),
@@ -163,6 +169,46 @@ object AtelierPrintManager {
             "• موعد الاستلام المتوقع: *$dueStr*\n" +
             "• المتبقي للدفع: *$balAr*\n" +
             "سنتواصل معكم فور جاهزيته للاستلام 🤍"
+    }
+
+    fun buildWeeklyPendingReminderWhatsAppMessage(
+        shop: ShopSettingsEntity,
+        info: WeeklyPendingOrderInfo
+    ): String {
+        val order = info.order
+        val shopAr = shop.nameAr.ifBlank { shop.name }
+        val weekWordEn = if (info.weeksWaiting == 1) "1 week" else "${info.weeksWaiting} weeks"
+        val weekWordAr = if (info.weeksWaiting == 1) "أسبوع واحد" else "${info.weeksWaiting} أسابيع"
+        val dueStr = info.formattedDueDate
+        val balStr = String.format(Locale.US, "%.2f", order.balanceDue.coerceAtLeast(0.0))
+        val balEn = if (order.balanceDue <= 0.01) "Paid in Full ✅" else "$balStr AED"
+        val balAr = if (order.balanceDue <= 0.01) "مدفوع بالكامل ✅" else "$balStr درهم"
+        val contactEn = buildString {
+            if (shop.address.isNotBlank()) append("\n📍 ${shop.address}")
+            if (shop.phone.isNotBlank()) append("\n📞 ${shop.phone}")
+        }
+        val readyEn = if (info.isReadyUncollected) {
+            "Your bespoke order *#${order.invoiceNo}* has been *completed and waiting for collection* for over *$weekWordEn (${info.daysWaiting} days)*."
+        } else {
+            "This is a weekly follow-up regarding your uncollected order *#${order.invoiceNo}* (${info.daysWaiting} days / $weekWordEn since scheduled date *$dueStr*)."
+        }
+        val readyAr = if (info.isReadyUncollected) {
+            "طلبكم رقم *#${order.invoiceNo}* جاهز وينتظر استلامكم منذ أكثر من *$weekWordAr (${info.daysWaiting} يوماً)*."
+        } else {
+            "تذكير أسبوعي بخصوص طلبكم رقم *#${order.invoiceNo}* غير المستلم منذ *$weekWordAr (${info.daysWaiting} يوماً)*."
+        }
+        return "🔔 *Weekly Collection Reminder — ${shop.name}* ✨\n" +
+            "Dear *${order.customerName}*,\n" +
+            "$readyEn\n" +
+            "• Order Status: *${order.status}*\n" +
+            "• Balance Due: *$balEn*$contactEn\n" +
+            "Kindly visit us at your convenience or reply here if you would like home delivery.\n\n" +
+            "──────────\n" +
+            "🔔 *تذكير أسبوعي بالاستلام — $shopAr* ✨\n" +
+            "عزيزتنا *${order.customerName}*، $readyAr\n" +
+            "• حالة الطلب: *${order.status}*\n" +
+            "• المتبقي للدفع: *$balAr*\n" +
+            "يسعدنا تشريفكم للاستلام أو تواصلكم معنا لترتيب التوصيل 🤍"
     }
 
     fun buildPosWhatsAppMessage(shop: ShopSettingsEntity, sale: RetailSaleEntity): String {
@@ -402,9 +448,10 @@ object AtelierPrintManager {
                 <tbody>$rows</tbody>
               </table>
               <div style="text-align:right; font-size:12px; line-height:1.6;">
-                <div>Net Total: <b>${formatMoney(order.netTotal)}</b></div>
-                <div>UAE 5% VAT: <b>${formatMoney(order.vat)}</b></div>
-                <div style="font-size:14px; font-weight:900; border-top:1px solid #000; padding-top:4px;">Gross Total: ${formatMoney(order.grossTotal)}</div>
+                <div>Order Total (Incl. 5% VAT): <b>${formatMoney(order.grossTotal)}</b></div>
+                <div>Less Included 5% UAE VAT: <b>-${formatMoney(order.vat)}</b></div>
+                <div>Taxable Net (Excl. VAT): <b>${formatMoney(order.netTotal)}</b></div>
+                <div style="font-size:14px; font-weight:900; border-top:1px solid #000; padding-top:4px;">Total Payable: ${formatMoney(order.grossTotal)}</div>
                 <div>Advance Paid: <b>${formatMoney(order.advancePaid)}</b></div>
                 <div style="font-size:14px; font-weight:900; color:${if (isPaid) "#047857" else "#dc2626"};">Balance Due: ${when {
                     isRefunded -> "0.00 AED (REFUNDED)"
@@ -521,17 +568,61 @@ object AtelierPrintManager {
         </style></head><body>$body</body></html>"""
     }
 
+    private tailrec fun findActivity(context: Context): Activity? {
+        return when (context) {
+            is Activity -> context
+            is ContextWrapper -> findActivity(context.baseContext)
+            else -> null
+        }
+    }
+
     private fun printHtml(context: Context, jobName: String, html: String) {
-        val webView = WebView(context)
-        activeWebView = webView
-        webView.webViewClient = object : WebViewClient() {
-            override fun onPageFinished(view: WebView?, url: String?) {
-                val printManager = context.getSystemService(Context.PRINT_SERVICE) as? PrintManager ?: return
-                val adapter = webView.createPrintDocumentAdapter(jobName)
-                printManager.print(jobName, adapter, PrintAttributes.Builder().build())
+        val hostActivity = findActivity(context)
+        val uiContext: Context = hostActivity ?: context
+        val runBlock = Runnable {
+            runCatching {
+                val webView = WebView(uiContext)
+                webView.settings.apply {
+                    javaScriptEnabled = false
+                    allowFileAccess = true
+                    allowContentAccess = true
+                    loadsImagesAutomatically = true
+                }
+                // Give WebView an initial viewport so Android PrintManager measures cleanly
+                webView.measure(
+                    android.view.View.MeasureSpec.makeMeasureSpec(800, android.view.View.MeasureSpec.EXACTLY),
+                    android.view.View.MeasureSpec.makeMeasureSpec(1000, android.view.View.MeasureSpec.AT_MOST)
+                )
+                webView.layout(0, 0, 800, 1000)
+                activeWebView = webView
+                val printed = AtomicBoolean(false)
+                webView.webViewClient = object : WebViewClient() {
+                    override fun onPageFinished(view: WebView?, url: String?) {
+                        if (!printed.compareAndSet(false, true)) return
+                        val targetContext = hostActivity ?: uiContext
+                        val printManager = targetContext.getSystemService(Context.PRINT_SERVICE) as? PrintManager
+                        if (printManager == null) {
+                            Toast.makeText(uiContext, "Print service unavailable on this device", Toast.LENGTH_SHORT).show()
+                            return
+                        }
+                        runCatching {
+                            val adapter = webView.createPrintDocumentAdapter(jobName)
+                            printManager.print(jobName, adapter, PrintAttributes.Builder().build())
+                        }.onFailure { err ->
+                            Toast.makeText(uiContext, "Print error: ${err.message ?: "Unable to print"}", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+                webView.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null)
+            }.onFailure { err ->
+                Toast.makeText(uiContext, "Print setup error: ${err.message ?: "Unable to open print dialog"}", Toast.LENGTH_SHORT).show()
             }
         }
-        webView.loadDataWithBaseURL(null, html, "text/HTML", "UTF-8", null)
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            runBlock.run()
+        } else {
+            Handler(Looper.getMainLooper()).post(runBlock)
+        }
     }
 
     private fun escapeHtml(raw: String?): String {
@@ -739,5 +830,70 @@ object AtelierPrintManager {
             """.trimIndent()
         )
         printHtml(context, "${shop.name} - VAT Report $yearMonth", html)
+    }
+
+    fun printWeeklyPendingReport(
+        context: Context,
+        shop: ShopSettingsEntity,
+        items: List<WeeklyPendingOrderInfo>
+    ) {
+        val logoTag = SketchAndImageUtils.shopLogoToDataUri(context, shop.logoPath)
+            .takeIf { it.isNotEmpty() }
+            ?.let { "<img src=\"$it\" style=\"max-height:46px; border-radius:6px; margin-bottom:4px;\"><br>" }
+            ?: ""
+        val totalBalance = items.sumOf { it.order.balanceDue.coerceAtLeast(0.0) }
+        val rows = if (items.isEmpty()) {
+            "<tr><td colspan=\"7\" style=\"padding:8px; text-align:center; color:#64748b;\">No 7+ days overdue or uncollected pending orders</td></tr>"
+        } else {
+            items.joinToString("") { info ->
+                val o = info.order
+                val remLabel = if (info.reminderCount == 0) {
+                    "Not Reminded"
+                } else {
+                    "Sent #${info.reminderCount}"
+                }
+                "<tr style=\"border-top:1px solid #cbd5e1;\">" +
+                    "<td style=\"padding:5px;\"><b>#${escapeHtml(o.invoiceNo)}</b></td>" +
+                    "<td style=\"padding:5px;\">${escapeHtml(o.customerName)}<br><span style=\"font-size:9.5px;color:#475569;\">${escapeHtml(o.mobile)}</span></td>" +
+                    "<td style=\"padding:5px;\">${escapeHtml(info.formattedDueDate)}</td>" +
+                    "<td style=\"padding:5px; color:#b91c1c; font-weight:800;\">${info.weeksWaiting}W+ (${info.daysWaiting}d)</td>" +
+                    "<td style=\"padding:5px;\">${escapeHtml(o.status)}</td>" +
+                    "<td style=\"padding:5px; text-align:right; font-weight:800;\">${String.format(Locale.US, "%.2f", o.balanceDue.coerceAtLeast(0.0))}</td>" +
+                    "<td style=\"padding:5px;\">$remLabel</td>" +
+                    "</tr>"
+            }
+        }
+        val html = wrapPrintHtml(
+            title = "${shop.name} - 7+ Days Uncollected Report",
+            pageCss = "@page { size: A4 portrait; margin: 10mm; }",
+            body = """
+                <div style="font-size:11.5px;">
+                  <div style="text-align:center; border-bottom:2px solid #0f172a; padding-bottom:8px; margin-bottom:12px;">
+                    $logoTag
+                    <h2 style="margin:0; font-size:18px; font-weight:900;">${escapeHtml(shop.name)} — ${escapeHtml(shop.nameAr)}</h2>
+                    <div style="font-size:10px; color:#475569;">${escapeHtml(shop.address)} | Tel: ${escapeHtml(shop.phone)} | TRN: ${escapeHtml(shop.trn)}</div>
+                    <div style="margin-top:6px; display:inline-block; background:#991b1b; color:#fff; font-weight:900; padding:3px 12px; border-radius:4px; font-size:12px;">
+                      UNCOLLECTED &amp; OVERDUE REPORT (7+ DAYS / 1+ WEEK)
+                    </div>
+                    <div style="font-size:10px; color:#475569; margin-top:4px;">Generated: ${formatDateTime(currentIsoTimestamp())} • Total Orders: ${items.size} • Outstanding Balance: ${formatMoney(totalBalance)}</div>
+                  </div>
+                  <table style="width:100%; border-collapse:collapse; border:1px solid #cbd5e1; font-size:10.5px;">
+                    <thead>
+                      <tr style="background:#f1f5f9;">
+                        <th style="padding:5px; text-align:left;">Order #</th>
+                        <th style="padding:5px; text-align:left;">Customer &amp; Mobile</th>
+                        <th style="padding:5px; text-align:left;">Due Date</th>
+                        <th style="padding:5px; text-align:left;">Overdue / Age</th>
+                        <th style="padding:5px; text-align:left;">Status</th>
+                        <th style="padding:5px; text-align:right;">Balance (AED)</th>
+                        <th style="padding:5px; text-align:left;">WA Reminder</th>
+                      </tr>
+                    </thead>
+                    <tbody>$rows</tbody>
+                  </table>
+                </div>
+            """.trimIndent()
+        )
+        printHtml(context, "${shop.name} - 7+ Days Overdue Report", html)
     }
 }

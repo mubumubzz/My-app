@@ -1,6 +1,9 @@
 package com.example.ui.screens
 
 import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings as AndroidSettings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -1291,7 +1294,10 @@ fun SettingsScreen(
     tailors: List<TailorEntity> = emptyList(),
     cloudSyncStatus: CloudSyncStatus,
     isDarkTheme: Boolean = false,
+    bgMonitorEnabled: Boolean = true,
     onToggleTheme: (Boolean) -> Unit = {},
+    onToggleBgMonitor: (Boolean) -> Unit = {},
+    onTestNotification: () -> Unit = {},
     onSaveShop: (name: String, nameAr: String, trn: String, phone: String, address: String, webhook: String, nextOrderNumber: String) -> Unit,
     onSyncNow: () -> Unit,
     onUploadLogo: (android.net.Uri) -> Unit,
@@ -1495,6 +1501,91 @@ fun SettingsScreen(
                         Icon(Icons.Default.DarkMode, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("Dark Mode", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                    }
+                }
+            }
+        }
+
+        // Lock-Screen & Closed-App Notification Controls
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = kc.cardBg,
+            border = BorderStroke(1.5.dp, if (bgMonitorEnabled) kc.emerald else kc.slateBorder)
+        ) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.NotificationsActive,
+                            contentDescription = "Lock-Screen Alerts",
+                            tint = if (bgMonitorEnabled) kc.emerald else kc.textMuted
+                        )
+                        Column {
+                            Text(
+                                "Lock-Screen & Closed-App Alerts",
+                                fontWeight = FontWeight.Black,
+                                fontSize = 14.5.sp,
+                                color = kc.textPrimary
+                            )
+                            Text(
+                                if (bgMonitorEnabled) {
+                                    "Active • Rings for KOT, Intercom & Due Dates even when locked or closed"
+                                } else {
+                                    "Paused • Turn ON to receive alerts while app is closed or screen locked"
+                                },
+                                fontSize = 11.sp,
+                                color = kc.textMuted
+                            )
+                        }
+                    }
+                    Switch(
+                        checked = bgMonitorEnabled,
+                        onCheckedChange = onToggleBgMonitor,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = PureWhite,
+                            checkedTrackColor = kc.emerald
+                        ),
+                        modifier = Modifier.testTag("settings_bg_monitor_toggle")
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = onTestNotification,
+                        border = BorderStroke(1.dp, BurnishedGold),
+                        modifier = Modifier.weight(1f).height(44.dp).testTag("settings_test_lock_notif_btn")
+                    ) {
+                        Icon(Icons.Default.NotificationsActive, contentDescription = null, modifier = Modifier.size(16.dp), tint = GoldDark)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Test Lock Alert", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = kc.goldText)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                Intent(AndroidSettings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                                    putExtra(AndroidSettings.EXTRA_APP_PACKAGE, context.packageName)
+                                }
+                            } else {
+                                Intent(AndroidSettings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                    data = Uri.fromParts("package", context.packageName, null)
+                                }
+                            }
+                            runCatching { context.startActivity(intent) }
+                        },
+                        border = BorderStroke(1.dp, kc.blue),
+                        modifier = Modifier.weight(1f).height(44.dp).testTag("settings_os_notif_btn")
+                    ) {
+                        Text("Phone Notification Settings", fontWeight = FontWeight.Bold, fontSize = 11.5.sp, color = kc.blue, maxLines = 1)
                     }
                 }
             }

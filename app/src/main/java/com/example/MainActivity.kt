@@ -20,12 +20,19 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextAlign
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import com.example.sync.WorkshopMonitorService
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -48,6 +55,7 @@ import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -118,6 +126,7 @@ import java.io.File
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
+        installSplashScreen()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
@@ -127,6 +136,11 @@ class MainActivity : ComponentActivity() {
                 KifafAtelierApp(vm = vm, isDarkTheme = isDarkTheme)
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        WorkshopMonitorService.startIfEnabled(this)
     }
 }
 
@@ -185,6 +199,7 @@ fun KifafAtelierApp(vm: AtelierViewModel, isDarkTheme: Boolean) {
     val primaryTabs by vm.primaryNavTabs.collectAsStateWithLifecycle()
     val workTickOptions by vm.workTickOptions.collectAsStateWithLifecycle()
     val customerCallLogs by vm.customerCallLogs.collectAsStateWithLifecycle()
+    val bgMonitorEnabled by vm.bgMonitorEnabled.collectAsStateWithLifecycle()
     val role = activeStaff?.role
     val isAdmin = role == "admin"
     val isCuttingMaster = role == "cutting_master"
@@ -196,18 +211,16 @@ fun KifafAtelierApp(vm: AtelierViewModel, isDarkTheme: Boolean) {
     var askedNotifPerm by remember { mutableStateOf(false) }
     val notifPermLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
-    ) { }
+    ) { granted ->
+        if (granted) {
+            WorkshopMonitorService.startIfEnabled(context)
+        }
+    }
 
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(Unit) {
         KotNotificationHelper.ensureChannel(context)
-        vm.toastMessages.collect { msg ->
-            snackbarHostState.showSnackbar(msg)
-        }
-    }
-
-    LaunchedEffect(isPinVisible) {
-        if (!isPinVisible && !askedNotifPerm && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        if (!askedNotifPerm && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             askedNotifPerm = true
             val granted = ContextCompat.checkSelfPermission(
                 context,
@@ -216,6 +229,9 @@ fun KifafAtelierApp(vm: AtelierViewModel, isDarkTheme: Boolean) {
             if (!granted) {
                 notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
+        }
+        vm.toastMessages.collect { msg ->
+            snackbarHostState.showSnackbar(msg)
         }
     }
 
@@ -227,6 +243,11 @@ fun KifafAtelierApp(vm: AtelierViewModel, isDarkTheme: Boolean) {
 
     BackHandler(enabled = !isPinVisible && workspace != homeWorkspace) {
         vm.navigateTo(homeWorkspace)
+    }
+
+    if (staffList.isEmpty()) {
+        BrandStartupLoadingScreen(shopName = shop.name, shopNameAr = shop.nameAr)
+        return
     }
 
     if (isPinVisible) {
@@ -522,6 +543,8 @@ fun KifafAtelierApp(vm: AtelierViewModel, isDarkTheme: Boolean) {
                             canSettleOrders = !isWorkshopRestricted,
                             isTailorOnly = isTailorOnly,
                             activeTailorName = activeStaff?.name.orEmpty(),
+                            bgMonitorEnabled = bgMonitorEnabled,
+                            onToggleBgMonitor = vm::setBgMonitorEnabled,
                             parseAbayas = vm::parseOrderAbayas,
                             onDismissBanner = vm::dismissKotBanner,
                             onTestBell = vm::testKotBell,
@@ -557,7 +580,10 @@ fun KifafAtelierApp(vm: AtelierViewModel, isDarkTheme: Boolean) {
                                 tailors = tailors,
                                 cloudSyncStatus = cloudSyncStatus,
                                 isDarkTheme = isDarkTheme,
+                                bgMonitorEnabled = bgMonitorEnabled,
                                 onToggleTheme = vm::setDarkTheme,
+                                onToggleBgMonitor = vm::setBgMonitorEnabled,
+                                onTestNotification = vm::testKotBell,
                                 onSaveShop = vm::saveShopSettings,
                                 onSyncNow = vm::syncCloudOrders,
                                 onUploadLogo = vm::uploadShopLogo,
@@ -784,16 +810,19 @@ private fun AtelierTopHeader(
                         contentAlignment = Alignment.Center
                     ) {
                         val logoFile = logoPath.takeIf { it.isNotBlank() }?.let { File(it) }?.takeIf { it.exists() }
+                        val fallbackPainter = painterResource(id = R.drawable.kifaf_brand_logo)
                         if (logoFile != null) {
                             AsyncImage(
                                 model = logoFile,
                                 contentDescription = shopName,
+                                placeholder = fallbackPainter,
+                                error = fallbackPainter,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize()
                             )
                         } else {
                             Image(
-                                painter = painterResource(id = R.drawable.kifaf_brand_logo),
+                                painter = fallbackPainter,
                                 contentDescription = shopName,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize()
@@ -936,3 +965,67 @@ private fun AtelierTopHeader(
         }
     }
 }
+
+@Composable
+private fun BrandStartupLoadingScreen(
+    shopName: String,
+    shopNameAr: String
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.radialGradient(
+                    colors = listOf(NavySlate, Color(0xFF090D16))
+                )
+            )
+            .padding(24.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(124.dp)
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(NavyObsidian)
+                    .border(2.dp, BurnishedGold, RoundedCornerShape(24.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Image(
+                    painter = painterResource(id = R.drawable.kifaf_brand_logo),
+                    contentDescription = shopName,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+            Spacer(modifier = Modifier.height(18.dp))
+            Text(
+                text = shopName.ifBlank { "KIFAF COUTURE" },
+                color = PureWhite,
+                fontWeight = FontWeight.Black,
+                fontSize = 20.sp,
+                letterSpacing = 1.4.sp,
+                textAlign = TextAlign.Center
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = shopNameAr.ifBlank { "كفاف للأزياء الراقية" },
+                color = GoldLight,
+                fontWeight = FontWeight.Bold,
+                fontSize = 14.sp,
+                textAlign = TextAlign.Center
+            )
+            Spacer(modifier = Modifier.height(22.dp))
+            CircularProgressIndicator(
+                color = BurnishedGold,
+                trackColor = NavySlate,
+                strokeWidth = 3.dp,
+                modifier = Modifier.size(30.dp)
+            )
+        }
+    }
+}
+

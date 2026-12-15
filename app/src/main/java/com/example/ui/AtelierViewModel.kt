@@ -25,6 +25,8 @@ import com.example.data.ShopSettingsEntity
 import com.example.data.StaffEntity
 import com.example.data.TailorEntity
 import com.example.data.UaeMeasurements
+import com.example.sync.BackgroundAlertEngine
+import com.example.sync.WorkshopMonitorService
 import com.example.util.AtelierPrintManager
 import com.example.util.BackupSummary
 import com.example.util.CanvasStroke
@@ -290,6 +292,22 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
         setDarkTheme(!_isDarkTheme.value)
     }
 
+    private val _bgMonitorEnabled = MutableStateFlow(BackgroundAlertEngine.isMonitorEnabled(application))
+    val bgMonitorEnabled: StateFlow<Boolean> = _bgMonitorEnabled.asStateFlow()
+
+    fun setBgMonitorEnabled(enabled: Boolean) {
+        _bgMonitorEnabled.value = enabled
+        val ctx = getApplication<Application>()
+        BackgroundAlertEngine.setMonitorEnabled(ctx, enabled)
+        if (enabled) {
+            WorkshopMonitorService.startIfEnabled(ctx)
+            emitToast("Lock-Screen & Closed-App Alerts Enabled")
+        } else {
+            WorkshopMonitorService.stop(ctx)
+            emitToast("Background Lock-Screen Alerts Paused")
+        }
+    }
+
     @Volatile
     private var isSyncingCloud = false
     private var hasCompletedInitialSync = false
@@ -326,7 +344,9 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
                 var newlyNotified = 0
                 urgent.forEach { info ->
                     val key = "${info.order.invoiceNo}_${info.daysRemaining}"
-                    if (alertedDueInvoiceIds.add(key)) {
+                    if (alertedDueInvoiceIds.add(key) &&
+                        BackgroundAlertEngine.markDueNotifiedToday(getApplication(), info.order.invoiceNo, info.daysRemaining)
+                    ) {
                         KotNotificationHelper.showDueDateNotification(getApplication(), info)
                         newlyNotified++
                     }
@@ -1280,6 +1300,7 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
                 nextOrderNumber = nextOrderNumToSave
             )
 
+            BackgroundAlertEngine.markKotNotified(context, listOf(order.invoiceNo))
             SoundAlertHelper.playKotBell()
             _kotBanner.value = KotBannerState(order.invoiceNo, order.customerName, finalizedItems.size)
             resetBespokeDraft(overrideNextNumber = nextOrderNumToSave)
@@ -1308,7 +1329,11 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
 
     fun testKotBell() {
         SoundAlertHelper.playKotBell()
-        emitToast("KOT alert bell played")
+        val posted = KotNotificationHelper.showTestLockScreenNotification(getApplication())
+        emitToast(
+            if (posted) "Lock-screen notification & KOT bell tested!"
+            else "Bell played (allow Notifications in Android Settings for lock screen)"
+        )
     }
 
     fun advanceOrderStatus(order: OrderEntity, nextStatus: String) {
@@ -1426,10 +1451,13 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
             res.onSuccess { outcome ->
                 val now = System.currentTimeMillis()
                 val timeLabel = AtelierPrintManager.formatDateTime(AtelierPrintManager.currentIsoTimestamp())
-                val ordersToAlert = if (hasCompletedInitialSync) {
+                val rawOrdersToAlert = if (hasCompletedInitialSync) {
                     outcome.newActiveOrders
                 } else {
                     outcome.newActiveOrders.filter { now - it.createdAtMillis <= 12L * 3600_000L }
+                }
+                val ordersToAlert = rawOrdersToAlert.filter {
+                    !BackgroundAlertEngine.isKotNotified(getApplication(), it.invoiceNo)
                 }
                 hasCompletedInitialSync = true
 
@@ -1450,6 +1478,7 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
                 )
 
                 if (ordersToAlert.isNotEmpty()) {
+                    BackgroundAlertEngine.markKotNotified(getApplication(), ordersToAlert.map { it.invoiceNo })
                     val latest = ordersToAlert.first()
                     val pieces = parseOrderAbayas(latest).size.coerceAtLeast(1)
                     SoundAlertHelper.playKotBell()
@@ -1465,10 +1494,13 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
                     val myRole = activeStaff.value?.role.orEmpty()
                     val myName = activeStaff.value?.name.orEmpty()
                     val freshlyArrived = outcome.intercomCalls.filter { call ->
-                        seenIntercomIds.add(call.id) &&
+                        val notSeenLocally = seenIntercomIds.add(call.id)
+                        val notSeenInBg = !BackgroundAlertEngine.isIntercomSeen(getApplication(), call.id)
+                        notSeenLocally && notSeenInBg &&
                             call.id !in localSentIntercomIds &&
                             (hasCompletedInitialSync || now - call.createdAtMillis <= 180_000L)
                     }
+                    BackgroundAlertEngine.markIntercomSeen(getApplication(), outcome.intercomCalls.map { it.id })
                     val mergedCalls = (_intercomCalls.value + outcome.intercomCalls)
                         .distinctBy { it.id }
                         .sortedByDescending { it.createdAtMillis }
@@ -1477,10 +1509,7 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
                     IntercomManager.saveCalls(getApplication(), mergedCalls)
 
                     val matchingCalls = freshlyArrived.filter { call ->
-                        call.targetRole == "all" ||
-                            call.targetRole == myRole ||
-                            (call.targetRole == "front_desk" && myRole == "admin") ||
-                            (myName.isNotBlank() && call.targetName.equals(myName, ignoreCase = true))
+                        BackgroundAlertEngine.matchesStaffTarget(call, myRole, myName)
                     }
                     if (matchingCalls.isNotEmpty()) {
                         val newest = matchingCalls.maxByOrNull { it.createdAtMillis }!!
@@ -1563,6 +1592,7 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
         )
         localSentIntercomIds.add(call.id)
         seenIntercomIds.add(call.id)
+        BackgroundAlertEngine.markIntercomSeen(getApplication(), listOf(call.id))
 
         val updated = (listOf(call) + _intercomCalls.value)
             .distinctBy { it.id }

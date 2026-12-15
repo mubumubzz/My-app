@@ -1,5 +1,9 @@
 package com.example.ui.screens
 
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings as AndroidSettings
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -53,6 +57,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -1031,6 +1037,8 @@ fun CuttingKotScreen(
     canSettleOrders: Boolean,
     isTailorOnly: Boolean = false,
     activeTailorName: String = "",
+    bgMonitorEnabled: Boolean = true,
+    onToggleBgMonitor: (Boolean) -> Unit = {},
     parseAbayas: (OrderEntity) -> List<BespokeAbayaItem>,
     onDismissBanner: () -> Unit,
     onTestBell: () -> Unit,
@@ -1222,6 +1230,63 @@ fun CuttingKotScreen(
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text("Bell", fontSize = 11.5.sp)
                             }
+                        }
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (bgMonitorEnabled) kc.emeraldSoft else kc.subtleBg,
+                        border = BorderStroke(
+                            1.dp,
+                            if (bgMonitorEnabled) kc.emerald.copy(alpha = 0.5f) else kc.slateBorder
+                        )
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (bgMonitorEnabled) "Lock-Screen & Closed-App Alerts ON" else "Background Lock-Screen Alerts Paused",
+                                    fontWeight = FontWeight.Black,
+                                    fontSize = 11.5.sp,
+                                    color = if (bgMonitorEnabled) kc.emerald else kc.textPrimary
+                                )
+                                Text(
+                                    text = "Rings for new KOT orders, due dates & intercom even when locked or closed",
+                                    fontSize = 10.sp,
+                                    color = kc.textMuted
+                                )
+                            }
+                            TextButton(
+                                onClick = {
+                                    val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                        Intent(AndroidSettings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                                            putExtra(AndroidSettings.EXTRA_APP_PACKAGE, context.packageName)
+                                        }
+                                    } else {
+                                        Intent(AndroidSettings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                            data = Uri.fromParts("package", context.packageName, null)
+                                        }
+                                    }
+                                    runCatching { context.startActivity(intent) }
+                                },
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                            ) {
+                                Text("OS Settings", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = kc.blue)
+                            }
+                            Switch(
+                                checked = bgMonitorEnabled,
+                                onCheckedChange = onToggleBgMonitor,
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = PureWhite,
+                                    checkedTrackColor = kc.emerald
+                                ),
+                                modifier = Modifier.testTag("kot_bg_alerts_switch")
+                            )
                         }
                     }
 

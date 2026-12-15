@@ -134,23 +134,26 @@ fun PinLoginScreen(
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(48.dp)
-                                .clip(RoundedCornerShape(10.dp))
+                                .size(54.dp)
+                                .clip(RoundedCornerShape(12.dp))
                                 .background(NavyObsidian)
-                                .border(1.5.dp, BurnishedGold, RoundedCornerShape(10.dp)),
+                                .border(1.5.dp, BurnishedGold, RoundedCornerShape(12.dp)),
                             contentAlignment = Alignment.Center
                         ) {
                             val logoFile = shop.logoPath.takeIf { it.isNotBlank() }?.let { File(it) }?.takeIf { it.exists() }
+                            val fallbackPainter = painterResource(id = R.drawable.kifaf_brand_logo)
                             if (logoFile != null) {
                                 AsyncImage(
                                     model = logoFile,
                                     contentDescription = shop.name,
+                                    placeholder = fallbackPainter,
+                                    error = fallbackPainter,
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier.fillMaxSize()
                                 )
                             } else {
                                 Image(
-                                    painter = painterResource(id = R.drawable.kifaf_brand_logo),
+                                    painter = fallbackPainter,
                                     contentDescription = shop.name,
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier.fillMaxSize()

@@ -147,6 +147,14 @@ class AtelierRepository(
 
     suspend fun deleteStaff(id: String) = dao.deleteStaffById(id)
 
+    suspend fun saveTailor(tailor: TailorEntity) = dao.upsertTailor(tailor)
+
+    suspend fun deleteTailor(id: String) = dao.deleteTailorById(id)
+
+    suspend fun saveCategory(category: CategoryEntity) = dao.upsertCategory(category)
+
+    suspend fun deleteCategory(id: String) = dao.deleteCategoryById(id)
+
     suspend fun saveProduct(product: ProductEntity) = dao.upsertProduct(product)
 
     suspend fun buildExportHtml(): String = HtmlReplicaExporter.buildExportHtml(context, dao, this)
@@ -326,9 +334,10 @@ class AtelierRepository(
     ): Map<String, Any?> {
         // Stay comfortably below Google Sheets 50k char cell limit while prioritizing bespoke drawings
         val perPieceBudget = (38000 / abayas.size.coerceAtLeast(1)).coerceIn(3200, 32000)
-        val sketchBudget = (perPieceBudget * 0.38f).toInt().coerceIn(2800, 13000)
-        val extraBudget = (perPieceBudget * 0.38f).toInt().coerceIn(2800, 13000)
-        val photoBudget = (perPieceBudget * 0.24f).toInt().coerceIn(1800, 9000)
+        val sketchBudget = (perPieceBudget * 0.30f).toInt().coerceIn(2400, 11000)
+        val extraBudget = (perPieceBudget * 0.30f).toInt().coerceIn(2400, 11000)
+        val shawlBudget = (perPieceBudget * 0.22f).toInt().coerceIn(1800, 8000)
+        val photoBudget = (perPieceBudget * 0.18f).toInt().coerceIn(1500, 7500)
 
         val abayasArray = JSONArray()
         abayas.forEach { ab ->
@@ -344,6 +353,12 @@ class AtelierRepository(
                 jpegQuality = 72,
                 maxBase64Chars = extraBudget
             )
+            val shawlSketchB64 = SketchAndImageUtils.encodeForCloudSync(
+                path = ab.shawlSketchPath,
+                maxDim = 200,
+                jpegQuality = 70,
+                maxBase64Chars = shawlBudget
+            )
             val photoB64 = SketchAndImageUtils.encodeForCloudSync(
                 path = ab.photoPath,
                 maxDim = 170,
@@ -352,12 +367,15 @@ class AtelierRepository(
             )
             val mJson = JSONObject().apply {
                 put("length", ab.m.length)
-                put("chest", ab.m.chest)
-                put("waist", ab.m.waist)
-                put("hip", ab.m.hip)
                 put("sleeve", ab.m.sleeve)
                 put("armhole", ab.m.armhole)
+                put("sleeveEnd", ab.m.sleeveEnd)
+                put("chest", ab.m.chest)
+                put("hip", ab.m.hip)
+                put("tapClose", ab.m.tapClose)
                 put("neckShoulder", ab.m.neckShoulder)
+                put("customBox", ab.m.customBox)
+                put("waist", ab.m.waist)
             }
             abayasArray.put(
                 JSONObject().apply {
@@ -371,9 +389,14 @@ class AtelierRepository(
                     put("sheilaLength", ab.sheilaLength)
                     put("sheilaWidth", ab.sheilaWidth)
                     put("notes", ab.notes)
+                    put("drawingNotes", ab.drawingNotes)
+                    put("workTags", JSONArray(ab.workTags))
+                    put("shawlSadaWork", ab.shawlSadaWork)
+                    put("shawlWorkSide", ab.shawlWorkSide)
                     put("m", mJson)
                     if (sketchB64.isNotEmpty()) put("sketchB64", sketchB64)
                     if (extraB64.isNotEmpty()) put("extraB64", extraB64)
+                    if (shawlSketchB64.isNotEmpty()) put("shawlSketchB64", shawlSketchB64)
                     if (photoB64.isNotEmpty()) put("photoB64", photoB64)
                 }
             )
@@ -555,6 +578,12 @@ class AtelierRepository(
                     "cloud_${safeInv}_c_$idx.jpg",
                     overwrite = true
                 )
+                val shawlPath = SketchAndImageUtils.saveCloudBase64Image(
+                    context,
+                    ab.shawlSketchB64,
+                    "cloud_${safeInv}_sh_$idx.jpg",
+                    overwrite = true
+                )
                 BespokeAbayaItem(
                     modelNumber = ab.modelNumber,
                     barcode = ab.barcode,
@@ -566,14 +595,22 @@ class AtelierRepository(
                     sheilaLength = ab.sheilaLength,
                     sheilaWidth = ab.sheilaWidth,
                     notes = ab.notes,
+                    drawingNotes = ab.drawingNotes,
+                    workTags = ab.workTags,
+                    shawlSketchPath = shawlPath,
+                    shawlSadaWork = ab.shawlSadaWork,
+                    shawlWorkSide = ab.shawlWorkSide,
                     m = UaeMeasurements(
                         length = ab.length,
-                        chest = ab.chest,
-                        waist = ab.waist,
-                        hip = ab.hip,
                         sleeve = ab.sleeve,
                         armhole = ab.armhole,
-                        neckShoulder = ab.neckShoulder
+                        sleeveEnd = ab.sleeveEnd,
+                        chest = ab.chest,
+                        hip = ab.hip,
+                        tapClose = ab.tapClose,
+                        neckShoulder = ab.neckShoulder,
+                        customBox = ab.customBox,
+                        waist = ab.waist
                     ),
                     photoPath = photoPath,
                     modelSketchPath = sketchPath,
@@ -622,10 +659,16 @@ class AtelierRepository(
                     .also { if (it.isNotBlank()) changed = true }
             } else local.extraChartPath
 
+            val nextShawl = if (!fileExistsNonEmpty(local.shawlSketchPath) && cloudAb.shawlSketchB64.isNotBlank()) {
+                SketchAndImageUtils.saveCloudBase64Image(context, cloudAb.shawlSketchB64, "cloud_${safeInv}_sh_$idx.jpg", overwrite = true)
+                    .also { if (it.isNotBlank()) changed = true }
+            } else local.shawlSketchPath
+
             local.copy(
                 photoPath = nextPhoto,
                 modelSketchPath = nextSketch,
-                extraChartPath = nextChart
+                extraChartPath = nextChart,
+                shawlSketchPath = nextShawl
             )
         }
         return if (changed) updated else null

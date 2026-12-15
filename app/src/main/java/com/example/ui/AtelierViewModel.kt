@@ -11,6 +11,7 @@ import com.example.data.AtelierWorkspace
 import com.example.data.BespokeAbayaItem
 import com.example.data.CategoryEntity
 import com.example.data.CloudSyncService
+import com.example.data.CustomerCallRecord
 import com.example.data.CustomerProfile
 import com.example.data.CustomerSummary
 import com.example.data.CustomerVipTier
@@ -27,15 +28,18 @@ import com.example.data.UaeMeasurements
 import com.example.util.AtelierPrintManager
 import com.example.util.BackupSummary
 import com.example.util.CanvasStroke
+import com.example.util.CustomerCallLogStore
 import com.example.util.DocPrintTab
 import com.example.util.DueDateUtils
 import com.example.util.IntercomCallDto
 import com.example.util.IntercomManager
 import com.example.util.KotNotificationHelper
 import com.example.util.SketchAndImageUtils
+import com.example.util.SketchGuideType
 import com.example.util.SoundAlertHelper
 import com.example.util.WeeklyReminderRecord
 import com.example.util.WeeklyReminderStore
+import com.example.util.WorkTickStore
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -55,7 +59,8 @@ data class AbayaCardDraft(
     val localId: String = "ab_${System.nanoTime()}",
     val item: BespokeAbayaItem = BespokeAbayaItem(),
     val modelSketchStrokes: List<CanvasStroke> = emptyList(),
-    val extraChartStrokes: List<CanvasStroke> = emptyList()
+    val extraChartStrokes: List<CanvasStroke> = emptyList(),
+    val shawlChartStrokes: List<CanvasStroke> = emptyList()
 )
 
 data class BespokeDraftState(
@@ -63,7 +68,7 @@ data class BespokeDraftState(
     val customerName: String = "",
     val mobile: String = "",
     val staffName: String = "Mubarak",
-    val deliveryDate: String = AtelierPrintManager.defaultDueDateIso(7),
+    val deliveryDate: String = AtelierPrintManager.defaultDueDateIso(10),
     val advancePaidInput: String = "0",
     val abayas: List<AbayaCardDraft> = listOf(AbayaCardDraft())
 )
@@ -82,7 +87,7 @@ data class ProductEditorState(
     val name: String = "",
     val categoryId: String = "cat_abayas",
     val sellPrice: String = "",
-    val sellPriceIncludesVat: Boolean = false,
+    val sellPriceIncludesVat: Boolean = true,
     val buyCost: String = "",
     val buyCostIncludesVat: Boolean = false,
     val stock: String = "10",
@@ -266,6 +271,12 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
     private val _weeklyReminders = MutableStateFlow(WeeklyReminderStore.getMap(application))
     val weeklyReminders: StateFlow<Map<String, WeeklyReminderRecord>> = _weeklyReminders.asStateFlow()
 
+    private val _workTickOptions = MutableStateFlow(WorkTickStore.getAllOptions(application))
+    val workTickOptions: StateFlow<List<String>> = _workTickOptions.asStateFlow()
+
+    private val _customerCallLogs = MutableStateFlow(CustomerCallLogStore.getAllCalls(application))
+    val customerCallLogs: StateFlow<List<CustomerCallRecord>> = _customerCallLogs.asStateFlow()
+
     private val themePrefs = application.getSharedPreferences("kifaf_theme_prefs", android.content.Context.MODE_PRIVATE)
     private val _isDarkTheme = MutableStateFlow(themePrefs.getBoolean("is_dark_theme", false))
     val isDarkTheme: StateFlow<Boolean> = _isDarkTheme.asStateFlow()
@@ -346,6 +357,96 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
         _toastMessages.tryEmit(msg)
     }
 
+    fun addWorkTickOption(rawOption: String) {
+        val clean = rawOption.trim()
+        if (clean.isEmpty()) {
+            emitToast("Enter a work tick label")
+            return
+        }
+        _workTickOptions.value = WorkTickStore.addOption(getApplication(), clean)
+        emitToast("Work option \"$clean\" added")
+    }
+
+    fun removeCustomWorkTickOption(option: String) {
+        _workTickOptions.value = WorkTickStore.removeCustomOption(getApplication(), option)
+        emitToast("Removed \"$option\"")
+    }
+
+    fun recordCustomerCall(customerName: String, mobile: String, invoiceNo: String = "") {
+        val updated = CustomerCallLogStore.recordCall(
+            context = getApplication(),
+            customerName = customerName,
+            mobile = mobile,
+            invoiceNo = invoiceNo,
+            calledBy = activeStaff.value?.name ?: "Staff"
+        )
+        _customerCallLogs.value = updated
+    }
+
+    fun addCategory(rawName: String, selectInPos: Boolean = false, selectInEditor: Boolean = false) {
+        val clean = rawName.trim()
+        if (clean.isEmpty()) {
+            emitToast("Enter category name")
+            return
+        }
+        val existing = categories.value.firstOrNull { it.name.equals(clean, ignoreCase = true) }
+        if (existing != null) {
+            if (selectInPos && existing.id != "cat_abayas") _selectedCategoryId.value = existing.id
+            if (selectInEditor) _productEditor.update { it.copy(categoryId = existing.id) }
+            emitToast("Category \"${existing.name}\" selected")
+            return
+        }
+        val palette = listOf(0xFF0F766EL, 0xFF7C3AEDL, 0xFFB45309L, 0xFF0369A1L, 0xFFBE123CL, 0xFF047857L)
+        val newCat = CategoryEntity(
+            id = "cat_${System.currentTimeMillis()}",
+            name = clean,
+            colorHex = palette[categories.value.size % palette.size]
+        )
+        viewModelScope.launch {
+            repo.saveCategory(newCat)
+            if (selectInPos) _selectedCategoryId.value = newCat.id
+            if (selectInEditor) {
+                _productEditor.update { st ->
+                    val next = st.copy(categoryId = newCat.id)
+                    if (next.categoryId != "cat_abayas") next.copy(sketchBitmap = null, sketchPath = "") else next
+                }
+            }
+            emitToast("Category \"$clean\" added!")
+        }
+    }
+
+    fun deleteCategory(id: String) {
+        if (id == "cat_abayas" || id == "cat_readymade" || id == "cat_clothing" || id == "cat_accessories") {
+            emitToast("Default categories cannot be deleted")
+            return
+        }
+        viewModelScope.launch {
+            repo.deleteCategory(id)
+            if (_selectedCategoryId.value == id) _selectedCategoryId.value = "all"
+            emitToast("Category removed")
+        }
+    }
+
+    fun addTailor(rawName: String, rateInput: String) {
+        val clean = rawName.trim()
+        val rate = rateInput.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 45.0
+        if (clean.isEmpty()) {
+            emitToast("Enter tailor name")
+            return
+        }
+        viewModelScope.launch {
+            repo.saveTailor(TailorEntity(id = "t_${System.currentTimeMillis()}", name = clean, rate = rate))
+            emitToast("Tailor $clean added!")
+        }
+    }
+
+    fun deleteTailor(id: String) {
+        viewModelScope.launch {
+            repo.deleteTailor(id)
+            emitToast("Tailor removed")
+        }
+    }
+
     private fun allowedWorkspacesForRole(role: String?): List<AtelierWorkspace> = when (role) {
         "admin" -> listOf(
             AtelierWorkspace.POS,
@@ -355,7 +456,7 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
             AtelierWorkspace.DASHBOARD,
             AtelierWorkspace.SETTINGS
         )
-        "cutting_master" -> listOf(AtelierWorkspace.KOT)
+        "cutting_master", "tailor" -> listOf(AtelierWorkspace.KOT)
         else -> listOf(
             AtelierWorkspace.POS,
             AtelierWorkspace.BESPOKE,
@@ -372,7 +473,7 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
             AtelierWorkspace.KOT,
             AtelierWorkspace.DASHBOARD
         )
-        "cutting_master" -> listOf(AtelierWorkspace.KOT)
+        "cutting_master", "tailor" -> listOf(AtelierWorkspace.KOT)
         else -> listOf(
             AtelierWorkspace.POS,
             AtelierWorkspace.BESPOKE,
@@ -475,6 +576,7 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
             emitToast("Bespoke Abaya models are for Custom Orders only — POS sells Ready-Made only")
             return
         }
+        val inclPrice = kotlin.math.round(product.sellPrice * 1.05 * 100.0) / 100.0
         _cartItems.update { list ->
             val idx = list.indexOfFirst { it.productId == product.id }
             if (idx >= 0) {
@@ -487,7 +589,7 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
                     productId = product.id,
                     modelNumber = product.modelNumber,
                     name = product.name,
-                    price = product.sellPrice,
+                    price = inclPrice,
                     qty = 1
                 )
             }
@@ -555,9 +657,9 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
             emitToast("Add an item to cart first")
             return
         }
-        val subtotal = items.sumOf { it.price * it.qty }
-        val vat = subtotal * 0.05
-        val gross = subtotal + vat
+        val gross = kotlin.math.round(items.sumOf { it.price * it.qty } * 100.0) / 100.0
+        val subtotal = kotlin.math.round((gross / 1.05) * 100.0) / 100.0
+        val vat = kotlin.math.round((gross - subtotal) * 100.0) / 100.0
         val sale = RetailSaleEntity(
             receiptNo = "POS-${Random.nextInt(1000, 9999)}",
             dateIso = AtelierPrintManager.currentIsoTimestamp(),
@@ -643,7 +745,7 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
         _bespokeDraft.value = BespokeDraftState(
             invoiceNo = nextInv,
             staffName = activeStaff.value?.name ?: "Mubarak",
-            deliveryDate = AtelierPrintManager.defaultDueDateIso(7),
+            deliveryDate = AtelierPrintManager.defaultDueDateIso(10),
             abayas = listOf(
                 AbayaCardDraft(
                     item = BespokeAbayaItem(
@@ -834,17 +936,26 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
                             fabric = piece.fabric,
                             price = piece.price,
                             notes = piece.notes,
+                            drawingNotes = piece.drawingNotes,
+                            workTags = piece.workTags,
+                            shawlSadaWork = piece.shawlSadaWork,
+                            shawlWorkSide = piece.shawlWorkSide,
+                            shawlSketchPath = piece.shawlSketchPath,
                             photoPath = piece.photoPath,
                             modelSketchPath = piece.modelSketchPath,
                             extraChartPath = piece.extraChartPath
                         )
                     } else {
-                        base
+                        base.copy(
+                            shawlSadaWork = piece.shawlSadaWork,
+                            shawlWorkSide = piece.shawlWorkSide
+                        )
                     }
                     card.copy(
                         item = nextItem,
                         modelSketchStrokes = if (copyModelAndDrawing) card.modelSketchStrokes else emptyList(),
-                        extraChartStrokes = if (copyModelAndDrawing) card.extraChartStrokes else emptyList()
+                        extraChartStrokes = if (copyModelAndDrawing) card.extraChartStrokes else emptyList(),
+                        shawlChartStrokes = if (copyModelAndDrawing) card.shawlChartStrokes else emptyList()
                     )
                 } else card
             }
@@ -973,6 +1084,35 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun addShawlChartStroke(idx: Int, stroke: CanvasStroke) {
+        _bespokeDraft.update { d ->
+            if (idx !in d.abayas.indices) return@update d
+            val list = d.abayas.toMutableList()
+            list[idx] = list[idx].copy(shawlChartStrokes = list[idx].shawlChartStrokes + stroke)
+            d.copy(abayas = list)
+        }
+    }
+
+    fun undoShawlChartStroke(idx: Int) {
+        _bespokeDraft.update { d ->
+            if (idx !in d.abayas.indices) return@update d
+            val list = d.abayas.toMutableList()
+            if (list[idx].shawlChartStrokes.isNotEmpty()) {
+                list[idx] = list[idx].copy(shawlChartStrokes = list[idx].shawlChartStrokes.dropLast(1))
+            }
+            d.copy(abayas = list)
+        }
+    }
+
+    fun clearShawlChartStrokes(idx: Int) {
+        _bespokeDraft.update { d ->
+            if (idx !in d.abayas.indices) return@update d
+            val list = d.abayas.toMutableList()
+            list[idx] = list[idx].copy(shawlChartStrokes = emptyList())
+            d.copy(abayas = list)
+        }
+    }
+
     fun addAbayaCard(copyFromFirst: Boolean) {
         _bespokeDraft.update { d ->
             val idx = d.abayas.size
@@ -989,7 +1129,8 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
                     tailorPieceRate = rotTailor.rate,
                     photoPath = "",
                     modelSketchPath = "",
-                    extraChartPath = ""
+                    extraChartPath = "",
+                    shawlSketchPath = ""
                 )
             } else {
                 BespokeAbayaItem(
@@ -1029,6 +1170,10 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
                             m = src.m,
                             sheilaLength = src.sheilaLength,
                             sheilaWidth = src.sheilaWidth,
+                            shawlSadaWork = src.shawlSadaWork,
+                            shawlWorkSide = src.shawlWorkSide,
+                            workTags = src.workTags,
+                            drawingNotes = src.drawingNotes,
                             notes = src.notes
                         )
                     )
@@ -1078,7 +1223,22 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
                     )
                 } else card.item.extraChartPath
 
-                card.item.copy(modelSketchPath = sketchFile, extraChartPath = chartFile)
+                val shawlFile = if (card.shawlChartStrokes.isNotEmpty()) {
+                    SketchAndImageUtils.renderCanvasToFile(
+                        context = context,
+                        baseImagePath = null,
+                        strokes = card.shawlChartStrokes,
+                        drawAbayaOutlineGuide = false,
+                        guideType = SketchGuideType.SHAWL_PLAIN,
+                        filename = "order_${draft.invoiceNo}_sh_${idx}_${System.currentTimeMillis()}.png"
+                    )
+                } else card.item.shawlSketchPath
+
+                card.item.copy(
+                    modelSketchPath = sketchFile,
+                    extraChartPath = chartFile,
+                    shawlSketchPath = shawlFile
+                )
             }
 
             val gross = kotlin.math.round(finalizedItems.sumOf { it.price } * 100.0) / 100.0
@@ -1153,7 +1313,8 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
 
     fun advanceOrderStatus(order: OrderEntity, nextStatus: String) {
         if (nextStatus == OrderStatus.DELIVERED) {
-            if (activeStaff.value?.role == "cutting_master") {
+            val r = activeStaff.value?.role
+            if (r == "cutting_master" || r == "tailor") {
                 emitToast("Ready for Front Desk / Owner settlement")
                 return
             }
@@ -1475,10 +1636,11 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
                 categoryId = catId
             )
         } else {
-            val fmtSell = if (product.sellPrice % 1.0 == 0.0) {
-                product.sellPrice.toLong().toString()
+            val inclSell = kotlin.math.round(product.sellPrice * 1.05 * 100.0) / 100.0
+            val fmtSell = if (inclSell % 1.0 == 0.0) {
+                inclSell.toLong().toString()
             } else {
-                String.format(java.util.Locale.US, "%.2f", product.sellPrice)
+                String.format(java.util.Locale.US, "%.2f", inclSell)
             }
             val fmtBuy = if (product.buyCost % 1.0 == 0.0) {
                 product.buyCost.toLong().toString()
@@ -1493,7 +1655,7 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
                 name = product.name,
                 categoryId = product.categoryId,
                 sellPrice = fmtSell,
-                sellPriceIncludesVat = false,
+                sellPriceIncludesVat = true,
                 buyCost = fmtBuy,
                 buyCostIncludesVat = false,
                 stock = product.stock.toString(),
@@ -1646,8 +1808,9 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun openBarcodePrinter(productId: String? = null) {
-        if (activeStaff.value?.role == "cutting_master") {
-            emitToast("Restricted for Cutting Master")
+        val r = activeStaff.value?.role
+        if (r == "cutting_master" || r == "tailor") {
+            emitToast("Restricted for ${activeStaff.value?.roleLabel ?: "Workshop"}")
             return
         }
         val targetId = productId ?: products.value.firstOrNull()?.id.orEmpty()
@@ -1778,6 +1941,7 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
         val roleLabel = when (role) {
             "admin" -> "Owner / Admin"
             "cutting_master" -> "Cutting Master"
+            "tailor" -> "Tailor (Drawings & Sizes)"
             "delivery" -> "Tailor / POS"
             else -> "Front Desk / Sales"
         }
@@ -1792,6 +1956,21 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
                     avatar = cleanName.first().uppercase()
                 )
             )
+            if (role == "tailor") {
+                val alreadyExists = tailors.value.any { t ->
+                    t.name.equals(cleanName, ignoreCase = true) ||
+                        t.name.substringBefore("(").trim().equals(cleanName, ignoreCase = true)
+                }
+                if (!alreadyExists) {
+                    repo.saveTailor(
+                        TailorEntity(
+                            id = "t_${System.currentTimeMillis()}",
+                            name = cleanName,
+                            rate = 45.0
+                        )
+                    )
+                }
+            }
             emitToast("Staff $cleanName added!")
         }
     }
@@ -1831,6 +2010,8 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
             _productEditor.value = ProductEditorState()
             _barcodePrinter.value = BarcodePrinterState()
             _weeklyReminders.value = WeeklyReminderStore.getMap(getApplication())
+            _workTickOptions.value = WorkTickStore.getAllOptions(getApplication())
+            _customerCallLogs.value = CustomerCallLogStore.getAllCalls(getApplication())
             resetBespokeDraft()
             emitToast(
                 "Backup restored: ${summary.ordersCount} orders, ${summary.productsCount} catalog items, ${summary.retailSalesCount} POS bills!"

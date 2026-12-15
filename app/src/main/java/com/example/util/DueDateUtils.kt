@@ -1,8 +1,11 @@
 package com.example.util
 
 import android.content.Context
+import com.example.data.CustomerCallRecord
+import com.example.data.DEFAULT_WORK_TICK_OPTIONS
 import com.example.data.OrderEntity
 import com.example.data.OrderStatus
+import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -144,6 +147,214 @@ object WeeklyReminderStore {
             }
         }
         saveMap(context, merged)
+    }
+}
+
+object WorkTickStore {
+    private const val PREF_NAME = "kifaf_work_tick_prefs"
+    private const val KEY_CUSTOM = "custom_work_ticks"
+
+    fun getCustomOptions(context: Context): List<String> {
+        val raw = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_CUSTOM, null).orEmpty()
+        if (raw.isBlank()) return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            buildList<String> {
+                for (i in 0 until arr.length()) {
+                    val v = arr.optString(i).trim()
+                    if (v.isNotEmpty() && none { it.equals(v, ignoreCase = true) }) add(v)
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    fun getAllOptions(context: Context): List<String> {
+        val custom = getCustomOptions(context)
+        val merged = DEFAULT_WORK_TICK_OPTIONS.toMutableList()
+        custom.forEach { c ->
+            if (merged.none { it.equals(c, ignoreCase = true) }) merged.add(c)
+        }
+        return merged
+    }
+
+    private fun saveCustomOptions(context: Context, list: List<String>) {
+        val arr = JSONArray()
+        list.forEach { arr.put(it) }
+        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_CUSTOM, arr.toString())
+            .apply()
+    }
+
+    fun addOption(context: Context, rawOption: String): List<String> {
+        val clean = rawOption.trim()
+        if (clean.isEmpty()) return getAllOptions(context)
+        val existingAll = getAllOptions(context)
+        if (existingAll.any { it.equals(clean, ignoreCase = true) }) return existingAll
+        val updated = getCustomOptions(context).toMutableList().apply { add(clean) }
+        saveCustomOptions(context, updated)
+        return getAllOptions(context)
+    }
+
+    fun removeCustomOption(context: Context, option: String): List<String> {
+        val updated = getCustomOptions(context).filterNot { it.equals(option.trim(), ignoreCase = true) }
+        saveCustomOptions(context, updated)
+        return getAllOptions(context)
+    }
+
+    fun exportJsonArray(context: Context): JSONArray {
+        return JSONArray().apply {
+            getCustomOptions(context).forEach { put(it) }
+        }
+    }
+
+    fun importJsonArray(context: Context, arr: JSONArray?) {
+        if (arr == null) return
+        val current = getCustomOptions(context).toMutableList()
+        for (i in 0 until arr.length()) {
+            val v = arr.optString(i).trim()
+            if (v.isNotEmpty() &&
+                DEFAULT_WORK_TICK_OPTIONS.none { it.equals(v, ignoreCase = true) } &&
+                current.none { it.equals(v, ignoreCase = true) }
+            ) {
+                current.add(v)
+            }
+        }
+        saveCustomOptions(context, current)
+    }
+}
+
+object CustomerCallLogStore {
+    private const val PREF_NAME = "kifaf_customer_call_logs"
+    private const val KEY_LOGS = "call_logs_json"
+
+    fun normalizeDigits(mobile: String): String {
+        val d = mobile.filter { it.isDigit() }
+        return if (d.length > 9) d.takeLast(9) else d
+    }
+
+    fun formatDateTime(millis: Long): String {
+        return SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.US).format(Date(millis))
+    }
+
+    fun getAllCalls(context: Context): List<CustomerCallRecord> {
+        val raw = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_LOGS, null).orEmpty()
+        if (raw.isBlank()) return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val ts = o.optLong("calledAtMillis", 0L)
+                    val mob = o.optString("mobile")
+                    add(
+                        CustomerCallRecord(
+                            id = o.optString("id").ifBlank { "call_$ts" },
+                            customerName = o.optString("customerName").ifBlank { "Customer" },
+                            mobile = mob,
+                            normalizedDigits = o.optString("normalizedDigits").ifBlank { normalizeDigits(mob) },
+                            invoiceNo = o.optString("invoiceNo"),
+                            calledBy = o.optString("calledBy"),
+                            calledAtMillis = ts,
+                            dateTimeDisplay = o.optString("dateTimeDisplay").ifBlank {
+                                if (ts > 0L) formatDateTime(ts) else "-"
+                            }
+                        )
+                    )
+                }
+            }.sortedByDescending { it.calledAtMillis }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun saveCalls(context: Context, list: List<CustomerCallRecord>) {
+        val arr = JSONArray()
+        list.take(300).forEach { c ->
+            arr.put(
+                JSONObject().apply {
+                    put("id", c.id)
+                    put("customerName", c.customerName)
+                    put("mobile", c.mobile)
+                    put("normalizedDigits", c.normalizedDigits)
+                    put("invoiceNo", c.invoiceNo)
+                    put("calledBy", c.calledBy)
+                    put("calledAtMillis", c.calledAtMillis)
+                    put("dateTimeDisplay", c.dateTimeDisplay)
+                }
+            )
+        }
+        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_LOGS, arr.toString())
+            .apply()
+    }
+
+    fun recordCall(
+        context: Context,
+        customerName: String,
+        mobile: String,
+        invoiceNo: String = "",
+        calledBy: String = "",
+        nowMillis: Long = System.currentTimeMillis()
+    ): List<CustomerCallRecord> {
+        val cleanMob = mobile.trim()
+        if (cleanMob.isEmpty()) return getAllCalls(context)
+        val entry = CustomerCallRecord(
+            id = "call_${nowMillis}_${(100..999).random()}",
+            customerName = customerName.trim().ifBlank { "Customer" },
+            mobile = cleanMob,
+            normalizedDigits = normalizeDigits(cleanMob),
+            invoiceNo = invoiceNo.trim(),
+            calledBy = calledBy.trim(),
+            calledAtMillis = nowMillis,
+            dateTimeDisplay = formatDateTime(nowMillis)
+        )
+        val updated = listOf(entry) + getAllCalls(context)
+        saveCalls(context, updated)
+        return getAllCalls(context)
+    }
+
+    fun exportJsonArray(context: Context): JSONArray {
+        val arr = JSONArray()
+        getAllCalls(context).forEach { c ->
+            arr.put(
+                JSONObject().apply {
+                    put("id", c.id)
+                    put("customerName", c.customerName)
+                    put("mobile", c.mobile)
+                    put("normalizedDigits", c.normalizedDigits)
+                    put("invoiceNo", c.invoiceNo)
+                    put("calledBy", c.calledBy)
+                    put("calledAtMillis", c.calledAtMillis)
+                    put("dateTimeDisplay", c.dateTimeDisplay)
+                }
+            )
+        }
+        return arr
+    }
+
+    fun importJsonArray(context: Context, arr: JSONArray?) {
+        if (arr == null) return
+        val merged = getAllCalls(context).associateBy { it.id }.toMutableMap()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val ts = o.optLong("calledAtMillis", System.currentTimeMillis())
+            val id = o.optString("id").ifBlank { "call_${ts}_$i" }
+            val mob = o.optString("mobile")
+            if (mob.isBlank()) continue
+            merged[id] = CustomerCallRecord(
+                id = id,
+                customerName = o.optString("customerName").ifBlank { "Customer" },
+                mobile = mob,
+                normalizedDigits = o.optString("normalizedDigits").ifBlank { normalizeDigits(mob) },
+                invoiceNo = o.optString("invoiceNo"),
+                calledBy = o.optString("calledBy"),
+                calledAtMillis = ts,
+                dateTimeDisplay = o.optString("dateTimeDisplay").ifBlank { formatDateTime(ts) }
+            )
+        }
+        saveCalls(context, merged.values.sortedByDescending { it.calledAtMillis })
     }
 }
 

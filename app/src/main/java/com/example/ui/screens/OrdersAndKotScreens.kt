@@ -29,11 +29,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Dialpad
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Print
@@ -74,6 +76,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import coil.compose.AsyncImage
 import com.example.data.BespokeAbayaItem
+import com.example.data.CustomerCallRecord
 import com.example.data.CustomerSummary
 import com.example.data.CustomerVipTier
 import com.example.data.OrderEntity
@@ -103,6 +106,7 @@ import com.example.ui.theme.PureWhite
 import com.example.ui.theme.SandBorder
 import com.example.ui.theme.SlateBorder
 import com.example.util.AtelierPrintManager
+import com.example.util.CustomerCallLogStore
 import com.example.util.DocPrintTab
 import com.example.util.DueDateUtils
 import com.example.util.WeeklyPendingOrderInfo
@@ -118,6 +122,7 @@ fun OrdersAndDeliveryScreen(
     shop: ShopSettingsEntity,
     orders: List<OrderEntity>,
     customers: List<CustomerSummary>,
+    callLogs: List<CustomerCallRecord> = emptyList(),
     weeklyReminders: Map<String, WeeklyReminderRecord> = emptyMap(),
     searchQuery: String,
     statusFilter: String,
@@ -126,6 +131,7 @@ fun OrdersAndDeliveryScreen(
     onSearchChange: (String) -> Unit,
     onStatusFilterChange: (String) -> Unit,
     onRecordWeeklyReminder: (String) -> Unit = {},
+    onCallCustomer: (String, String, String) -> Unit = { _, _, _ -> },
     onSyncCloud: () -> Unit,
     onNewOrderClick: () -> Unit,
     onStartOrderForCustomer: (CustomerSummary) -> Unit,
@@ -446,6 +452,8 @@ fun OrdersAndDeliveryScreen(
                 allCustomers = customers,
                 filteredCustomers = filteredCustomers,
                 filterMode = customerFilter,
+                callLogs = callLogs,
+                onCallCustomer = onCallCustomer,
                 onChangeFilter = { customerFilter = it },
                 onSelectCustomer = { selectedCustomer = it }
             )
@@ -573,6 +581,29 @@ fun OrdersAndDeliveryScreen(
                                 )
                             }
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                if (o.mobile.isNotBlank()) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            dialAndLogCustomerCall(
+                                                context = context,
+                                                customerName = o.customerName,
+                                                mobile = o.mobile,
+                                                invoiceNo = o.invoiceNo,
+                                                onCallCustomer = onCallCustomer
+                                            )
+                                        },
+                                        border = BorderStroke(1.dp, kc.emerald),
+                                        colors = ButtonDefaults.outlinedButtonColors(
+                                            containerColor = kc.emeraldSoft,
+                                            contentColor = kc.emerald
+                                        ),
+                                        modifier = Modifier.testTag("weekly_call_${o.invoiceNo}")
+                                    ) {
+                                        Icon(Icons.Default.Call, contentDescription = "Call ${o.customerName}", modifier = Modifier.size(15.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("Call", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
                                 Button(
                                     onClick = {
                                         onRecordWeeklyReminder(o.invoiceNo)
@@ -730,7 +761,53 @@ fun OrdersAndDeliveryScreen(
                             )
                         }
 
+                        val orderDigits = CustomerCallLogStore.normalizeDigits(o.mobile)
+                        val latestCallForOrder = remember(o.invoiceNo, orderDigits, callLogs) {
+                            callLogs.firstOrNull { log ->
+                                log.invoiceNo == o.invoiceNo ||
+                                    (orderDigits.isNotEmpty() && log.normalizedDigits == orderDigits)
+                            }
+                        }
+                        if (latestCallForOrder != null) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Icon(Icons.Default.History, contentDescription = null, tint = kc.blue, modifier = Modifier.size(13.dp))
+                                Text(
+                                    text = "Last Call: ${latestCallForOrder.dateTimeDisplay}" +
+                                        (if (latestCallForOrder.calledBy.isNotBlank()) " by ${latestCallForOrder.calledBy}" else ""),
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = kc.blue
+                                )
+                            }
+                        }
+
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (o.mobile.isNotBlank()) {
+                                OutlinedButton(
+                                    onClick = {
+                                        dialAndLogCustomerCall(
+                                            context = context,
+                                            customerName = o.customerName,
+                                            mobile = o.mobile,
+                                            invoiceNo = o.invoiceNo,
+                                            onCallCustomer = onCallCustomer
+                                        )
+                                    },
+                                    border = BorderStroke(1.2.dp, kc.emerald),
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        containerColor = kc.emeraldSoft,
+                                        contentColor = kc.emerald
+                                    ),
+                                    modifier = Modifier.testTag("call_customer_order_${o.invoiceNo}")
+                                ) {
+                                    Icon(Icons.Default.Call, contentDescription = "Call Customer", modifier = Modifier.size(15.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Call", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
                             OutlinedButton(onClick = { onOpenPrint(o, DocPrintTab.ALL) }) {
                                 Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(15.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
@@ -861,6 +938,8 @@ fun OrdersAndDeliveryScreen(
         CustomerDetailsDialog(
             shop = shop,
             customer = customer,
+            callLogs = callLogs,
+            onCallCustomer = onCallCustomer,
             parseAbayas = parseAbayas,
             onDismiss = { selectedCustomer = null },
             onNewOrderForCustomer = onStartOrderForCustomer,
@@ -932,6 +1011,17 @@ private fun StatTile(label: String, value: String, color: Color, modifier: Modif
     }
 }
 
+private fun normalizeTailorKey(raw: String): String {
+    return raw.substringBefore("(").trim().lowercase()
+}
+
+private fun pieceMatchesTailor(pieceTailor: String, activeTailorName: String): Boolean {
+    val activeKey = normalizeTailorKey(activeTailorName)
+    val pieceKey = normalizeTailorKey(pieceTailor)
+    if (activeKey.isBlank() || pieceKey.isBlank()) return false
+    return pieceKey == activeKey || pieceKey.contains(activeKey) || activeKey.contains(pieceKey)
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CuttingKotScreen(
@@ -939,6 +1029,8 @@ fun CuttingKotScreen(
     orders: List<OrderEntity>,
     kotBanner: KotBannerState?,
     canSettleOrders: Boolean,
+    isTailorOnly: Boolean = false,
+    activeTailorName: String = "",
     parseAbayas: (OrderEntity) -> List<BespokeAbayaItem>,
     onDismissBanner: () -> Unit,
     onTestBell: () -> Unit,
@@ -952,10 +1044,20 @@ fun CuttingKotScreen(
     var kotStatusFilter by remember { mutableStateOf("active") }
     var zoomedImagePath by remember { mutableStateOf<String?>(null) }
 
-    val filteredKotOrders = remember(orders, kotSearch, kotStatusFilter) {
+    val scopedOrders = remember(orders, isTailorOnly, activeTailorName) {
+        if (!isTailorOnly) {
+            orders
+        } else {
+            orders.filter { o ->
+                parseAbayas(o).any { pieceMatchesTailor(it.assignedTailor, activeTailorName) }
+            }
+        }
+    }
+
+    val filteredKotOrders = remember(scopedOrders, kotSearch, kotStatusFilter, isTailorOnly) {
         val q = kotSearch.trim().lowercase()
         val qDigits = q.filter { it.isDigit() }
-        orders.filter { o ->
+        scopedOrders.filter { o ->
             val matchStatus = when (kotStatusFilter) {
                 "active" -> o.status != OrderStatus.DELIVERED && o.status != OrderStatus.REFUNDED
                 "due_soon" -> {
@@ -966,17 +1068,17 @@ fun CuttingKotScreen(
                 else -> o.status == kotStatusFilter
             }
             val abayas = parseAbayas(o)
-            val modelsText = abayas.joinToString(" ") { "${it.modelNumber} ${it.assignedTailor}" }.lowercase()
+            val modelsText = abayas.joinToString(" ") { "${it.modelNumber} ${it.assignedTailor} ${it.fabric}" }.lowercase()
             val matchQuery = q.isEmpty() ||
                 o.invoiceNo.lowercase().contains(q) ||
-                o.customerName.lowercase().contains(q) ||
+                (!isTailorOnly && o.customerName.lowercase().contains(q)) ||
                 modelsText.contains(q) ||
-                (qDigits.length >= 2 && o.mobile.filter { it.isDigit() }.contains(qDigits))
+                (!isTailorOnly && qDigits.length >= 2 && o.mobile.filter { it.isDigit() }.contains(qDigits))
             matchStatus && matchQuery
         }.sortedWith(DueDateUtils.orderNewestFirstComparator)
     }
 
-    val kotDueStats = remember(orders) { DueDateUtils.computeOrderProgressStats(orders) }
+    val kotDueStats = remember(scopedOrders) { DueDateUtils.computeOrderProgressStats(scopedOrders) }
 
     LazyColumn(
         modifier = Modifier
@@ -985,6 +1087,38 @@ fun CuttingKotScreen(
         verticalArrangement = Arrangement.spacedBy(10.dp),
         contentPadding = PaddingValues(bottom = 24.dp)
     ) {
+        if (isTailorOnly) {
+            item {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = NavyObsidian,
+                    border = BorderStroke(1.5.dp, BurnishedGold)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "TAILOR WORKSPACE: ${activeTailorName.ifBlank { "Tailor" }}",
+                                color = BurnishedGold,
+                                fontWeight = FontWeight.Black,
+                                fontSize = 13.5.sp
+                            )
+                            Text(
+                                text = "Assigned Orders Only • Drawings & 8 Measurements • Zero Customer Phone / Prices",
+                                color = PureWhite.copy(alpha = 0.85f),
+                                fontSize = 11.sp
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         if (kotBanner != null) {
             item {
                 Surface(
@@ -999,7 +1133,11 @@ fun CuttingKotScreen(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            "NEW ORDER #${kotBanner.invoiceNo} • ${kotBanner.customerName} (${kotBanner.pieces} pc)",
+                            text = if (isTailorOnly) {
+                                "NEW WORKSHOP TICKET #${kotBanner.invoiceNo} (${kotBanner.pieces} pc)"
+                            } else {
+                                "NEW ORDER #${kotBanner.invoiceNo} • ${kotBanner.customerName} (${kotBanner.pieces} pc)"
+                            },
                             color = PureWhite,
                             fontWeight = FontWeight.Black,
                             fontSize = 12.5.sp,
@@ -1023,7 +1161,7 @@ fun CuttingKotScreen(
             )
         }
 
-        if (kotDueStats.urgentTwoDayOrders.isNotEmpty()) {
+        if (!isTailorOnly && kotDueStats.urgentTwoDayOrders.isNotEmpty()) {
             item {
                 DueDateNotificationBanner(
                     urgentTwoDayOrders = kotDueStats.urgentTwoDayOrders,
@@ -1032,11 +1170,13 @@ fun CuttingKotScreen(
             }
         }
 
-        item {
-            DueDateColumnCard(
-                stats = kotDueStats,
-                onOrderClick = onPrintGatePass
-            )
+        if (!isTailorOnly) {
+            item {
+                DueDateColumnCard(
+                    stats = kotDueStats,
+                    onOrderClick = onPrintGatePass
+                )
+            }
         }
 
         item {
@@ -1055,7 +1195,11 @@ fun CuttingKotScreen(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            "Workshop Orders & Cutting KOT\n(Zero Customer Prices)",
+                            text = if (isTailorOnly) {
+                                "My Assigned Stitching Tickets\n(Drawings & 8 Measurements)"
+                            } else {
+                                "Workshop Orders & Cutting KOT\n(Zero Customer Prices)"
+                            },
                             fontWeight = FontWeight.Black,
                             fontSize = 14.sp,
                             color = kc.textPrimary,
@@ -1084,7 +1228,12 @@ fun CuttingKotScreen(
                     OutlinedTextField(
                         value = kotSearch,
                         onValueChange = { kotSearch = it },
-                        placeholder = { Text("Search Ticket #, Client, Model #, Tailor...") },
+                        placeholder = {
+                            Text(
+                                if (isTailorOnly) "Search Ticket #, Model #, Fabric..."
+                                else "Search Ticket #, Client, Model #, Tailor..."
+                            )
+                        },
                         leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                         trailingIcon = {
                             if (kotSearch.isNotEmpty()) {
@@ -1107,7 +1256,7 @@ fun CuttingKotScreen(
                             OrderStatus.IN_CUTTING to "Pending (${kotDueStats.inCuttingCount})",
                             OrderStatus.IN_STITCHING to "Processing (${kotDueStats.inStitchingCount})",
                             OrderStatus.READY_FOR_DISPATCH to "Ready (${kotDueStats.readyCount})",
-                            "all" to "All (${orders.size})"
+                            "all" to "All (${scopedOrders.size})"
                         ).forEach { (key, lbl) ->
                             val selected = kotStatusFilter == key
                             OutlinedButton(
@@ -1137,7 +1286,11 @@ fun CuttingKotScreen(
                     border = BorderStroke(1.dp, kc.sandBorder)
                 ) {
                     Text(
-                        "No matching workshop tickets.",
+                        text = if (isTailorOnly) {
+                            "No orders currently assigned to $activeTailorName."
+                        } else {
+                            "No matching workshop tickets."
+                        },
                         color = kc.textMuted,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.padding(32.dp)
@@ -1152,7 +1305,13 @@ fun CuttingKotScreen(
                     OrderStatus.READY_FOR_DISPATCH -> if (canSettleOrders) OrderStatus.DELIVERED to "Deliver" else "" to ""
                     else -> "" to ""
                 }
-                val abayas = parseAbayas(o)
+                val allAbayas = parseAbayas(o)
+                val visibleAbayas = if (isTailorOnly) {
+                    allAbayas.filter { pieceMatchesTailor(it.assignedTailor, activeTailorName) }
+                        .ifEmpty { allAbayas }
+                } else {
+                    allAbayas
+                }
 
                 Surface(
                     shape = RoundedCornerShape(12.dp),
@@ -1169,8 +1328,22 @@ fun CuttingKotScreen(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Text("TICKET #${o.invoiceNo} • ${o.customerName}", fontWeight = FontWeight.Black, fontSize = 14.sp, color = kc.textPrimary)
-                                Text("Due Date: ${DueDateUtils.formatShortDate(o.deliveryDate)} • Stylist: ${o.staff}", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = kc.textPrimary)
+                                Text(
+                                    text = if (isTailorOnly) "TICKET #${o.invoiceNo}" else "TICKET #${o.invoiceNo} • ${o.customerName}",
+                                    fontWeight = FontWeight.Black,
+                                    fontSize = 14.sp,
+                                    color = kc.textPrimary
+                                )
+                                Text(
+                                    text = if (isTailorOnly) {
+                                        "Due Date: ${DueDateUtils.formatShortDate(o.deliveryDate)} • ${visibleAbayas.size} Assigned Piece(s)"
+                                    } else {
+                                        "Due Date: ${DueDateUtils.formatShortDate(o.deliveryDate)} • Stylist: ${o.staff}"
+                                    },
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = kc.textPrimary
+                                )
                                 DueDateStatusPill(order = o)
                             }
                             Surface(
@@ -1222,27 +1395,29 @@ fun CuttingKotScreen(
                                     )
                                 }
                             }
-                            OutlinedButton(onClick = { onPrintGatePass(o) }) {
-                                Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(15.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Gate Pass", fontSize = 12.sp)
-                            }
-                            Button(
-                                onClick = {
-                                    AtelierPrintManager.shareBespokePdfToWhatsApp(
-                                        context = context,
-                                        shop = shop,
-                                        order = o,
-                                        abayas = abayas,
-                                        tab = DocPrintTab.KOT
-                                    )
-                                },
-                                colors = ButtonDefaults.buttonColors(containerColor = EmeraldSuccess),
-                                modifier = Modifier.testTag("kot_whatsapp_pdf_${o.invoiceNo}")
-                            ) {
-                                Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(15.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("WhatsApp PDF", fontSize = 12.sp)
+                            if (!isTailorOnly) {
+                                OutlinedButton(onClick = { onPrintGatePass(o) }) {
+                                    Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(15.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Gate Pass", fontSize = 12.sp)
+                                }
+                                Button(
+                                    onClick = {
+                                        AtelierPrintManager.shareBespokePdfToWhatsApp(
+                                            context = context,
+                                            shop = shop,
+                                            order = o,
+                                            abayas = allAbayas,
+                                            tab = DocPrintTab.KOT
+                                        )
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldSuccess),
+                                    modifier = Modifier.testTag("kot_whatsapp_pdf_${o.invoiceNo}")
+                                ) {
+                                    Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(15.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("WhatsApp PDF", fontSize = 12.sp)
+                                }
                             }
                             if (canSettleOrders) {
                                 OutlinedButton(
@@ -1267,7 +1442,7 @@ fun CuttingKotScreen(
                             }
                         }
 
-                        abayas.forEachIndexed { idx, ab ->
+                        visibleAbayas.forEachIndexed { idx, ab ->
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
                                 color = kc.subtleBg,
@@ -1275,39 +1450,89 @@ fun CuttingKotScreen(
                             ) {
                                 Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Text(
-                                        "Piece #${idx + 1} • ${ab.modelNumber} (${ab.fabric}) • ${ab.assignedTailor} (${ab.tailorPieceRate.toInt()} AED)",
+                                        text = if (isTailorOnly) {
+                                            "Piece #${idx + 1} • ${ab.modelNumber} (${ab.fabric}) • ${ab.assignedTailor}"
+                                        } else {
+                                            "Piece #${idx + 1} • ${ab.modelNumber} (${ab.fabric}) • ${ab.assignedTailor} (${ab.tailorPieceRate.toInt()} AED)"
+                                        },
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 12.sp,
                                         color = kc.textPrimary
                                     )
                                     Text(
-                                        "Len: ${ab.m.length} | Chest: ${ab.m.chest} | Waist: ${ab.m.waist} | Hip: ${ab.m.hip} | Sleeve: ${ab.m.sleeve} | Arm: ${ab.m.armhole} | Neck/Sh: ${ab.m.neckShoulder}",
+                                        text = "1. Full Len: ${ab.m.length} | 2. Slv Len: ${ab.m.sleeve} | 3. Regal: ${ab.m.armhole} | 4. Slv Open: ${ab.m.sleeveEnd}\n" +
+                                            "5. Chest: ${ab.m.chest} | 6. Hip: ${ab.m.hip} | 7. Bottom: ${ab.m.tapClose.ifBlank { "-" }} | 8. Neck: ${ab.m.neckShoulder}" +
+                                            if (ab.m.customBox.isNotBlank()) " | 9. ${ab.m.customBox}" else "",
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = kc.textPrimary
                                     )
+                                    val shawlFlags = listOfNotNull(
+                                        if (ab.shawlSadaWork) "Sada Work" else null,
+                                        if (ab.shawlWorkSide) "Work Side" else null
+                                    ).joinToString(" • ")
                                     Text(
-                                        "Sheila: ${ab.sheilaLength} × ${ab.sheilaWidth}" +
-                                            if (ab.notes.isNotBlank()) " | Notes: ${ab.notes}" else "",
+                                        text = "Sheila: ${ab.sheilaLength} × ${ab.sheilaWidth}" +
+                                            (if (shawlFlags.isNotBlank()) " ($shawlFlags)" else "") +
+                                            (if (ab.notes.isNotBlank()) " | Notes: ${ab.notes}" else ""),
                                         fontSize = 11.sp,
                                         color = kc.textMuted
                                     )
-                                    val imgs = listOf(ab.photoPath, ab.modelSketchPath, ab.extraChartPath)
-                                        .filter { it.isNotBlank() && File(it).exists() }
+                                    if (ab.workTags.isNotEmpty()) {
+                                        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            ab.workTags.forEach { tag ->
+                                                Surface(
+                                                    shape = RoundedCornerShape(6.dp),
+                                                    color = kc.amberSoft,
+                                                    border = BorderStroke(1.dp, BurnishedGold)
+                                                ) {
+                                                    Text(
+                                                        text = "✓ $tag",
+                                                        fontSize = 10.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = kc.goldText,
+                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                    if (ab.drawingNotes.isNotBlank()) {
+                                        Text(
+                                            text = "Drawing Notes: ${ab.drawingNotes}",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = kc.blue
+                                        )
+                                    }
+                                    val imgs = listOf(
+                                        "Photo" to ab.photoPath,
+                                        "Model Sketch" to ab.modelSketchPath,
+                                        "Extra Chart" to ab.extraChartPath,
+                                        "Shawl" to ab.shawlSketchPath
+                                    ).filter { (_, p) -> p.isNotBlank() && File(p).exists() }
                                     if (imgs.isNotEmpty()) {
-                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            imgs.forEach { path ->
-                                                AsyncImage(
-                                                    model = File(path),
-                                                    contentDescription = "Sketch or Photo (tap to zoom)",
-                                                    contentScale = ContentScale.Fit,
-                                                    modifier = Modifier
-                                                        .size(82.dp)
-                                                        .clip(RoundedCornerShape(6.dp))
-                                                        .background(PureWhite)
-                                                        .border(1.dp, kc.slateBorder, RoundedCornerShape(6.dp))
-                                                        .clickable { zoomedImagePath = path }
-                                                )
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .horizontalScroll(rememberScrollState()),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            imgs.forEach { (lbl, path) ->
+                                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                                    AsyncImage(
+                                                        model = File(path),
+                                                        contentDescription = "$lbl (tap to zoom)",
+                                                        contentScale = ContentScale.Fit,
+                                                        modifier = Modifier
+                                                            .size(82.dp)
+                                                            .clip(RoundedCornerShape(6.dp))
+                                                            .background(PureWhite)
+                                                            .border(1.dp, kc.slateBorder, RoundedCornerShape(6.dp))
+                                                            .clickable { zoomedImagePath = path }
+                                                    )
+                                                    Text(lbl, fontSize = 9.sp, color = kc.textMuted, fontWeight = FontWeight.SemiBold)
+                                                }
                                             }
                                         }
                                     }

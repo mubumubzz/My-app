@@ -101,6 +101,8 @@ object FullBackupManager {
                 }
             )
             put("weeklyReminders", WeeklyReminderStore.exportJsonObject(context))
+            put("workTickOptions", WorkTickStore.exportJsonArray(context))
+            put("callLogs", CustomerCallLogStore.exportJsonArray(context))
             put(
                 "staff",
                 JSONArray().apply {
@@ -221,17 +223,25 @@ object FullBackupManager {
                                                     put("sheilaLength", a.sheilaLength)
                                                     put("sheilaWidth", a.sheilaWidth)
                                                     put("notes", a.notes)
+                                                    put("drawingNotes", a.drawingNotes)
+                                                    put("workTags", JSONArray(a.workTags))
+                                                    put("shawlSadaWork", a.shawlSadaWork)
+                                                    put("shawlWorkSide", a.shawlWorkSide)
                                                     put("status", o.status)
                                                     put("length", a.m.length)
-                                                    put("chest", a.m.chest)
-                                                    put("waist", a.m.waist)
-                                                    put("hip", a.m.hip)
                                                     put("sleeve", a.m.sleeve)
                                                     put("armhole", a.m.armhole)
+                                                    put("sleeveEnd", a.m.sleeveEnd)
+                                                    put("chest", a.m.chest)
+                                                    put("hip", a.m.hip)
+                                                    put("tapClose", a.m.tapClose)
                                                     put("neckShoulder", a.m.neckShoulder)
+                                                    put("customBox", a.m.customBox)
+                                                    put("waist", a.m.waist)
                                                     put("photoDataUri", SketchAndImageUtils.fileToDataUri(a.photoPath))
                                                     put("modelFlatDataUri", SketchAndImageUtils.fileToDataUri(a.modelSketchPath))
                                                     put("extraFlatDataUri", SketchAndImageUtils.fileToDataUri(a.extraChartPath))
+                                                    put("shawlFlatDataUri", SketchAndImageUtils.fileToDataUri(a.shawlSketchPath))
                                                 }
                                             )
                                         }
@@ -476,16 +486,29 @@ object FullBackupManager {
                             val measObj = a.optJSONObject("m")
                             val m = UaeMeasurements(
                                 length = (measObj?.optString("length") ?: a.optString("length")).ifBlank { "56" },
-                                chest = (measObj?.optString("chest") ?: a.optString("chest")).ifBlank { "22" },
-                                waist = (measObj?.optString("waist") ?: a.optString("waist")).ifBlank { "20" },
-                                hip = (measObj?.optString("hip") ?: a.optString("hip")).ifBlank { "24" },
                                 sleeve = (measObj?.optString("sleeve") ?: a.optString("sleeve")).ifBlank { "28" },
                                 armhole = (measObj?.optString("armhole") ?: a.optString("armhole")).ifBlank { "9.5" },
-                                neckShoulder = (measObj?.optString("neckShoulder") ?: a.optString("neckShoulder")).ifBlank { "15.5" }
+                                sleeveEnd = (measObj?.optString("sleeveEnd") ?: a.optString("sleeveEnd")).ifBlank { "10" },
+                                chest = (measObj?.optString("chest") ?: a.optString("chest")).ifBlank { "22" },
+                                hip = (measObj?.optString("hip") ?: a.optString("hip")).ifBlank { "24" },
+                                tapClose = (measObj?.optString("tapClose") ?: a.optString("tapClose")),
+                                neckShoulder = (measObj?.optString("neckShoulder") ?: a.optString("neckShoulder")).ifBlank { "15.5" },
+                                customBox = (measObj?.optString("customBox") ?: a.optString("customBox")).ifBlank { (measObj?.optString("blankBox") ?: a.optString("blankBox")) },
+                                waist = (measObj?.optString("waist") ?: a.optString("waist")).ifBlank { "20" }
                             )
+                            val tagsArr = a.optJSONArray("workTags")
+                            val parsedTags = buildList {
+                                if (tagsArr != null) {
+                                    for (tIdx in 0 until tagsArr.length()) {
+                                        val v = tagsArr.optString(tIdx).trim()
+                                        if (v.isNotEmpty()) add(v)
+                                    }
+                                }
+                            }
                             val pPath = saveDataUriToMediaFile(context, a.optString("photoDataUri"), "ord_${inv}_p${j}_photo")
                             val mPath = saveDataUriToMediaFile(context, a.optString("modelFlatDataUri"), "ord_${inv}_p${j}_model")
                             val ePath = saveDataUriToMediaFile(context, a.optString("extraFlatDataUri"), "ord_${inv}_p${j}_extra")
+                            val shPath = saveDataUriToMediaFile(context, a.optString("shawlFlatDataUri"), "ord_${inv}_p${j}_shawl")
                             val price = a.optDouble("price", 0.0).let { if (it.isNaN()) 0.0 else it }
                             val tRate = a.optDouble("tailorPieceRate", 45.0).let { if (it.isNaN()) 45.0 else it }
                             abayaList.add(
@@ -500,6 +523,11 @@ object FullBackupManager {
                                     sheilaLength = a.optString("sheilaLength").ifBlank { "2.5m" },
                                     sheilaWidth = a.optString("sheilaWidth").ifBlank { "28\"" },
                                     notes = a.optString("notes"),
+                                    drawingNotes = a.optString("drawingNotes"),
+                                    workTags = parsedTags,
+                                    shawlSketchPath = shPath,
+                                    shawlSadaWork = a.optBoolean("shawlSadaWork", false),
+                                    shawlWorkSide = a.optBoolean("shawlWorkSide", false),
                                     m = m,
                                     photoPath = pPath,
                                     modelSketchPath = mPath,
@@ -664,6 +692,8 @@ object FullBackupManager {
             }
 
             WeeklyReminderStore.importJsonObject(context, root.optJSONObject("weeklyReminders"))
+            WorkTickStore.importJsonArray(context, root.optJSONArray("workTickOptions"))
+            CustomerCallLogStore.importJsonArray(context, root.optJSONArray("callLogs"))
             repo.ensureSeeded()
             summary
         }

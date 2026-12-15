@@ -2,15 +2,27 @@ package com.example.data
 
 import com.squareup.moshi.JsonClass
 
+val DEFAULT_WORK_TICK_OPTIONS = listOf(
+    "TT",
+    "HW",
+    "Hand Work Only",
+    "Front Work Only",
+    "Back Work Only",
+    "Front & Back"
+)
+
 @JsonClass(generateAdapter = true)
 data class UaeMeasurements(
     val length: String = "56",
-    val chest: String = "22",
-    val waist: String = "20",
-    val hip: String = "24",
     val sleeve: String = "28",
     val armhole: String = "9.5",
-    val neckShoulder: String = "15.5"
+    val sleeveEnd: String = "10",
+    val chest: String = "22",
+    val hip: String = "24",
+    val tapClose: String = "",
+    val neckShoulder: String = "15.5",
+    val customBox: String = "",
+    val waist: String = "20"
 )
 
 @JsonClass(generateAdapter = true)
@@ -25,6 +37,11 @@ data class BespokeAbayaItem(
     val sheilaLength: String = "2.5m",
     val sheilaWidth: String = "28\"",
     val notes: String = "",
+    val drawingNotes: String = "",
+    val workTags: List<String> = emptyList(),
+    val shawlSketchPath: String = "",
+    val shawlSadaWork: Boolean = false,
+    val shawlWorkSide: Boolean = false,
     val m: UaeMeasurements = UaeMeasurements(),
     val photoPath: String = "",
     val modelSketchPath: String = "",
@@ -38,6 +55,17 @@ data class RetailCartItem(
     val name: String,
     val price: Double,
     val qty: Int
+)
+
+data class CustomerCallRecord(
+    val id: String,
+    val customerName: String,
+    val mobile: String,
+    val normalizedDigits: String,
+    val invoiceNo: String = "",
+    val calledBy: String = "",
+    val calledAtMillis: Long = System.currentTimeMillis(),
+    val dateTimeDisplay: String = ""
 )
 
 data class CustomerProfile(

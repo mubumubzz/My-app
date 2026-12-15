@@ -183,9 +183,13 @@ fun KifafAtelierApp(vm: AtelierViewModel, isDarkTheme: Boolean) {
 
     val allowedWorkspaces by vm.allowedWorkspaces.collectAsStateWithLifecycle()
     val primaryTabs by vm.primaryNavTabs.collectAsStateWithLifecycle()
+    val workTickOptions by vm.workTickOptions.collectAsStateWithLifecycle()
+    val customerCallLogs by vm.customerCallLogs.collectAsStateWithLifecycle()
     val role = activeStaff?.role
     val isAdmin = role == "admin"
     val isCuttingMaster = role == "cutting_master"
+    val isTailorOnly = role == "tailor"
+    val isWorkshopRestricted = isCuttingMaster || isTailorOnly
     val homeWorkspace = allowedWorkspaces.firstOrNull() ?: AtelierWorkspace.POS
 
     val context = LocalContext.current
@@ -264,7 +268,7 @@ fun KifafAtelierApp(vm: AtelierViewModel, isDarkTheme: Boolean) {
                     staffRole = activeStaff?.roleLabel ?: "Atelier",
                     staffAvatar = activeStaff?.avatar ?: "M",
                     isDarkTheme = isDarkTheme,
-                    canViewClients = !isCuttingMaster,
+                    canViewClients = !isWorkshopRestricted,
                     canManageCatalog = isAdmin,
                     canViewDashboard = isAdmin,
                     canOpenSettings = isAdmin,
@@ -439,6 +443,7 @@ fun KifafAtelierApp(vm: AtelierViewModel, isDarkTheme: Boolean) {
                             parseSaleItems = vm::parseSaleItems,
                             onSearchChange = vm::updatePosSearch,
                             onCategorySelect = vm::selectCategory,
+                            onAddCategory = { name -> vm.addCategory(name, selectInPos = true) },
                             onAddToCart = vm::addToCart,
                             onChangeCartQty = vm::changeCartQty,
                             onClearCart = vm::clearCart,
@@ -462,6 +467,8 @@ fun KifafAtelierApp(vm: AtelierViewModel, isDarkTheme: Boolean) {
                             staffList = staffList,
                             tailors = tailors,
                             products = products,
+                            workTickOptions = workTickOptions,
+                            onAddWorkTickOption = vm::addWorkTickOption,
                             parseAbayas = vm::parseOrderAbayas,
                             searchPastCustomers = vm::searchPastCustomers,
                             onApplyPastCustomer = vm::applyPastCustomer,
@@ -476,6 +483,9 @@ fun KifafAtelierApp(vm: AtelierViewModel, isDarkTheme: Boolean) {
                             onAddExtraStroke = vm::addExtraChartStroke,
                             onUndoExtraStroke = vm::undoExtraChartStroke,
                             onClearExtraStrokes = vm::clearExtraChartStrokes,
+                            onAddShawlStroke = vm::addShawlChartStroke,
+                            onUndoShawlStroke = vm::undoShawlChartStroke,
+                            onClearShawlStrokes = vm::clearShawlChartStrokes,
                             onAddAbaya = vm::addAbayaCard,
                             onRemoveAbaya = vm::removeAbayaCard,
                             onOpenCopySizes = vm::openCopySizesPopup,
@@ -486,6 +496,7 @@ fun KifafAtelierApp(vm: AtelierViewModel, isDarkTheme: Boolean) {
                             shop = shop,
                             orders = orders,
                             customers = customerSummaries,
+                            callLogs = customerCallLogs,
                             weeklyReminders = weeklyReminders,
                             searchQuery = ordersSearch,
                             statusFilter = ordersFilter,
@@ -500,6 +511,7 @@ fun KifafAtelierApp(vm: AtelierViewModel, isDarkTheme: Boolean) {
                             onOpenPrint = vm::openDocPrintModal,
                             onOpenSettlement = vm::openSettlementModal,
                             onRecordWeeklyReminder = vm::markWeeklyReminderSent,
+                            onCallCustomer = vm::recordCustomerCall,
                             onRefundOrder = vm::refundBespokeOrder,
                             onDeleteOrder = vm::deleteBespokeOrder
                         )
@@ -507,7 +519,9 @@ fun KifafAtelierApp(vm: AtelierViewModel, isDarkTheme: Boolean) {
                             shop = shop,
                             orders = orders,
                             kotBanner = kotBanner,
-                            canSettleOrders = !isCuttingMaster,
+                            canSettleOrders = !isWorkshopRestricted,
+                            isTailorOnly = isTailorOnly,
+                            activeTailorName = activeStaff?.name.orEmpty(),
                             parseAbayas = vm::parseOrderAbayas,
                             onDismissBanner = vm::dismissKotBanner,
                             onTestBell = vm::testKotBell,
@@ -539,6 +553,8 @@ fun KifafAtelierApp(vm: AtelierViewModel, isDarkTheme: Boolean) {
                             SettingsScreen(
                                 shop = shop,
                                 staffList = staffList,
+                                categories = categories,
+                                tailors = tailors,
                                 cloudSyncStatus = cloudSyncStatus,
                                 isDarkTheme = isDarkTheme,
                                 onToggleTheme = vm::setDarkTheme,
@@ -549,6 +565,10 @@ fun KifafAtelierApp(vm: AtelierViewModel, isDarkTheme: Boolean) {
                                 onAddStaff = vm::addStaffMember,
                                 onUpdateStaffPin = vm::updateStaffPin,
                                 onDeleteStaff = vm::deleteStaff,
+                                onAddCategory = { n -> vm.addCategory(n) },
+                                onDeleteCategory = vm::deleteCategory,
+                                onAddTailor = vm::addTailor,
+                                onDeleteTailor = vm::deleteTailor,
                                 onBuildExportHtml = vm::buildExportHtmlString,
                                 onBuildFullBackupJson = vm::buildFullBackupJsonString,
                                 onInspectBackupJson = vm::inspectBackupJson,
@@ -589,8 +609,8 @@ fun KifafAtelierApp(vm: AtelierViewModel, isDarkTheme: Boolean) {
             shop = shop,
             order = order,
             abayas = vm.parseOrderAbayas(order),
-            activeTab = docPrintTab,
-            canViewPrices = !isCuttingMaster,
+            activeTab = if (isWorkshopRestricted) DocPrintTab.KOT else docPrintTab,
+            canViewPrices = !isWorkshopRestricted,
             onSwitchTab = vm::switchDocPrintTab,
             onDismiss = vm::closeDocPrintModal
         )
@@ -611,6 +631,7 @@ fun KifafAtelierApp(vm: AtelierViewModel, isDarkTheme: Boolean) {
             nextModelNumber = { vm.nextModelNumber(productEditor.categoryId) },
             nextBarcodeNumber = vm::nextBarcodeNumber,
             onUpdateState = vm::updateProductEditor,
+            onAddCategory = { name -> vm.addCategory(name, selectInEditor = true) },
             onPickPhoto = vm::loadProductEditorPhoto,
             onPickCustomPng = vm::loadCustomPngSketch,
             onSliderChange = vm::regenerateSketchFromDetail,
@@ -619,7 +640,7 @@ fun KifafAtelierApp(vm: AtelierViewModel, isDarkTheme: Boolean) {
         )
     }
 
-    if (barcodePrinter.isOpen && !isCuttingMaster) {
+    if (barcodePrinter.isOpen && !isWorkshopRestricted) {
         BarcodePrinterDialog(
             shop = shop,
             state = barcodePrinter,
@@ -644,9 +665,11 @@ fun KifafAtelierApp(vm: AtelierViewModel, isDarkTheme: Boolean) {
         )
     }
 
-    if (showCustomerDirectoryPopup && !isCuttingMaster) {
+    if (showCustomerDirectoryPopup && !isWorkshopRestricted) {
         CustomerDirectoryPopupDialog(
             customers = customerSummaries,
+            callLogs = customerCallLogs,
+            onCallCustomer = vm::recordCustomerCall,
             onSelectCustomer = { c ->
                 selectedGlobalCustomerKey = c.key
             },
@@ -660,6 +683,8 @@ fun KifafAtelierApp(vm: AtelierViewModel, isDarkTheme: Boolean) {
             CustomerDetailsDialog(
                 shop = shop,
                 customer = customer,
+                callLogs = customerCallLogs,
+                onCallCustomer = vm::recordCustomerCall,
                 parseAbayas = vm::parseOrderAbayas,
                 onDismiss = { selectedGlobalCustomerKey = null },
                 onNewOrderForCustomer = { cust ->

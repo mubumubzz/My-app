@@ -94,6 +94,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.BespokeAbayaItem
+import com.example.data.CategoryEntity
 import com.example.data.ExpenseEntity
 import com.example.data.OrderEntity
 import com.example.data.OrderStatus
@@ -102,6 +103,7 @@ import com.example.data.RetailCartItem
 import com.example.data.RetailSaleEntity
 import com.example.data.ShopSettingsEntity
 import com.example.data.StaffEntity
+import com.example.data.TailorEntity
 import com.example.ui.CloudSyncStatus
 import com.example.ui.components.DueDateColumnCard
 import com.example.ui.components.DueDateNotificationBanner
@@ -340,10 +342,13 @@ fun DashboardScreen(
             }
         }
         filteredRetail.forEach { sale ->
-            parseSaleItems(sale).forEach { item ->
+            val sItems = parseSaleItems(sale)
+            val rawSum = sItems.sumOf { it.price * it.qty }
+            val mult = if (rawSum > 0.0 && kotlin.math.abs(sale.grossTotal - rawSum) <= 0.1) 1.0 else 1.05
+            sItems.forEach { item ->
                 val key = item.modelNumber.ifBlank { item.name }
                 val prev = counts[key] ?: (0 to 0.0)
-                counts[key] = (prev.first + item.qty) to (prev.second + item.price * item.qty * 1.05)
+                counts[key] = (prev.first + item.qty) to (prev.second + item.price * item.qty * mult)
             }
         }
         counts.entries
@@ -1083,7 +1088,13 @@ fun DashboardScreen(
                                                         )
                                                     }
                                                     Text(prod.name, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = kc.textPrimary)
-                                                    Text(AtelierPrintManager.formatMoney(prod.sellPrice), fontWeight = FontWeight.Black, fontSize = 11.5.sp, color = kc.goldText)
+                                                    val inclVatPrice = kotlin.math.round(prod.sellPrice * 1.05 * 100.0) / 100.0
+                                                    Text(
+                                                        text = "${AtelierPrintManager.formatMoney(inclVatPrice)} (Incl. VAT)",
+                                                        fontWeight = FontWeight.Black,
+                                                        fontSize = 11.sp,
+                                                        color = kc.goldText
+                                                    )
                                                 }
                                             }
                                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1276,6 +1287,8 @@ private fun LegendDot(label: String, color: Color) {
 fun SettingsScreen(
     shop: ShopSettingsEntity,
     staffList: List<StaffEntity>,
+    categories: List<CategoryEntity> = emptyList(),
+    tailors: List<TailorEntity> = emptyList(),
     cloudSyncStatus: CloudSyncStatus,
     isDarkTheme: Boolean = false,
     onToggleTheme: (Boolean) -> Unit = {},
@@ -1286,6 +1299,10 @@ fun SettingsScreen(
     onAddStaff: (name: String, pin: String, role: String) -> Unit,
     onUpdateStaffPin: (StaffEntity, String) -> Unit,
     onDeleteStaff: (String) -> Unit,
+    onAddCategory: (String) -> Unit = {},
+    onDeleteCategory: (String) -> Unit = {},
+    onAddTailor: (String, String) -> Unit = { _, _ -> },
+    onDeleteTailor: (String) -> Unit = {},
     onBuildExportHtml: suspend () -> String,
     onBuildFullBackupJson: suspend () -> String,
     onInspectBackupJson: (String) -> Result<BackupSummary>,
@@ -1304,6 +1321,10 @@ fun SettingsScreen(
     var newStaffPin by remember { mutableStateOf("") }
     var newStaffRole by remember { mutableStateOf("front_desk") }
     var roleMenuOpen by remember { mutableStateOf(false) }
+
+    var newCategoryName by remember { mutableStateOf("") }
+    var newTailorName by remember { mutableStateOf("") }
+    var newTailorRate by remember { mutableStateOf("45") }
 
     var staffToDelete by remember { mutableStateOf<StaffEntity?>(null) }
     var isExportingHtml by remember { mutableStateOf(false) }
@@ -1635,7 +1656,8 @@ fun SettingsScreen(
                         val label = when (newStaffRole) {
                             "admin" -> "Owner / Admin (Full Access)"
                             "cutting_master" -> "Cutting Master (Orders Only)"
-                            "delivery" -> "Staff (Tailor / POS)"
+                            "tailor" -> "Tailor (Drawings & 8 Sizes Only)"
+                            "delivery" -> "Staff (Delivery / POS)"
                             else -> "Staff (Front Desk / Sales)"
                         }
                         OutlinedTextField(value = label, onValueChange = {}, readOnly = true, label = { Text("Role") }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -1644,7 +1666,8 @@ fun SettingsScreen(
                             listOf(
                                 "front_desk" to "Staff (Front Desk — No Reports)",
                                 "cutting_master" to "Master (Orders / KOT Only)",
-                                "delivery" to "Staff (Tailor / POS — No Reports)",
+                                "tailor" to "Tailor (Drawings & 8 Sizes Only)",
+                                "delivery" to "Staff (Delivery / POS — No Reports)",
                                 "admin" to "Owner / Admin (Full Access)"
                             ).forEach { (r, lbl) ->
                                 DropdownMenuItem(text = { Text(lbl) }, onClick = { newStaffRole = r; roleMenuOpen = false })
@@ -1699,6 +1722,136 @@ fun SettingsScreen(
                         } else {
                             Surface(shape = RoundedCornerShape(999.dp), color = kc.amberSoft, border = BorderStroke(1.dp, BurnishedGold)) {
                                 Text("Owner", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = kc.goldText, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+                            }
+                        }
+                    }
+                    HorizontalDivider(color = kc.sandBorder)
+                }
+            }
+        }
+
+        // POS & Catalog Categories Manager
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = kc.cardBg,
+            border = BorderStroke(1.dp, kc.sandBorder)
+        ) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("POS & Catalog Categories (${categories.size})", fontWeight = FontWeight.Black, fontSize = 15.sp, color = kc.textPrimary)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = newCategoryName,
+                        onValueChange = { newCategoryName = it },
+                        label = { Text("New Category Name") },
+                        placeholder = { Text("e.g. Perfumes, Tarha, Couture") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f).testTag("settings_new_category_input")
+                    )
+                    Button(
+                        onClick = {
+                            val clean = newCategoryName.trim()
+                            if (clean.isNotEmpty()) {
+                                onAddCategory(clean)
+                                newCategoryName = ""
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = GoldDark, contentColor = PureWhite),
+                        modifier = Modifier.testTag("settings_add_category_btn")
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Add")
+                    }
+                }
+                HorizontalDivider(color = kc.sandBorder)
+                val coreCatIds = setOf("cat_abayas", "cat_readymade", "cat_sheilas", "cat_bags")
+                categories.forEach { cat ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(cat.name, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = kc.textPrimary)
+                        if (cat.id !in coreCatIds) {
+                            IconButton(
+                                onClick = { onDeleteCategory(cat.id) },
+                                modifier = Modifier.testTag("delete_category_${cat.id}")
+                            ) {
+                                Icon(Icons.Default.Delete, contentDescription = "Delete ${cat.name}", tint = kc.crimson)
+                            }
+                        } else {
+                            Surface(shape = RoundedCornerShape(999.dp), color = kc.subtleBg, border = BorderStroke(1.dp, kc.slateBorder)) {
+                                Text("Default", fontSize = 10.sp, color = kc.textMuted, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
+                            }
+                        }
+                    }
+                    HorizontalDivider(color = kc.sandBorder)
+                }
+            }
+        }
+
+        // Tailors & Workshop Masters Manager
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = kc.cardBg,
+            border = BorderStroke(1.dp, kc.sandBorder)
+        ) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Tailors & Workshop Masters (${tailors.size})", fontWeight = FontWeight.Black, fontSize = 15.sp, color = kc.textPrimary)
+                Text(
+                    "Tailor staff PIN accounts added above with role 'Tailor' automatically receive only orders assigned to their matching Tailor name.",
+                    fontSize = 11.sp,
+                    color = kc.textMuted
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = newTailorName,
+                        onValueChange = { newTailorName = it },
+                        label = { Text("Tailor Name") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1.3f).testTag("settings_new_tailor_name_input")
+                    )
+                    OutlinedTextField(
+                        value = newTailorRate,
+                        onValueChange = { v -> newTailorRate = v.filter { it.isDigit() || it == '.' } },
+                        label = { Text("Wage AED") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        modifier = Modifier.weight(0.7f).testTag("settings_new_tailor_rate_input")
+                    )
+                    Button(
+                        onClick = {
+                            val clean = newTailorName.trim()
+                            if (clean.isNotEmpty()) {
+                                onAddTailor(clean, newTailorRate)
+                                newTailorName = ""
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = AtelierBlue, contentColor = PureWhite),
+                        modifier = Modifier.testTag("settings_add_tailor_btn")
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Add")
+                    }
+                }
+                HorizontalDivider(color = kc.sandBorder)
+                tailors.forEach { t ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(t.name, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = kc.textPrimary)
+                            Text("Piece Rate: ${String.format(Locale.US, "%.0f", t.rate)} AED", fontSize = 11.sp, color = kc.textMuted)
+                        }
+                        if (tailors.size > 1) {
+                            IconButton(
+                                onClick = { onDeleteTailor(t.id) },
+                                modifier = Modifier.testTag("delete_tailor_${t.id}")
+                            ) {
+                                Icon(Icons.Default.Delete, contentDescription = "Delete ${t.name}", tint = kc.crimson)
                             }
                         }
                     }

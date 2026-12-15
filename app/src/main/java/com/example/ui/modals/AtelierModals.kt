@@ -41,6 +41,7 @@ import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -323,22 +324,50 @@ fun DocPrintCenterDialog(
                                             fontSize = 11.5.sp
                                         )
                                         Text(
-                                            "Len ${ab.m.length} | Chest ${ab.m.chest} | Waist ${ab.m.waist} | Hip ${ab.m.hip} | Sleeve ${ab.m.sleeve} | Arm ${ab.m.armhole} | Neck ${ab.m.neckShoulder}",
-                                            fontSize = 11.sp
+                                            "1. Full Len ${ab.m.length} | 2. Sleeve Len ${ab.m.sleeve} | 3. Regal ${ab.m.armhole} | 4. Slv Open ${ab.m.sleeveEnd}\n" +
+                                                "5. Chest ${ab.m.chest} | 6. Hip ${ab.m.hip} | 7. Bottom ${ab.m.tapClose.ifBlank { "-" }} | 8. Neck ${ab.m.neckShoulder}" +
+                                                if (ab.m.customBox.isNotBlank()) " | 9. ${ab.m.customBox}" else "",
+                                            fontSize = 10.8.sp,
+                                            fontWeight = FontWeight.SemiBold
                                         )
+                                        val shawlFlags = buildList {
+                                            if (ab.shawlSadaWork) add("✓ Sada Work")
+                                            if (ab.shawlWorkSide) add("✓ Work Side")
+                                        }.joinToString(" • ")
                                         Text(
                                             "Sheila: ${ab.sheilaLength} × ${ab.sheilaWidth}" +
+                                                (if (shawlFlags.isNotBlank()) " ($shawlFlags)" else "") +
                                                 if (ab.notes.isNotBlank()) " | Notes: ${ab.notes}" else "",
                                             fontSize = 11.sp,
                                             color = MutedSlate
                                         )
+                                        if (ab.workTags.isNotEmpty()) {
+                                            Text(
+                                                "Work Marks: ${ab.workTags.joinToString(", ")}",
+                                                fontSize = 10.8.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color(0xFF1D4ED8)
+                                            )
+                                        }
+                                        if (ab.drawingNotes.isNotBlank()) {
+                                            Text(
+                                                "Drawing Notes: ${ab.drawingNotes}",
+                                                fontSize = 10.8.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = NavyObsidian
+                                            )
+                                        }
                                         val imgs = listOf(
                                             "Photo" to ab.photoPath,
                                             "Sketch" to ab.modelSketchPath,
-                                            "Chart" to ab.extraChartPath
+                                            "Chart" to ab.extraChartPath,
+                                            "Shawl" to ab.shawlSketchPath
                                         ).filter { (_, p) -> p.isNotBlank() && File(p).exists() }
                                         if (imgs.isNotEmpty()) {
-                                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Row(
+                                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
                                                 imgs.forEach { (lbl, path) ->
                                                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                                         AsyncImage(
@@ -565,6 +594,7 @@ fun ProductEditorDialog(
     nextModelNumber: () -> String,
     nextBarcodeNumber: () -> String,
     onUpdateState: ((ProductEditorState) -> ProductEditorState) -> Unit,
+    onAddCategory: (String) -> Unit = {},
     onPickPhoto: (Uri) -> Unit,
     onPickCustomPng: (Uri) -> Unit,
     onSliderChange: (Int) -> Unit,
@@ -579,6 +609,8 @@ fun ProductEditorDialog(
         if (uri != null) onPickCustomPng(uri)
     }
     var catMenuOpen by remember { mutableStateOf(false) }
+    var showAddCatDialog by remember { mutableStateOf(false) }
+    var newCategoryName by remember { mutableStateOf("") }
 
     val isAbayaCategory = state.categoryId == "cat_abayas"
     val previewPhotoBmp = remember(state.photoBitmap, state.photoPath) {
@@ -663,6 +695,26 @@ fun ProductEditorDialog(
                                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
                                     )
                                 }
+                            }
+                            Surface(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .clickable {
+                                        newCategoryName = ""
+                                        showAddCatDialog = true
+                                    }
+                                    .testTag("product_editor_add_category_btn"),
+                                shape = RoundedCornerShape(999.dp),
+                                color = kc.blueSoft,
+                                border = BorderStroke(1.5.dp, kc.blue)
+                            ) {
+                                Text(
+                                    text = "+ New Category",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = kc.blue,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+                                )
                             }
                         }
                     }
@@ -1037,6 +1089,42 @@ fun ProductEditorDialog(
             }
         }
     }
+
+    if (showAddCatDialog) {
+        AlertDialog(
+            onDismissRequest = { showAddCatDialog = false },
+            title = { Text("Add New Category", fontWeight = FontWeight.Black) },
+            text = {
+                OutlinedTextField(
+                    value = newCategoryName,
+                    onValueChange = { newCategoryName = it },
+                    label = { Text("Category Name") },
+                    placeholder = { Text("e.g. Sheila, Bisht, Gift Box...") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("editor_new_category_input")
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val trimmed = newCategoryName.trim()
+                        if (trimmed.isNotEmpty()) {
+                            onAddCategory(trimmed)
+                            showAddCatDialog = false
+                            newCategoryName = ""
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = GoldDark, contentColor = PureWhite),
+                    modifier = Modifier.testTag("editor_confirm_add_category_btn")
+                ) {
+                    Text("Add Category", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAddCatDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -1097,8 +1185,9 @@ fun BarcodePrinterDialog(
                         Box(modifier = Modifier.matchParentSize().clickable { modelMenuOpen = true })
                         DropdownMenu(expanded = modelMenuOpen, onDismissRequest = { modelMenuOpen = false }) {
                             products.forEach { p ->
+                                val inclRate = kotlin.math.round(p.sellPrice * 1.05 * 100.0) / 100.0
                                 DropdownMenuItem(
-                                    text = { Text("${p.modelNumber} — ${p.name} (AED ${p.sellPrice.toInt()})") },
+                                    text = { Text("${p.modelNumber} — ${p.name} (AED ${String.format(Locale.US, "%.0f", inclRate)} Incl. VAT)") },
                                     onClick = {
                                         onUpdate { it.copy(selectedProductId = p.id) }
                                         modelMenuOpen = false

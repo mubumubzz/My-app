@@ -39,7 +39,13 @@ interface AtelierDao {
     suspend fun getTailorsOnce(): List<TailorEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertTailor(tailor: TailorEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAllTailors(list: List<TailorEntity>)
+
+    @Query("DELETE FROM tailors WHERE id = :id")
+    suspend fun deleteTailorById(id: String)
 
     @Query("SELECT * FROM categories ORDER BY id ASC")
     fun observeCategories(): Flow<List<CategoryEntity>>
@@ -48,7 +54,13 @@ interface AtelierDao {
     suspend fun getCategoriesOnce(): List<CategoryEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertCategory(category: CategoryEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAllCategories(list: List<CategoryEntity>)
+
+    @Query("DELETE FROM categories WHERE id = :id")
+    suspend fun deleteCategoryById(id: String)
 
     @Query("SELECT * FROM products ORDER BY modelNumber ASC")
     fun observeProducts(): Flow<List<ProductEntity>>

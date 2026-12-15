@@ -136,6 +136,7 @@ fun PosRegisterScreen(
     parseSaleItems: (RetailSaleEntity) -> List<RetailCartItem>,
     onSearchChange: (String) -> Unit,
     onCategorySelect: (String) -> Unit,
+    onAddCategory: (String) -> Unit = {},
     onAddToCart: (ProductEntity) -> Unit,
     onChangeCartQty: (String, Int) -> Unit,
     onClearCart: () -> Unit,
@@ -169,8 +170,10 @@ fun PosRegisterScreen(
     var showCartSheet by remember { mutableStateOf(false) }
     var showScannerDialog by remember { mutableStateOf(false) }
     var showBillsDialog by remember { mutableStateOf(false) }
+    var showAddCategoryDialog by remember { mutableStateOf(false) }
+    var newCategoryName by remember { mutableStateOf("") }
     val cartCount = cartItems.sumOf { it.qty }
-    val cartGross = cartItems.sumOf { it.price * it.qty } * 1.05
+    val cartGross = kotlin.math.round(cartItems.sumOf { it.price * it.qty } * 100.0) / 100.0
 
     Box(modifier = Modifier.fillMaxSize()) {
         Row(
@@ -304,6 +307,33 @@ fun PosRegisterScreen(
                             selected = selectedCategoryId == cat.id,
                             onClick = { onCategorySelect(cat.id) }
                         )
+                    }
+                    Surface(
+                        modifier = Modifier
+                            .height(38.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .clickable {
+                                newCategoryName = ""
+                                showAddCategoryDialog = true
+                            }
+                            .testTag("pos_add_category_btn"),
+                        shape = RoundedCornerShape(999.dp),
+                        color = kc.blueSoft,
+                        border = BorderStroke(1.dp, kc.blue)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(Icons.Default.Add, contentDescription = "Add Category", tint = kc.blue, modifier = Modifier.size(15.dp))
+                            Text(
+                                text = "Category",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = kc.blue
+                            )
+                        }
                     }
                 }
 
@@ -480,6 +510,42 @@ fun PosRegisterScreen(
             onDismiss = { showBillsDialog = false }
         )
     }
+
+    if (showAddCategoryDialog) {
+        AlertDialog(
+            onDismissRequest = { showAddCategoryDialog = false },
+            title = { Text("Add POS Category", fontWeight = FontWeight.Black) },
+            text = {
+                OutlinedTextField(
+                    value = newCategoryName,
+                    onValueChange = { newCategoryName = it },
+                    label = { Text("Category Name") },
+                    placeholder = { Text("e.g. Sheila, Perfume, Tarha...") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("pos_new_category_input")
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val trimmed = newCategoryName.trim()
+                        if (trimmed.isNotEmpty()) {
+                            onAddCategory(trimmed)
+                            showAddCategoryDialog = false
+                            newCategoryName = ""
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = GoldDark, contentColor = PureWhite),
+                    modifier = Modifier.testTag("pos_confirm_add_category_btn")
+                ) {
+                    Text("Add Category", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAddCategoryDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
 }
 
 @Composable
@@ -619,17 +685,26 @@ private fun ProductTileCard(
                     color = kc.textMuted
                 )
                 Spacer(modifier = Modifier.height(6.dp))
+                val inclUnitPrice = kotlin.math.round(product.sellPrice * 1.05 * 100.0) / 100.0
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text(
-                        text = String.format(Locale.US, "%.2f AED", product.sellPrice),
-                        fontWeight = FontWeight.Black,
-                        fontSize = 13.sp,
-                        color = kc.goldText
-                    )
+                    Column {
+                        Text(
+                            text = String.format(Locale.US, "%.2f AED", inclUnitPrice),
+                            fontWeight = FontWeight.Black,
+                            fontSize = 13.sp,
+                            color = kc.goldText
+                        )
+                        Text(
+                            text = "Incl. 5% VAT",
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = kc.textMuted
+                        )
+                    }
                     Surface(
                         shape = RoundedCornerShape(999.dp),
                         color = kc.elevatedSlateBg
@@ -658,9 +733,9 @@ private fun RetailCartPanel(
     onCheckout: () -> Unit
 ) {
     val kc = LocalKifafColors.current
-    val subtotal = cartItems.sumOf { it.price * it.qty }
-    val vat = subtotal * 0.05
-    val gross = subtotal + vat
+    val gross = kotlin.math.round(cartItems.sumOf { it.price * it.qty } * 100.0) / 100.0
+    val subtotal = kotlin.math.round((gross / 1.05) * 100.0) / 100.0
+    val vat = kotlin.math.round((gross - subtotal) * 100.0) / 100.0
 
     Column(
         modifier = Modifier
@@ -738,18 +813,18 @@ private fun RetailCartPanel(
 
         HorizontalDivider(color = kc.sandBorder, modifier = Modifier.padding(vertical = 8.dp))
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("Subtotal (Excl. VAT)", fontSize = 12.sp, color = kc.textMuted)
-            Text(AtelierPrintManager.formatMoney(subtotal), fontSize = 12.sp, color = kc.textMuted)
+            Text("Total (Incl. 5% VAT)", fontSize = 15.sp, fontWeight = FontWeight.Black, color = kc.textPrimary)
+            Text(AtelierPrintManager.formatMoney(gross), fontSize = 15.sp, fontWeight = FontWeight.Black, color = kc.goldText)
         }
         Spacer(modifier = Modifier.height(4.dp))
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("UAE 5% VAT", fontSize = 12.sp, color = kc.textMuted)
-            Text(AtelierPrintManager.formatMoney(vat), fontSize = 12.sp, color = kc.textMuted)
+            Text("Less Included 5% VAT", fontSize = 11.5.sp, color = kc.crimson)
+            Text("-${AtelierPrintManager.formatMoney(vat)}", fontSize = 11.5.sp, color = kc.crimson)
         }
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(2.dp))
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("Total (Inc. VAT)", fontSize = 15.sp, fontWeight = FontWeight.Black, color = kc.textPrimary)
-            Text(AtelierPrintManager.formatMoney(gross), fontSize = 15.sp, fontWeight = FontWeight.Black, color = kc.goldText)
+            Text("Taxable Net (Excl. VAT)", fontSize = 11.5.sp, color = kc.textMuted)
+            Text(AtelierPrintManager.formatMoney(subtotal), fontSize = 11.5.sp, color = kc.textMuted)
         }
 
         Spacer(modifier = Modifier.height(10.dp))
@@ -874,16 +949,16 @@ fun PosReceiptDialog(
 
                     HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Subtotal:", fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+                        Text("Taxable Net (Excl. VAT):", fontFamily = FontFamily.Monospace, fontSize = 11.sp)
                         Text(AtelierPrintManager.formatMoney(sale.subtotal), fontFamily = FontFamily.Monospace, fontSize = 11.sp)
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("UAE 5% VAT:", fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+                        Text("Incl. UAE 5% VAT:", fontFamily = FontFamily.Monospace, fontSize = 11.sp)
                         Text(AtelierPrintManager.formatMoney(sale.vat), fontFamily = FontFamily.Monospace, fontSize = 11.sp)
                     }
                     Spacer(modifier = Modifier.height(4.dp))
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("TOTAL:", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Black, fontSize = 14.sp)
+                        Text("TOTAL (INCL. VAT):", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Black, fontSize = 14.sp)
                         Text(AtelierPrintManager.formatMoney(sale.grossTotal), fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Black, fontSize = 14.sp)
                     }
                     if (sale.status.equals("Refunded", ignoreCase = true)) {

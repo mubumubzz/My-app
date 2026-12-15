@@ -56,6 +56,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.material.icons.filled.ZoomOut
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -134,8 +135,10 @@ import com.example.ui.theme.NavyObsidian
 import com.example.ui.theme.PureWhite
 import com.example.ui.theme.SandBorder
 import com.example.ui.theme.SlateBorder
+import com.example.data.DEFAULT_WORK_TICK_OPTIONS
 import com.example.util.AtelierPrintManager
 import com.example.util.CanvasStroke
+import com.example.util.SketchGuideType
 import java.io.File
 import java.util.Locale
 import kotlin.math.hypot
@@ -152,6 +155,8 @@ fun BespokeOrderScreen(
     staffList: List<StaffEntity>,
     tailors: List<TailorEntity>,
     products: List<ProductEntity>,
+    workTickOptions: List<String> = DEFAULT_WORK_TICK_OPTIONS,
+    onAddWorkTickOption: (String) -> Unit = {},
     parseAbayas: (OrderEntity) -> List<BespokeAbayaItem>,
     searchPastCustomers: (String) -> List<CustomerProfile>,
     onApplyPastCustomer: (CustomerProfile) -> Unit,
@@ -166,6 +171,9 @@ fun BespokeOrderScreen(
     onAddExtraStroke: (Int, CanvasStroke) -> Unit,
     onUndoExtraStroke: (Int) -> Unit,
     onClearExtraStrokes: (Int) -> Unit,
+    onAddShawlStroke: (Int, CanvasStroke) -> Unit = { _, _ -> },
+    onUndoShawlStroke: (Int) -> Unit = {},
+    onClearShawlStrokes: (Int) -> Unit = {},
     onAddAbaya: (copyFromFirst: Boolean) -> Unit,
     onRemoveAbaya: (Int) -> Unit,
     onOpenCopySizes: (Int) -> Unit,
@@ -273,7 +281,7 @@ fun BespokeOrderScreen(
         ) {
             Column(modifier = Modifier.padding(12.dp)) {
                 Text(
-                    text = "CLIENT LOOKUP BY MOBILE # OR NAME (AUTO-FILLS 7 UAE SIZES)",
+                    text = "CLIENT LOOKUP BY MOBILE # OR NAME (AUTO-FILLS 8 UAE SIZES)",
                     fontSize = 10.5.sp,
                     fontWeight = FontWeight.Black,
                     color = kc.amberOnSoft
@@ -474,6 +482,8 @@ fun BespokeOrderScreen(
                 cardDraft = cardDraft,
                 tailors = tailors,
                 products = products,
+                workTickOptions = workTickOptions,
+                onAddWorkTickOption = onAddWorkTickOption,
                 onUpdate = { onUpdateAbaya(idx, it) },
                 onApplyModel = { onApplyModel(idx, it) },
                 onUploadRefPhoto = { onUploadRefPhoto(idx, it) },
@@ -483,6 +493,9 @@ fun BespokeOrderScreen(
                 onAddExtraStroke = { onAddExtraStroke(idx, it) },
                 onUndoExtraStroke = { onUndoExtraStroke(idx) },
                 onClearExtraStrokes = { onClearExtraStrokes(idx) },
+                onAddShawlStroke = { onAddShawlStroke(idx, it) },
+                onUndoShawlStroke = { onUndoShawlStroke(idx) },
+                onClearShawlStrokes = { onClearShawlStrokes(idx) },
                 onCopySizes = { onOpenCopySizes(idx) },
                 onRemove = { onRemoveAbaya(idx) }
             )
@@ -610,6 +623,7 @@ private fun SummaryStatBox(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun BespokeAbayaCard(
     index: Int,
@@ -617,6 +631,8 @@ private fun BespokeAbayaCard(
     cardDraft: AbayaCardDraft,
     tailors: List<TailorEntity>,
     products: List<ProductEntity>,
+    workTickOptions: List<String>,
+    onAddWorkTickOption: (String) -> Unit,
     onUpdate: ((BespokeAbayaItem) -> BespokeAbayaItem) -> Unit,
     onApplyModel: (ProductEntity) -> Unit,
     onUploadRefPhoto: (Uri) -> Unit,
@@ -626,6 +642,9 @@ private fun BespokeAbayaCard(
     onAddExtraStroke: (CanvasStroke) -> Unit,
     onUndoExtraStroke: () -> Unit,
     onClearExtraStrokes: () -> Unit,
+    onAddShawlStroke: (CanvasStroke) -> Unit,
+    onUndoShawlStroke: () -> Unit,
+    onClearShawlStrokes: () -> Unit,
     onCopySizes: () -> Unit,
     onRemove: () -> Unit
 ) {
@@ -635,6 +654,8 @@ private fun BespokeAbayaCard(
     var tailorMenuOpen by remember { mutableStateOf(false) }
     var sheilaLenOpen by remember { mutableStateOf(false) }
     var sheilaWidOpen by remember { mutableStateOf(false) }
+    var showAddWorkOptionDialog by remember { mutableStateOf(false) }
+    var newWorkOptionInput by remember { mutableStateOf("") }
 
     val photoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -799,7 +820,7 @@ private fun BespokeAbayaCard(
                 }
             }
 
-            // 7 UAE Measurements Grid
+            // 9 UAE Measurements Grid (Exact 1-9 Sequence)
             Surface(
                 shape = RoundedCornerShape(10.dp),
                 color = kc.subtleBg,
@@ -810,70 +831,161 @@ private fun BespokeAbayaCard(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        "7 UAE MEASUREMENTS (المقاسات السبعة — INCHES)",
-                        fontSize = 10.5.sp,
+                        "9 MEASUREMENTS (1. Full Length • 2. Sleeve Length • 3. Regal • 4. Sleeve Opening • 5. Chest • 6. Hip • 7. Bottom • 8. Neck • 9. Blank Box)",
+                        fontSize = 10.sp,
                         fontWeight = FontWeight.Black,
                         color = kc.blue
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        MeasureField("1. Len", ab.m.length, Modifier.weight(1f)) { v -> onUpdate { it.copy(m = it.m.copy(length = v)) } }
-                        MeasureField("2. Chest", ab.m.chest, Modifier.weight(1f)) { v -> onUpdate { it.copy(m = it.m.copy(chest = v)) } }
-                        MeasureField("3. Waist", ab.m.waist, Modifier.weight(1f)) { v -> onUpdate { it.copy(m = it.m.copy(waist = v)) } }
-                        MeasureField("4. Hip", ab.m.hip, Modifier.weight(1f)) { v -> onUpdate { it.copy(m = it.m.copy(hip = v)) } }
+                        MeasureField("1. Full Length", ab.m.length, Modifier.weight(1f)) { v -> onUpdate { it.copy(m = it.m.copy(length = v)) } }
+                        MeasureField("2. Sleeve Length", ab.m.sleeve, Modifier.weight(1f)) { v -> onUpdate { it.copy(m = it.m.copy(sleeve = v)) } }
+                        MeasureField("3. Regal", ab.m.armhole, Modifier.weight(1f)) { v -> onUpdate { it.copy(m = it.m.copy(armhole = v)) } }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        MeasureField("5. Sleeve", ab.m.sleeve, Modifier.weight(1f)) { v -> onUpdate { it.copy(m = it.m.copy(sleeve = v)) } }
-                        MeasureField("6. Armhole", ab.m.armhole, Modifier.weight(1f)) { v -> onUpdate { it.copy(m = it.m.copy(armhole = v)) } }
-                        MeasureField("7. Neck/Sh", ab.m.neckShoulder, Modifier.weight(1f)) { v -> onUpdate { it.copy(m = it.m.copy(neckShoulder = v)) } }
+                        MeasureField("4. Sleeve Opening", ab.m.sleeveEnd, Modifier.weight(1f)) { v -> onUpdate { it.copy(m = it.m.copy(sleeveEnd = v)) } }
+                        MeasureField("5. Chest", ab.m.chest, Modifier.weight(1f)) { v -> onUpdate { it.copy(m = it.m.copy(chest = v)) } }
+                        MeasureField("6. Hip", ab.m.hip, Modifier.weight(1f)) { v -> onUpdate { it.copy(m = it.m.copy(hip = v)) } }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        MeasureField("7. Bottom", ab.m.tapClose, Modifier.weight(1f), keyboardType = KeyboardType.Text) { v -> onUpdate { it.copy(m = it.m.copy(tapClose = v)) } }
+                        MeasureField("8. Neck", ab.m.neckShoulder, Modifier.weight(1f)) { v -> onUpdate { it.copy(m = it.m.copy(neckShoulder = v)) } }
+                        MeasureField("9.", ab.m.customBox, Modifier.weight(1f), keyboardType = KeyboardType.Text) { v -> onUpdate { it.copy(m = it.m.copy(customBox = v)) } }
                     }
                 }
             }
 
-            // Sheila & Notes
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(modifier = Modifier.weight(1f)) {
-                    OutlinedTextField(
-                        value = ab.sheilaLength,
-                        onValueChange = {},
-                        readOnly = true,
-                        label = { Text("Sheila Length") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
+            // Sheila / Shawl Details + Sada Work / Work Side + Plain Shawl Drawing Canvas
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = kc.subtleBg,
+                border = BorderStroke(1.dp, kc.sandBorder)
+            ) {
+                Column(
+                    modifier = Modifier.padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        "SHAWL / SHEILA SPECIFICATIONS & DRAWING",
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Black,
+                        color = kc.goldText
                     )
-                    Box(modifier = Modifier.matchParentSize().clickable { sheilaLenOpen = true })
-                    DropdownMenu(expanded = sheilaLenOpen, onDismissRequest = { sheilaLenOpen = false }) {
-                        listOf("2.5m", "2.25m", "2.0m").forEach { opt ->
-                            DropdownMenuItem(
-                                text = { Text(opt) },
-                                onClick = {
-                                    onUpdate { it.copy(sheilaLength = opt) }
-                                    sheilaLenOpen = false
-                                }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Box(modifier = Modifier.weight(1f)) {
+                            OutlinedTextField(
+                                value = ab.sheilaLength,
+                                onValueChange = {},
+                                readOnly = true,
+                                label = { Text("Sheila Length") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
                             )
+                            Box(modifier = Modifier.matchParentSize().clickable { sheilaLenOpen = true })
+                            DropdownMenu(expanded = sheilaLenOpen, onDismissRequest = { sheilaLenOpen = false }) {
+                                listOf("2.5m", "2.25m", "2.0m").forEach { opt ->
+                                    DropdownMenuItem(
+                                        text = { Text(opt) },
+                                        onClick = {
+                                            onUpdate { it.copy(sheilaLength = opt) }
+                                            sheilaLenOpen = false
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                        Box(modifier = Modifier.weight(1f)) {
+                            OutlinedTextField(
+                                value = ab.sheilaWidth,
+                                onValueChange = {},
+                                readOnly = true,
+                                label = { Text("Sheila Width") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Box(modifier = Modifier.matchParentSize().clickable { sheilaWidOpen = true })
+                            DropdownMenu(expanded = sheilaWidOpen, onDismissRequest = { sheilaWidOpen = false }) {
+                                listOf("28\"", "22\"", "30\"").forEach { opt ->
+                                    DropdownMenuItem(
+                                        text = { Text(opt) },
+                                        onClick = {
+                                            onUpdate { it.copy(sheilaWidth = opt) }
+                                            sheilaWidOpen = false
+                                        }
+                                    )
+                                }
+                            }
                         }
                     }
-                }
-                Box(modifier = Modifier.weight(1f)) {
-                    OutlinedTextField(
-                        value = ab.sheilaWidth,
-                        onValueChange = {},
-                        readOnly = true,
-                        label = { Text("Sheila Width") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Box(modifier = Modifier.matchParentSize().clickable { sheilaWidOpen = true })
-                    DropdownMenu(expanded = sheilaWidOpen, onDismissRequest = { sheilaWidOpen = false }) {
-                        listOf("28\"", "22\"", "30\"").forEach { opt ->
-                            DropdownMenuItem(
-                                text = { Text(opt) },
-                                onClick = {
-                                    onUpdate { it.copy(sheilaWidth = opt) }
-                                    sheilaWidOpen = false
-                                }
-                            )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { onUpdate { it.copy(shawlSadaWork = !it.shawlSadaWork) } }
+                                .testTag("shawl_sada_work_checkbox_${index}"),
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (ab.shawlSadaWork) kc.emeraldSoft else kc.cardBg,
+                            border = BorderStroke(1.2.dp, if (ab.shawlSadaWork) kc.emerald else kc.slateBorder)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Checkbox(
+                                    checked = ab.shawlSadaWork,
+                                    onCheckedChange = { c -> onUpdate { it.copy(shawlSadaWork = c) } }
+                                )
+                                Text(
+                                    "Sada Work",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (ab.shawlSadaWork) kc.emerald else kc.textPrimary
+                                )
+                            }
+                        }
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { onUpdate { it.copy(shawlWorkSide = !it.shawlWorkSide) } }
+                                .testTag("shawl_work_side_checkbox_${index}"),
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (ab.shawlWorkSide) kc.amberSoft else kc.cardBg,
+                            border = BorderStroke(1.2.dp, if (ab.shawlWorkSide) BurnishedGold else kc.slateBorder)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Checkbox(
+                                    checked = ab.shawlWorkSide,
+                                    onCheckedChange = { c -> onUpdate { it.copy(shawlWorkSide = c) } }
+                                )
+                                Text(
+                                    "Work Side",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (ab.shawlWorkSide) kc.amberOnSoft else kc.textPrimary
+                                )
+                            }
                         }
                     }
+
+                    InteractiveSketchPad(
+                        title = "Shawl Drawing (Plain Image Template)",
+                        baseSketchPath = null,
+                        strokes = cardDraft.shawlChartStrokes,
+                        guideType = SketchGuideType.SHAWL_PLAIN,
+                        defaultColorArgb = 0xFF0F172A,
+                        onAddStroke = onAddShawlStroke,
+                        onUndoStroke = onUndoShawlStroke,
+                        onClearStrokes = onClearShawlStrokes,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
             }
 
@@ -952,7 +1064,7 @@ private fun BespokeAbayaCard(
                                 title = "2. Model PNG Sketch",
                                 baseSketchPath = ab.modelSketchPath,
                                 strokes = cardDraft.modelSketchStrokes,
-                                drawAbayaGuide = false,
+                                guideType = SketchGuideType.NONE,
                                 defaultColorArgb = 0xFFDC2626,
                                 onAddStroke = onAddModelStroke,
                                 onUndoStroke = onUndoModelStroke,
@@ -963,7 +1075,7 @@ private fun BespokeAbayaCard(
                                 title = "3. Extra Drawing Chart",
                                 baseSketchPath = null,
                                 strokes = cardDraft.extraChartStrokes,
-                                drawAbayaGuide = true,
+                                guideType = SketchGuideType.ABAYA,
                                 defaultColorArgb = 0xFF0F172A,
                                 onAddStroke = onAddExtraStroke,
                                 onUndoStroke = onUndoExtraStroke,
@@ -980,7 +1092,7 @@ private fun BespokeAbayaCard(
                                 title = "2. Model PNG Sketch",
                                 baseSketchPath = ab.modelSketchPath,
                                 strokes = cardDraft.modelSketchStrokes,
-                                drawAbayaGuide = false,
+                                guideType = SketchGuideType.NONE,
                                 defaultColorArgb = 0xFFDC2626,
                                 onAddStroke = onAddModelStroke,
                                 onUndoStroke = onUndoModelStroke,
@@ -991,7 +1103,7 @@ private fun BespokeAbayaCard(
                                 title = "3. Extra Drawing Chart",
                                 baseSketchPath = null,
                                 strokes = cardDraft.extraChartStrokes,
-                                drawAbayaGuide = true,
+                                guideType = SketchGuideType.ABAYA,
                                 defaultColorArgb = 0xFF0F172A,
                                 onAddStroke = onAddExtraStroke,
                                 onUndoStroke = onUndoExtraStroke,
@@ -1001,8 +1113,140 @@ private fun BespokeAbayaCard(
                         }
                     }
                 }
+
+                // Work Ticks + Drawing Notes BELOW Drawings
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = kc.subtleBg,
+                    border = BorderStroke(1.dp, kc.sandBorder)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "WORK TICKS / PLACEMENT (BELOW DRAWING)",
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Black,
+                                color = kc.blue
+                            )
+                            OutlinedButton(
+                                onClick = {
+                                    newWorkOptionInput = ""
+                                    showAddWorkOptionDialog = true
+                                },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                border = BorderStroke(1.dp, kc.blue),
+                                modifier = Modifier.height(30.dp).testTag("add_work_tick_option_btn_${index}")
+                            ) {
+                                Icon(Icons.Default.Add, contentDescription = "Add Work Tick", tint = kc.blue, modifier = Modifier.size(13.dp))
+                                Spacer(modifier = Modifier.width(3.dp))
+                                Text("Add Option", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = kc.blue)
+                            }
+                        }
+
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            workTickOptions.forEach { opt ->
+                                val isChecked = ab.workTags.any { it.equals(opt, ignoreCase = true) }
+                                Surface(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .clickable {
+                                            onUpdate { cur ->
+                                                val updated = if (cur.workTags.any { it.equals(opt, ignoreCase = true) }) {
+                                                    cur.workTags.filterNot { it.equals(opt, ignoreCase = true) }
+                                                } else {
+                                                    cur.workTags + opt
+                                                }
+                                                cur.copy(workTags = updated)
+                                            }
+                                        }
+                                        .testTag("work_tick_${index}_${opt.replace(" ", "_")}"),
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = if (isChecked) EmeraldSuccess else kc.cardBg,
+                                    border = BorderStroke(1.dp, if (isChecked) EmeraldSuccess else kc.slateBorder)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        if (isChecked) {
+                                            Icon(Icons.Default.Check, contentDescription = null, tint = PureWhite, modifier = Modifier.size(13.dp))
+                                        }
+                                        Text(
+                                            text = opt,
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (isChecked) PureWhite else kc.textPrimary
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        OutlinedTextField(
+                            value = ab.drawingNotes,
+                            onValueChange = { v -> onUpdate { it.copy(drawingNotes = v) } },
+                            label = { Text("Drawing Notes (Below Drawing)") },
+                            placeholder = { Text("Write sketch instructions, bead colors, embroidery areas...") },
+                            minLines = 2,
+                            maxLines = 4,
+                            modifier = Modifier.fillMaxWidth().testTag("drawing_notes_input_${index}")
+                        )
+                    }
+                }
             }
         }
+    }
+
+    if (showAddWorkOptionDialog) {
+        AlertDialog(
+            onDismissRequest = { showAddWorkOptionDialog = false },
+            title = { Text("Add Work Tick Option", fontWeight = FontWeight.Black) },
+            text = {
+                OutlinedTextField(
+                    value = newWorkOptionInput,
+                    onValueChange = { newWorkOptionInput = it },
+                    label = { Text("Work Option Label") },
+                    placeholder = { Text("e.g. Sleeve Work, Crystal Borders, Tathrees...") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("new_work_tick_input")
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val trimmed = newWorkOptionInput.trim()
+                        if (trimmed.isNotEmpty()) {
+                            onAddWorkTickOption(trimmed)
+                            onUpdate { cur ->
+                                if (cur.workTags.none { it.equals(trimmed, ignoreCase = true) }) {
+                                    cur.copy(workTags = cur.workTags + trimmed)
+                                } else cur
+                            }
+                            showAddWorkOptionDialog = false
+                            newWorkOptionInput = ""
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = GoldDark, contentColor = PureWhite),
+                    modifier = Modifier.testTag("confirm_add_work_tick_btn")
+                ) {
+                    Text("Add & Select", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAddWorkOptionDialog = false }) { Text("Cancel") }
+            }
+        )
     }
 }
 
@@ -1011,14 +1255,15 @@ private fun MeasureField(
     label: String,
     value: String,
     modifier: Modifier = Modifier,
+    keyboardType: KeyboardType = KeyboardType.Decimal,
     onChange: (String) -> Unit
 ) {
     OutlinedTextField(
         value = value,
         onValueChange = onChange,
-        label = { Text(label, fontSize = 10.sp, maxLines = 1) },
+        label = { Text(label, fontSize = 9.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         singleLine = true,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+        keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
         modifier = modifier
     )
 }
@@ -1028,7 +1273,7 @@ private fun InteractiveSketchPad(
     title: String,
     baseSketchPath: String?,
     strokes: List<CanvasStroke>,
-    drawAbayaGuide: Boolean,
+    guideType: SketchGuideType,
     defaultColorArgb: Long,
     onAddStroke: (CanvasStroke) -> Unit,
     onUndoStroke: () -> Unit,
@@ -1057,8 +1302,8 @@ private fun InteractiveSketchPad(
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(10.dp),
-        color = if (drawAbayaGuide) kc.amberSoft else kc.subtleBg,
-        border = BorderStroke(1.dp, if (drawAbayaGuide) BurnishedGold else kc.sandBorder)
+        color = if (guideType != SketchGuideType.NONE) kc.amberSoft else kc.subtleBg,
+        border = BorderStroke(1.dp, if (guideType != SketchGuideType.NONE) BurnishedGold else kc.sandBorder)
     ) {
         Column(modifier = Modifier.padding(10.dp)) {
             Row(
@@ -1133,7 +1378,7 @@ private fun InteractiveSketchPad(
                     }
             ) {
                 SketchCanvasLayers(
-                    drawAbayaGuide = drawAbayaGuide,
+                    guideType = guideType,
                     baseBitmap = baseBitmap,
                     strokes = strokes,
                     activePoints = activePoints,
@@ -1181,7 +1426,7 @@ private fun InteractiveSketchPad(
     if (isFullScreen) {
         FullScreenSketchDialog(
             title = title,
-            drawAbayaGuide = drawAbayaGuide,
+            guideType = guideType,
             baseBitmap = baseBitmap,
             strokes = strokes,
             selectedTool = selectedTool,
@@ -1198,7 +1443,7 @@ private fun InteractiveSketchPad(
 
 @Composable
 private fun SketchCanvasLayers(
-    drawAbayaGuide: Boolean,
+    guideType: SketchGuideType,
     baseBitmap: ImageBitmap?,
     strokes: List<CanvasStroke>,
     activePoints: List<Pair<Float, Float>>,
@@ -1207,12 +1452,12 @@ private fun SketchCanvasLayers(
     activeIsEraser: Boolean
 ) {
     Box(modifier = Modifier.fillMaxSize()) {
-        // Layer 1 (Background): Abaya chart guide & PNG model sketch — NEVER touched by eraser
+        // Layer 1 (Background): Abaya/Shawl chart guide & PNG model sketch — NEVER touched by eraser
         Canvas(modifier = Modifier.fillMaxSize()) {
-            if (drawAbayaGuide) {
-                val w = size.width
-                val h = size.height
-                val scale = (w / 320f).coerceAtLeast(0.8f)
+            val w = size.width
+            val h = size.height
+            val scale = (w / 320f).coerceAtLeast(0.8f)
+            if (guideType == SketchGuideType.ABAYA) {
                 val outline = Path().apply {
                     moveTo(w * 0.41f, h * 0.08f)
                     quadraticTo(w * 0.50f, h * 0.14f, w * 0.59f, h * 0.08f)
@@ -1236,6 +1481,43 @@ private fun SketchCanvasLayers(
                     strokeWidth = 1.8f * scale,
                     pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f * scale, 8f * scale))
                 )
+            } else if (guideType == SketchGuideType.SHAWL_PLAIN) {
+                // Plain Shawl / Sheila rectangular flat outline with side border zones & end fringes
+                drawRect(
+                    color = Color(0xFF94A3B8),
+                    topLeft = Offset(w * 0.14f, h * 0.12f),
+                    size = androidx.compose.ui.geometry.Size(w * 0.72f, h * 0.76f),
+                    style = Stroke(width = 2.4f * scale)
+                )
+                // Dashed left & right work border lines
+                drawLine(
+                    color = Color(0xFFCBD5E1),
+                    start = Offset(w * 0.23f, h * 0.12f),
+                    end = Offset(w * 0.23f, h * 0.88f),
+                    strokeWidth = 1.5f * scale,
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f * scale, 6f * scale))
+                )
+                drawLine(
+                    color = Color(0xFFCBD5E1),
+                    start = Offset(w * 0.77f, h * 0.12f),
+                    end = Offset(w * 0.77f, h * 0.88f),
+                    strokeWidth = 1.5f * scale,
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f * scale, 6f * scale))
+                )
+                // Center fold guide
+                drawLine(
+                    color = Color(0xFFE2E8F0),
+                    start = Offset(w * 0.14f, h * 0.50f),
+                    end = Offset(w * 0.86f, h * 0.50f),
+                    strokeWidth = 1.4f * scale,
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f * scale, 8f * scale))
+                )
+                // Top and bottom fringe ticks
+                for (i in 0..8) {
+                    val fx = w * (0.18f + i * 0.08f)
+                    drawLine(color = Color(0xFF94A3B8), start = Offset(fx, h * 0.09f), end = Offset(fx, h * 0.12f), strokeWidth = 1.4f * scale)
+                    drawLine(color = Color(0xFF94A3B8), start = Offset(fx, h * 0.88f), end = Offset(fx, h * 0.91f), strokeWidth = 1.4f * scale)
+                }
             }
 
             if (baseBitmap != null) {
@@ -1306,7 +1588,7 @@ private fun SketchCanvasLayers(
 @Composable
 private fun FullScreenSketchDialog(
     title: String,
-    drawAbayaGuide: Boolean,
+    guideType: SketchGuideType,
     baseBitmap: ImageBitmap?,
     strokes: List<CanvasStroke>,
     selectedTool: String,
@@ -1691,7 +1973,7 @@ private fun FullScreenSketchDialog(
                                     }
                             ) {
                                 SketchCanvasLayers(
-                                    drawAbayaGuide = drawAbayaGuide,
+                                    guideType = guideType,
                                     baseBitmap = baseBitmap,
                                     strokes = strokes,
                                     activePoints = activePoints,
@@ -1824,13 +2106,13 @@ fun CopySizesDialog(
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (draft.abayas.size < 2) {
                         Text(
-                            "You currently have 1 Abaya in this order. Add Abaya #2 and copy all 7 UAE measurements & Sheila sizes from Abaya #1?",
+                            "You currently have 1 Abaya in this order. Add Abaya #2 and copy all 9 UAE measurements & Sheila sizes from Abaya #1?",
                             fontSize = 13.sp,
                             color = kc.textPrimary
                         )
                     } else {
                         Text(
-                            "Copy 7 UAE Measurements (Len ${src.m.length}, Chest ${src.m.chest}, Waist ${src.m.waist}, Hip ${src.m.hip}) & Sheila (${src.sheilaLength} × ${src.sheilaWidth}) from Abaya #${sourceIdx + 1} to:",
+                            "Copy 9 UAE Measurements (Full Len ${src.m.length}, Sleeve ${src.m.sleeve}, Regal ${src.m.armhole}, Chest ${src.m.chest}) & Sheila (${src.sheilaLength} × ${src.sheilaWidth}) from Abaya #${sourceIdx + 1} to:",
                             fontSize = 12.5.sp,
                             color = kc.textPrimary
                         )

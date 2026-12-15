@@ -301,9 +301,13 @@
   .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
   .grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+  .grid-measure-9 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .grid-measure-9 .field label { font-size: 10.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   @media (max-width: 640px) {
     .grid-2, .grid-3 { grid-template-columns: 1fr; }
     .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .grid-measure-9 { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+    .grid-measure-9 .field label { font-size: 9.5px; }
   }
 
   /* POS LAYOUT */
@@ -701,6 +705,9 @@
     return 'data:image/svg+xml;utf8,' + encodeURIComponent(svg);
   }
 
+  const DEFAULT_WORK_TICKS = ['TT', 'HW', 'Hand Work Only', 'Front Work Only', 'Back Work Only', 'Front & Back'];
+  const CORE_CATEGORY_IDS = ['cat_abayas', 'cat_readymade', 'cat_clothing', 'cat_accessories'];
+
   function createInitialState() {
     return {
       shop: {
@@ -731,6 +738,8 @@
         { id: 'cat_clothing', name: 'Clothing' },
         { id: 'cat_accessories', name: 'Accessories' }
       ],
+      workTickOptions: [...DEFAULT_WORK_TICKS],
+      callLogs: [],
       products: SAMPLE_MODELS.map(m => ({
         id: m.id,
         modelNumber: m.modelNumber,
@@ -791,6 +800,18 @@
       });
     }
     if (!state.weeklyReminders || typeof state.weeklyReminders !== 'object') state.weeklyReminders = {};
+    const tickSet = new Set(DEFAULT_WORK_TICKS);
+    if (Array.isArray(state.workTickOptions)) {
+      state.workTickOptions.forEach(t => {
+        const clean = String(t || '').trim();
+        if (clean) tickSet.add(clean);
+      });
+    }
+    state.workTickOptions = [...tickSet];
+    state.callLogs = (Array.isArray(state.callLogs) ? state.callLogs : [])
+      .filter(c => c && typeof c === 'object' && c.mobile)
+      .sort((a, b) => (Number(b.calledAtMillis) || 0) - (Number(a.calledAtMillis) || 0))
+      .slice(0, 500);
     return state;
   }
 
@@ -851,12 +872,18 @@
           return {
             ...exAb,
             ...ab,
+            drawingNotes: ab.drawingNotes || exAb.drawingNotes || '',
+            workTags: Array.isArray(ab.workTags) && ab.workTags.length ? ab.workTags : (Array.isArray(exAb.workTags) ? exAb.workTags : []),
+            shawlSadaWork: Boolean(ab.shawlSadaWork ?? exAb.shawlSadaWork),
+            shawlWorkSide: Boolean(ab.shawlWorkSide ?? exAb.shawlWorkSide),
             photoDataUri: ab.photoDataUri || exAb.photoDataUri || '',
             modelFlatDataUri: ab.modelFlatDataUri || exAb.modelFlatDataUri || '',
             extraFlatDataUri: ab.extraFlatDataUri || exAb.extraFlatDataUri || '',
+            shawlFlatDataUri: ab.shawlFlatDataUri || exAb.shawlFlatDataUri || '',
             sketchBaseDataUri: ab.sketchBaseDataUri || exAb.sketchBaseDataUri || '',
             modelPenDataUri: ab.modelPenDataUri || exAb.modelPenDataUri || '',
-            extraPenDataUri: ab.extraPenDataUri || exAb.extraPenDataUri || ''
+            extraPenDataUri: ab.extraPenDataUri || exAb.extraPenDataUri || '',
+            shawlPenDataUri: ab.shawlPenDataUri || exAb.shawlPenDataUri || ''
           };
         });
         ordMap.set(k, {
@@ -899,6 +926,19 @@
       .forEach(c => { if (c && c.id) icMap.set(String(c.id), c); });
     const mergedPhones = { ...(baseState.intercomPhones || {}), ...(imp.intercomPhones || {}) };
     const mergedReminders = { ...(baseState.weeklyReminders || {}), ...(imp.weeklyReminders || {}) };
+    const mergedTickSet = new Set([
+      ...DEFAULT_WORK_TICKS,
+      ...(Array.isArray(baseState.workTickOptions) ? baseState.workTickOptions : []),
+      ...(Array.isArray(imp.workTickOptions) ? imp.workTickOptions : [])
+    ].map(x => String(x || '').trim()).filter(Boolean));
+    const callMap = new Map();
+    [...(Array.isArray(baseState.callLogs) ? baseState.callLogs : []), ...(Array.isArray(imp.callLogs) ? imp.callLogs : [])]
+      .forEach(c => {
+        if (c && c.mobile) {
+          const k = String(c.id || ((c.calledAtMillis || 0) + '_' + c.mobile));
+          callMap.set(k, c);
+        }
+      });
 
     return ensureCatalogAndShopDefaults({
       ...def,
@@ -907,6 +947,8 @@
       staff: mergedStaff,
       tailors: mergedTailors,
       categories: mergedCats,
+      workTickOptions: [...mergedTickSet],
+      callLogs: [...callMap.values()].sort((a, b) => (Number(b.calledAtMillis) || 0) - (Number(a.calledAtMillis) || 0)).slice(0, 500),
       products: [...prodMap.values()],
       orders: [...ordMap.values()].sort(compareOrdersNewestFirst),
       retailSales: [...saleMap.values()].sort((a, b) => (b.createdAtMillis || 0) - (a.createdAtMillis || 0)),
@@ -959,6 +1001,8 @@
           staff: parsed.staff?.length ? parsed.staff : def.staff,
           tailors: parsed.tailors?.length ? parsed.tailors : def.tailors,
           categories: parsed.categories?.length ? parsed.categories : def.categories,
+          workTickOptions: Array.isArray(parsed.workTickOptions) ? parsed.workTickOptions : def.workTickOptions,
+          callLogs: Array.isArray(parsed.callLogs) ? parsed.callLogs : [],
           products: parsed.products?.length ? parsed.products : def.products,
           orders: (Array.isArray(parsed.orders) ? parsed.orders : []).sort(compareOrdersNewestFirst),
           retailSales: Array.isArray(parsed.retailSales) ? parsed.retailSales : [],
@@ -1075,8 +1119,8 @@
     return { order: o, days, formattedDate, badgeText, badgeClass };
   }
 
-  function computeOrderProgressStats() {
-    const active = db.orders.filter(o => o.status !== 'Refunded');
+  function computeOrderProgressStats(ordersSource = db.orders) {
+    const active = (ordersSource || []).filter(o => o.status !== 'Refunded');
     const completed = active.filter(o => o.status === 'Delivered').length;
     const pending = active.filter(o => o.status !== 'Delivered').length;
     const inCutting = active.filter(o => o.status === 'In Cutting').length;
@@ -1526,8 +1570,8 @@
       <div class="card" style="background:var(--crimson-soft);border:1.5px solid var(--crimson);display:flex;flex-direction:column;gap:6px;">
         <div style="color:var(--crimson-text);font-weight:900;font-size:13px;">🔔 Due Date Alert! (${stats.urgent2Days.length} ticket${stats.urgent2Days.length === 1 ? '' : 's'} ≤2 Days / Date Reached)</div>
         ${stats.urgent2Days.slice(0, 4).map(info => `
-          <div onclick="app.openDocPrintCenter('${info.order.id}', 'kot')" style="cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:8px;background:var(--white);padding:7px 10px;border-radius:8px;border:1px solid var(--crimson-border);">
-            <strong style="font-size:12px;color:var(--text);">#${esc(info.order.invoiceNo)} • ${esc(info.order.customerName)}</strong>
+          <div ${isTailorOnly() ? '' : `onclick="app.openDocPrintCenter('${info.order.id}', 'kot')"`} style="cursor:${isTailorOnly() ? 'default' : 'pointer'};display:flex;justify-content:space-between;align-items:center;gap:8px;background:var(--white);padding:7px 10px;border-radius:8px;border:1px solid var(--crimson-border);">
+            <strong style="font-size:12px;color:var(--text);">#${esc(info.order.invoiceNo)}${isTailorOnly() ? '' : ' • ' + esc(info.order.customerName)}</strong>
             <span style="font-size:11.5px;font-weight:900;color:var(--crimson-text);">${esc(info.formattedDate)} (${esc(info.badgeText)})</span>
           </div>
         `).join('')}
@@ -1547,7 +1591,7 @@
           ` : ''}
         </div>
         <div style="display:flex;justify-content:space-between;background:var(--navy);color:#fff;padding:7px 10px;border-radius:8px;font-size:11px;font-weight:900;">
-          <span>TICKET / CLIENT</span>
+          <span>${isTailorOnly() ? 'ASSIGNED TICKET' : 'TICKET / CLIENT'}</span>
           <span style="color:var(--gold);">DUE DATE</span>
         </div>
         ${rows.length === 0 ? `
@@ -1555,9 +1599,9 @@
             ${stats.pending === 0 ? 'All orders completed! No pending due dates.' : 'No pending tickets due within the next 3 days.'}
           </div>
         ` : rows.map(info => `
-          <div onclick="app.openDocPrintCenter('${info.order.id}', 'kot')" style="cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:8px;padding:7px 6px;border-bottom:1px solid var(--sand);">
+          <div ${isTailorOnly() ? '' : `onclick="app.openDocPrintCenter('${info.order.id}', 'kot')"`} style="cursor:${isTailorOnly() ? 'default' : 'pointer'};display:flex;justify-content:space-between;align-items:center;gap:8px;padding:7px 6px;border-bottom:1px solid var(--sand);">
             <div style="min-width:0;">
-              <div style="font-weight:800;font-size:12.5px;">#${esc(info.order.invoiceNo)} • ${esc(info.order.customerName)}</div>
+              <div style="font-weight:800;font-size:12.5px;">#${esc(info.order.invoiceNo)}${isTailorOnly() ? '' : ' • ' + esc(info.order.customerName)}</div>
               <div class="muted" style="font-size:11px;">${esc(info.order.status)} • ${(info.order.abayas||[]).length} pc(s)</div>
             </div>
             <div style="text-align:right;flex-shrink:0;">
@@ -1639,17 +1683,74 @@
   // ROLE HELPERS
   function isAdmin() { return activeStaff?.role === 'admin'; }
   function isCuttingMaster() { return activeStaff?.role === 'cutting_master'; }
+  function isTailorOnly() { return activeStaff?.role === 'tailor'; }
+  function isWorkshopRestricted() { return isCuttingMaster() || isTailorOnly(); }
   function getAllowedWorkspaces() {
     if (!activeStaff) return [];
-    if (activeStaff.role === 'cutting_master') return ['kot'];
+    if (activeStaff.role === 'cutting_master' || activeStaff.role === 'tailor') return ['kot'];
     if (activeStaff.role === 'admin') return ['pos', 'bespoke', 'orders', 'kot', 'dashboard', 'settings'];
     return ['pos', 'bespoke', 'orders', 'kot'];
   }
 
-  // CUSTOMER SUMMARIES & VIP TIER
+  function normalizeTailorKey(raw) {
+    return String(raw || '')
+      .trim()
+      .toLowerCase()
+      .replace(/\(.*?\)/g, ' ')
+      .replace(/\b(master|tailor|ustad)\b/g, ' ')
+      .replace(/[^a-z0-9\u0600-\u06FF]+/g, ' ')
+      .trim();
+  }
+
+  function pieceMatchesTailor(pieceTailor, staffName) {
+    const pk = normalizeTailorKey(pieceTailor);
+    const sk = normalizeTailorKey(staffName);
+    if (!pk || !sk) return false;
+    return pk === sk || pk.includes(sk) || sk.includes(pk);
+  }
+
+  function orderMatchesActiveTailor(o) {
+    if (!isTailorOnly()) return true;
+    const stName = activeStaff?.name || '';
+    return (o?.abayas || []).some(ab => pieceMatchesTailor(ab.assignedTailor, stName));
+  }
+
+  function getWorkTickOptions() {
+    const merged = new Set(DEFAULT_WORK_TICKS);
+    (Array.isArray(db?.workTickOptions) ? db.workTickOptions : []).forEach(t => {
+      const clean = String(t || '').trim();
+      if (clean) merged.add(clean);
+    });
+    return [...merged];
+  }
+
+  // CUSTOMER SUMMARIES, CALL LOG & VIP TIER
   function normalizePhone(p) {
     const digits = String(p || '').replace(/\D/g, '');
     return digits.length >= 7 ? digits.slice(-9) : digits;
+  }
+
+  function sanitizeTelHref(raw) {
+    const s = String(raw || '').trim();
+    const keepPlus = s.startsWith('+');
+    const digits = s.replace(/\D/g, '');
+    if (!digits) return '';
+    return (keepPlus ? '+' : '') + digits;
+  }
+
+  function formatCallDateTime(ms) {
+    const d = new Date(Number(ms) || Date.now());
+    return d.toLocaleString('en-US', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  }
+
+  function matchingCallLogsFor(mobile, customerName) {
+    const pk = normalizePhone(mobile);
+    const nm = String(customerName || '').trim().toLowerCase();
+    return (db?.callLogs || []).filter(log => {
+      const lp = log.normalizedDigits || normalizePhone(log.mobile);
+      if (pk && lp) return lp === pk;
+      return !!(nm && String(log.customerName || '').trim().toLowerCase() === nm);
+    }).sort((a, b) => (Number(b.calledAtMillis) || 0) - (Number(a.calledAtMillis) || 0));
   }
 
   function sanitizePhoneForWa(raw) {
@@ -1805,6 +1906,7 @@
         </div>
       ` : weeklyPending.map(info => {
         const o = info.order;
+        const lastCall = matchingCallLogsFor(o.mobile, o.customerName)[0];
         const lastStr = info.lastReminderSentAtMillis
           ? new Date(info.lastReminderSentAtMillis).toLocaleDateString('en-US', { day: '2-digit', month: 'short' })
           : '';
@@ -1824,6 +1926,7 @@
                 </div>
                 <div style="font-weight:800;margin-top:3px;">${esc(o.customerName)} • <span class="muted">${esc(o.mobile || '-')}</span></div>
                 <div class="muted" style="font-size:11px;">Due: ${esc(info.formattedDueDate)} • ${(o.abayas||[]).length} piece(s)</div>
+                ${lastCall ? `<div style="font-size:10.5px;font-weight:800;color:var(--emerald-text);margin-top:2px;">📞 Last Call: ${esc(lastCall.dateTimeDisplay)}${lastCall.calledBy ? ' • ' + esc(lastCall.calledBy) : ''}</div>` : ''}
               </div>
               <div style="text-align:right;">
                 <div style="font-size:14px;font-weight:900;color:var(--crimson);">Bal: ${money(o.balanceDue)}</div>
@@ -1832,7 +1935,8 @@
             </div>
             <div>${remBadge}</div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;border-top:1px solid var(--sand);padding-top:8px;">
-              <button class="btn btn-sm ${info.reminderNeedsSending ? 'btn-emerald' : 'btn-outline-emerald'}" style="flex:1;min-width:190px;" onclick="app.sendWeeklyPendingWa('${o.id}')">
+              <button class="btn btn-sm btn-emerald" onclick="app.callCustomer('${esc(o.customerName)}','${esc(o.mobile)}','${esc(o.invoiceNo)}')">📞 Call</button>
+              <button class="btn btn-sm ${info.reminderNeedsSending ? 'btn-gold' : 'btn-outline-emerald'}" style="flex:1;min-width:170px;" onclick="app.sendWeeklyPendingWa('${o.id}')">
                 🔔 ${info.reminderNeedsSending ? 'Send Weekly WA Reminder (EN+AR)' : 'Send Again (EN+AR)'}
               </button>
               <button class="btn btn-sm btn-outline-blue" onclick="app.openDocPrintCenter('${o.id}', 'customer')">🖨 Docs / Print</button>
@@ -2355,15 +2459,21 @@
       tailorPieceRate: tailor.pieceRate,
       sheilaLength: '200',
       sheilaWidth: '55',
+      shawlSadaWork: false,
+      shawlWorkSide: false,
       notes: '',
+      drawingNotes: '',
+      workTags: [],
       status: 'In Cutting',
-      length: '', chest: '', waist: '', hip: '', sleeve: '', armhole: '', neckShoulder: '',
+      length: '', sleeve: '', armhole: '', sleeveEnd: '', chest: '', hip: '', tapClose: '', neckShoulder: '', customBox: '', waist: '',
       photoDataUri: '',
       sketchBaseDataUri: '',
       modelPenDataUri: '',
       modelFlatDataUri: '',
       extraPenDataUri: '',
-      extraFlatDataUri: ''
+      extraFlatDataUri: '',
+      shawlPenDataUri: '',
+      shawlFlatDataUri: ''
     };
   }
 
@@ -2371,7 +2481,7 @@
     return {
       invoiceNo: formatFfInvoiceNo(resolveNextOrderNumber(overrideNextNumber)),
       orderDate: todayIsoDate(),
-      dueDate: addDaysIso(5),
+      dueDate: addDaysIso(10),
       staff: activeStaff?.name || 'Mubarak',
       customerName: '',
       mobile: '',
@@ -2627,6 +2737,7 @@
           mappedAbayas = rawAbayas.map((a, idx) => {
             const mObj = (a.m && typeof a.m === 'object') ? a.m : a;
             const exAb = existing?.abayas?.[idx] || {};
+            const parsedTags = parseJsonArrayField(a.workTags);
             return {
               id: a.id || exAb.id || ('ab_c_' + idx),
               modelNumber: a.modelNumber || a.model || exAb.modelNumber || 'CUSTOM',
@@ -2638,21 +2749,30 @@
               tailorPieceRate: Number(a.tailorPieceRate) || exAb.tailorPieceRate || 45,
               sheilaLength: a.sheilaLength || exAb.sheilaLength || '200',
               sheilaWidth: a.sheilaWidth || exAb.sheilaWidth || '55',
+              shawlSadaWork: Boolean(a.shawlSadaWork ?? exAb.shawlSadaWork),
+              shawlWorkSide: Boolean(a.shawlWorkSide ?? exAb.shawlWorkSide),
               notes: a.notes || exAb.notes || '',
+              drawingNotes: a.drawingNotes || exAb.drawingNotes || '',
+              workTags: parsedTags.length ? parsedTags : (Array.isArray(exAb.workTags) ? exAb.workTags : []),
               status: a.status || mergedStatus,
               length: mObj.length ?? mObj.len ?? exAb.length ?? '',
-              chest: mObj.chest ?? exAb.chest ?? '',
-              waist: mObj.waist ?? exAb.waist ?? '',
-              hip: mObj.hip ?? exAb.hip ?? '',
               sleeve: mObj.sleeve ?? exAb.sleeve ?? '',
               armhole: mObj.armhole ?? exAb.armhole ?? '',
+              sleeveEnd: mObj.sleeveEnd ?? exAb.sleeveEnd ?? '',
+              chest: mObj.chest ?? exAb.chest ?? '',
+              hip: mObj.hip ?? exAb.hip ?? '',
+              tapClose: mObj.tapClose ?? exAb.tapClose ?? '',
               neckShoulder: mObj.neckShoulder ?? exAb.neckShoulder ?? '',
+              customBox: mObj.customBox ?? mObj.blankBox ?? exAb.customBox ?? '',
+              waist: mObj.waist ?? exAb.waist ?? '',
               photoDataUri: toDataUriJpeg(a.photoB64) || exAb.photoDataUri || '',
               modelFlatDataUri: toDataUriJpeg(a.sketchB64) || exAb.modelFlatDataUri || '',
               extraFlatDataUri: toDataUriJpeg(a.extraB64) || exAb.extraFlatDataUri || '',
+              shawlFlatDataUri: toDataUriJpeg(a.shawlB64) || exAb.shawlFlatDataUri || '',
               sketchBaseDataUri: exAb.sketchBaseDataUri || '',
               modelPenDataUri: exAb.modelPenDataUri || '',
-              extraPenDataUri: exAb.extraPenDataUri || ''
+              extraPenDataUri: exAb.extraPenDataUri || '',
+              shawlPenDataUri: exAb.shawlPenDataUri || ''
             };
           });
         } else if (!mappedAbayas.length && obj.models) {
@@ -2672,7 +2792,7 @@
           invoiceNo: inv,
           dateIso: obj.date || obj.createdAt || existing?.dateIso || new Date().toISOString(),
           createdAtMillis: existing?.createdAtMillis || (Number(obj.createdAtMillis) || Date.parse(obj.date || obj.createdAt) || 0),
-          dueDate: obj.dueDate || obj.deliveryDate || existing?.dueDate || addDaysIso(5),
+          dueDate: obj.dueDate || obj.deliveryDate || existing?.dueDate || addDaysIso(10),
           customerName: obj.customerName || obj.customer || existing?.customerName || 'Walk-in Client',
           mobile: obj.mobile || obj.phone || existing?.mobile || '',
           staff: obj.staff || existing?.staff || 'Staff',
@@ -2770,19 +2890,23 @@
   function orderToCloudPayload(o) {
     const abList = o.abayas || [];
     const perPieceBudget = Math.max(3000, Math.min(32000, Math.floor(38000 / Math.max(1, abList.length))));
-    const sketchBudget = Math.max(2500, Math.min(13000, Math.floor(perPieceBudget * 0.38)));
-    const extraBudget = Math.max(2500, Math.min(13000, Math.floor(perPieceBudget * 0.38)));
-    const photoBudget = Math.max(1600, Math.min(9000, Math.floor(perPieceBudget * 0.24)));
+    const sketchBudget = Math.max(2200, Math.min(11500, Math.floor(perPieceBudget * 0.34)));
+    const extraBudget = Math.max(2200, Math.min(11500, Math.floor(perPieceBudget * 0.34)));
+    const shawlBudget = Math.max(1600, Math.min(8500, Math.floor(perPieceBudget * 0.22)));
+    const photoBudget = Math.max(1500, Math.min(8000, Math.floor(perPieceBudget * 0.20)));
 
     const abayasPayload = abList.map(a => {
       const mObj = {
         length: a.length || '',
-        chest: a.chest || '',
-        waist: a.waist || '',
-        hip: a.hip || '',
         sleeve: a.sleeve || '',
         armhole: a.armhole || '',
-        neckShoulder: a.neckShoulder || ''
+        sleeveEnd: a.sleeveEnd || '',
+        chest: a.chest || '',
+        hip: a.hip || '',
+        tapClose: a.tapClose || '',
+        neckShoulder: a.neckShoulder || '',
+        customBox: a.customBox || '',
+        waist: a.waist || ''
       };
       const item = {
         modelNumber: a.modelNumber,
@@ -2794,7 +2918,11 @@
         tailorPieceRate: a.tailorPieceRate,
         sheilaLength: a.sheilaLength,
         sheilaWidth: a.sheilaWidth,
+        shawlSadaWork: Boolean(a.shawlSadaWork),
+        shawlWorkSide: Boolean(a.shawlWorkSide),
         notes: a.notes,
+        drawingNotes: a.drawingNotes || '',
+        workTags: Array.isArray(a.workTags) ? a.workTags : [],
         status: a.status,
         m: mObj,
         ...mObj
@@ -2802,9 +2930,11 @@
       const pB64 = stripDataUriPrefix(a.photoDataUri, photoBudget);
       const sB64 = stripDataUriPrefix(a.modelFlatDataUri || a.sketchBaseDataUri, sketchBudget);
       const eB64 = stripDataUriPrefix(a.extraFlatDataUri, extraBudget);
+      const shB64 = stripDataUriPrefix(a.shawlFlatDataUri, shawlBudget);
       if (pB64) item.photoB64 = pB64;
       if (sB64) item.sketchB64 = sB64;
       if (eB64) item.extraB64 = eB64;
+      if (shB64) item.shawlB64 = shB64;
       return item;
     });
 
@@ -2959,9 +3089,9 @@
     document.getElementById('hdr-shop-name').textContent = db.shop.name;
     document.getElementById('hdr-staff-sub').textContent = `${db.shop.nameAr} • ${activeStaff.name} (${activeStaff.roleLabel})`;
     document.getElementById('hdr-avatar-btn').textContent = activeStaff.avatar || activeStaff.name[0] || 'K';
-    document.getElementById('hdr-clients-btn')?.classList.toggle('hidden', isCuttingMaster());
+    document.getElementById('hdr-clients-btn')?.classList.toggle('hidden', isWorkshopRestricted());
     document.getElementById('hdr-add-model-btn').classList.toggle('hidden', !isAdmin());
-    document.getElementById('hdr-barcodes-btn').classList.toggle('hidden', isCuttingMaster());
+    document.getElementById('hdr-barcodes-btn').classList.toggle('hidden', isWorkshopRestricted());
     applyTheme(isDarkTheme(), false);
     renderNotifUi();
   }
@@ -2969,13 +3099,14 @@
   function renderNav() {
     const allowed = getAllowedWorkspaces();
     const pendingOrd = db.orders.filter(o => o.status !== 'Delivered' && o.status !== 'Refunded').length;
-    const kotPending = db.orders.filter(o => o.status === 'In Cutting' || o.status === 'In Stitching').length;
+    const kotSource = isTailorOnly() ? db.orders.filter(orderMatchesActiveTailor) : db.orders;
+    const kotPending = kotSource.filter(o => o.status === 'In Cutting' || o.status === 'In Stitching').length;
 
     const meta = {
       pos: { icon: '🛍', label: 'POS' },
       bespoke: { icon: '✂', label: 'Bespoke' },
       orders: { icon: '🧾', label: 'Orders', badge: pendingOrd },
-      kot: { icon: '🪡', label: 'Cutting KOT', badge: kotPending },
+      kot: { icon: '🪡', label: isTailorOnly() ? 'My Jobs' : 'Cutting KOT', badge: kotPending },
       dashboard: { icon: '📊', label: 'Reports' },
       settings: { icon: '⚙', label: 'Settings' }
     };
@@ -3036,9 +3167,9 @@
       return catOk && qOk;
     });
 
-    const net = cart.reduce((s, c) => s + c.price * c.qty, 0);
-    const vat = net * 0.05;
-    const gross = net + vat;
+    const gross = round2(cart.reduce((s, c) => s + (Number(c.price) || 0) * c.qty, 0));
+    const net = round2(gross / 1.05);
+    const vat = round2(gross - net);
 
     container.innerHTML = `
       <div class="pos-layout">
@@ -3049,7 +3180,8 @@
                 placeholder="Search ready-made / Sada or scan barcode (Enter)..." />
               <button class="btn btn-blue" onclick="app.openScannerModal()">📷 Scan Barcode</button>
               <button class="btn btn-outline" onclick="app.openPosBillsModal()">🧾 Bills (${db.retailSales.length})</button>
-              ${isAdmin() ? `<button class="btn btn-sm btn-outline-gold" onclick="app.openProductEditor(null, '', 'cat_readymade')">+ Ready-Made</button>` : ''}
+              <button class="btn btn-sm btn-outline-blue" onclick="app.openAddCategoryPrompt('pos')">+ Category</button>
+              ${isAdmin() ? `<button class="btn btn-sm btn-outline-gold" onclick="app.openProductEditor(null, '', '${posCatId !== 'all' ? esc(posCatId) : 'cat_readymade'}')">+ Ready-Made</button>` : ''}
             </div>
             <div class="pill-row" style="margin-top:10px;">
               <button class="pill ${posCatId === 'all' ? 'active' : ''}" onclick="app.setPosCat('all')">All Ready-Made (${posProducts.length})</button>
@@ -3060,7 +3192,9 @@
           </div>
 
           <div class="product-grid">
-            ${filtered.map(p => `
+            ${filtered.map(p => {
+              const inclPrice = round2((Number(p.sellPrice) || 0) * 1.05);
+              return `
               <div class="prod-card" onclick="app.addToCart('${p.id}')">
                 <div class="prod-thumb">
                   ${p.imageDataUri ? `<img src="${p.imageDataUri}" alt="${esc(p.name)}"/>` : `<span class="muted">No Image</span>`}
@@ -3072,11 +3206,14 @@
                 <div style="font-weight:800;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(p.name)}</div>
                 <div class="muted" style="font-size:11px;">${esc(p.fabric)}</div>
                 <div style="display:flex;justify-content:space-between;align-items:center;margin-top:auto;padding-top:4px;">
-                  <span style="font-weight:900;color:var(--gold-dark);font-size:13px;">${money(p.sellPrice)}</span>
+                  <div>
+                    <div style="font-weight:900;color:var(--gold-dark);font-size:13px;">${money(inclPrice)}</div>
+                    <div style="font-size:9.5px;color:var(--emerald-text);font-weight:700;">Incl. 5% VAT</div>
+                  </div>
                   <button class="btn btn-sm btn-outline-blue" onclick="event.stopPropagation();app.openBarcodePrinter('${p.id}')">Tag</button>
                 </div>
               </div>
-            `).join('') || `<div class="card muted" style="grid-column:1/-1;text-align:center;padding:24px;">No ready-made POS items found. Add Sada / Ready-Made, Clothing, or Accessories items (bespoke model abayas stay in Bespoke Orders).</div>`}
+            `; }).join('') || `<div class="card muted" style="grid-column:1/-1;text-align:center;padding:24px;">No ready-made POS items found. Add Sada / Ready-Made or custom categories (bespoke model abayas stay in Bespoke Orders).</div>`}
           </div>
         </div>
 
@@ -3090,7 +3227,7 @@
               <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px;background:var(--ivory);border-radius:10px;border:1px solid var(--sand);">
                 <div style="min-width:0;flex:1;">
                   <div style="font-weight:800;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(c.name)}</div>
-                  <div class="muted" style="font-size:11px;">${esc(c.modelNumber)} • ${money(c.price)}</div>
+                  <div class="muted" style="font-size:11px;">${esc(c.modelNumber)} • ${money(c.price)} (Incl. VAT)</div>
                 </div>
                 <div style="display:flex;align-items:center;gap:6px;">
                   <button class="btn btn-sm btn-outline" onclick="app.changeCartQty('${c.productId}', -1)">-</button>
@@ -3103,10 +3240,10 @@
           </div>
 
           <div style="border-top:1px solid var(--sand);padding-top:10px;display:flex;flex-direction:column;gap:5px;">
-            <div style="display:flex;justify-content:space-between;"><span class="muted">Subtotal (Excl. VAT)</span><strong>${money(net)}</strong></div>
-            <div style="display:flex;justify-content:space-between;"><span class="muted">UAE 5% VAT</span><strong>${money(vat)}</strong></div>
+            <div style="display:flex;justify-content:space-between;"><span class="muted">Taxable Net (Excl. VAT)</span><strong>${money(net)}</strong></div>
+            <div style="display:flex;justify-content:space-between;"><span class="muted">Included UAE 5% VAT</span><strong>${money(vat)}</strong></div>
             <div style="display:flex;justify-content:space-between;font-size:16px;padding-top:4px;border-top:1px dashed var(--sand);">
-              <strong>Gross Total</strong><strong style="color:var(--gold-dark);">${money(gross)}</strong>
+              <strong>Total (Incl. 5% VAT)</strong><strong style="color:var(--gold-dark);">${money(gross)}</strong>
             </div>
           </div>
 
@@ -3225,22 +3362,61 @@
               </div>
             </div>
 
-            <div class="grid-4">
+            <div class="grid-2">
               <div class="field"><label>Stitching Rate (AED • Incl. 5% VAT)</label><input type="number" class="input" value="${ab.price}" oninput="app.updateAbayaNum(${idx}, 'price', this.value)"/></div>
-              <div class="field"><label>Sheila Length</label><input class="input" value="${esc(ab.sheilaLength)}" oninput="app.updateAbaya(${idx}, 'sheilaLength', this.value)"/></div>
-              <div class="field"><label>Sheila Width</label><input class="input" value="${esc(ab.sheilaWidth)}" oninput="app.updateAbaya(${idx}, 'sheilaWidth', this.value)"/></div>
               <div class="field"><label>Work Notes</label><input class="input" value="${esc(ab.notes)}" placeholder="Beading, piping, zip..." oninput="app.updateAbaya(${idx}, 'notes', this.value)"/></div>
             </div>
 
             <div>
-              <div style="font-size:11px;font-weight:800;color:var(--muted);margin-bottom:5px;">7 UAE MEASUREMENTS (INCHES)</div>
-              <div class="grid-4">
+              <div style="font-size:11px;font-weight:800;color:var(--muted);margin-bottom:5px;">9 UAE MEASUREMENTS (INCHES)</div>
+              <div class="grid-measure-9">
                 ${[
-                  ['length', 'Length'], ['chest', 'Chest'], ['waist', 'Waist'], ['hip', 'Hip'],
-                  ['sleeve', 'Sleeve'], ['armhole', 'Armhole'], ['neckShoulder', 'Neck / Shoulder']
-                ].map(([k, lbl]) => `
-                  <div class="field"><label>${lbl}</label><input class="input" value="${esc(ab[k])}" placeholder='"' oninput="app.updateAbaya(${idx}, '${k}', this.value)"/></div>
+                  ['length', '1. Full Length', '"'],
+                  ['sleeve', '2. Sleeve Length', '"'],
+                  ['armhole', '3. Regal', '"'],
+                  ['sleeveEnd', '4. Sleeve Opening', '"'],
+                  ['chest', '5. Chest', '"'],
+                  ['hip', '6. Hip', '"'],
+                  ['tapClose', '7. Bottom', '"'],
+                  ['neckShoulder', '8. Neck', '"'],
+                  ['customBox', '9.', '']
+                ].map(([k, lbl, ph]) => `
+                  <div class="field"><label>${lbl}</label><input class="input" value="${esc(ab[k] || '')}" placeholder="${ph}" oninput="app.updateAbaya(${idx}, '${k}', this.value)"/></div>
                 `).join('')}
+              </div>
+            </div>
+
+            <!-- Sheila / Shawl Details & Plain Drawing Canvas -->
+            <div style="background:var(--ivory);border:1px solid var(--sand);border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:8px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;">
+                <div style="font-size:11.5px;font-weight:900;color:var(--text);">SHAWL / SHEILA SPECIFICATIONS &amp; PLAIN DRAWING</div>
+                <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;">
+                  <label style="display:flex;align-items:center;gap:5px;font-size:12px;font-weight:800;cursor:pointer;">
+                    <input type="checkbox" ${ab.shawlSadaWork ? 'checked' : ''} onchange="app.updateAbayaBool(${idx}, 'shawlSadaWork', this.checked)"/>
+                    <span>Sada Work</span>
+                  </label>
+                  <label style="display:flex;align-items:center;gap:5px;font-size:12px;font-weight:800;cursor:pointer;">
+                    <input type="checkbox" ${ab.shawlWorkSide ? 'checked' : ''} onchange="app.updateAbayaBool(${idx}, 'shawlWorkSide', this.checked)"/>
+                    <span>Work Side</span>
+                  </label>
+                </div>
+              </div>
+              <div class="grid-3" style="align-items:start;">
+                <div style="display:flex;flex-direction:column;gap:8px;">
+                  <div class="field"><label>Sheila Length</label><input class="input" value="${esc(ab.sheilaLength)}" oninput="app.updateAbaya(${idx}, 'sheilaLength', this.value)"/></div>
+                  <div class="field"><label>Sheila Width</label><input class="input" value="${esc(ab.sheilaWidth)}" oninput="app.updateAbaya(${idx}, 'sheilaWidth', this.value)"/></div>
+                </div>
+                <div class="draw-box" style="grid-column:span 2;">
+                  <div style="padding:7px 10px;font-size:11.5px;font-weight:800;background:var(--white);border-bottom:1px solid var(--sand);display:flex;justify-content:space-between;align-items:center;">
+                    <span>Plain Shawl Drawing (Sheila)</span>
+                    <button class="btn btn-sm btn-outline" onclick="app.openFullCanvas(${idx}, 'shawl')">⤢ Expand</button>
+                  </div>
+                  <div class="draw-canvas-wrap" data-pad="shawl-${idx}" style="max-height:220px;">
+                    <canvas class="bg-canvas" id="bg-shawl-${idx}"></canvas>
+                    <canvas class="fg-canvas" id="fg-shawl-${idx}"></canvas>
+                  </div>
+                  <div class="draw-toolbar" id="tb-shawl-${idx}"></div>
+                </div>
               </div>
             </div>
 
@@ -3291,6 +3467,24 @@
                 <div class="draw-toolbar" id="tb-extra-${idx}"></div>
               </div>
             </div>
+
+            <!-- Work Type Tick Marks & Drawing Notes Below Drawings -->
+            <div style="background:var(--ivory);border:1px solid var(--sand);border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:8px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;">
+                <div style="font-size:11.5px;font-weight:900;color:var(--text);">WORK TYPE TICK MARKS (SELECT MULTIPLE)</div>
+                <button type="button" class="btn btn-sm btn-outline-blue" onclick="app.openAddWorkTickPrompt(${idx})">+ Add Option</button>
+              </div>
+              <div class="pill-row">
+                ${getWorkTickOptions().map(opt => {
+                  const selected = Array.isArray(ab.workTags) && ab.workTags.includes(opt);
+                  return `<button type="button" class="pill gold ${selected ? 'active' : ''}" onclick="app.toggleAbayaWorkTag(${idx}, '${esc(opt)}')">${selected ? '☑ ' : '☐ '}${esc(opt)}</button>`;
+                }).join('')}
+              </div>
+              <div class="field">
+                <label>Drawing Notes (Below Drawing)</label>
+                <input class="input" value="${esc(ab.drawingNotes || '')}" placeholder="Write embroidery / TT / HW / lace / tailor drawing details..." oninput="app.updateAbaya(${idx}, 'drawingNotes', this.value)"/>
+              </div>
+            </div>
           </div>
         `).join('')}
 
@@ -3326,6 +3520,7 @@
     bespokeDraft.abayas.forEach((_, idx) => {
       initLayeredPad(idx, 'model');
       initLayeredPad(idx, 'extra');
+      initLayeredPad(idx, 'shawl');
     });
   }
 
@@ -3398,6 +3593,8 @@
 
     if (kind === 'extra') {
       drawAbayaOutlineGuide(bgCtx, S);
+    } else if (kind === 'shawl') {
+      drawShawlOutlineGuide(bgCtx, S);
     } else if (ab.sketchBaseDataUri) {
       const img = new Image();
       img.onload = () => {
@@ -3409,7 +3606,7 @@
     }
 
     const fgCtx = fgCanvas.getContext('2d');
-    const penUri = kind === 'model' ? ab.modelPenDataUri : ab.extraPenDataUri;
+    const penUri = kind === 'model' ? ab.modelPenDataUri : (kind === 'shawl' ? ab.shawlPenDataUri : ab.extraPenDataUri);
     if (penUri) {
       const pImg = new Image();
       pImg.onload = () => {
@@ -3430,6 +3627,9 @@
       if (kind === 'model') {
         ab.modelPenDataUri = pen;
         ab.modelFlatDataUri = flatJpg;
+      } else if (kind === 'shawl') {
+        ab.shawlPenDataUri = pen;
+        ab.shawlFlatDataUri = flatJpg;
       } else {
         ab.extraPenDataUri = pen;
         ab.extraFlatDataUri = flatJpg;
@@ -3730,6 +3930,30 @@
     ctx.restore();
   }
 
+  function drawShawlOutlineGuide(ctx, S) {
+    ctx.save();
+    ctx.strokeStyle = '#94A3B8';
+    ctx.lineWidth = 2.4;
+    ctx.strokeRect(S * 0.16, S * 0.14, S * 0.68, S * 0.72);
+    ctx.strokeStyle = '#CBD5E1';
+    ctx.lineWidth = 1.8;
+    ctx.setLineDash([6, 6]);
+    ctx.beginPath();
+    ctx.moveTo(S * 0.16, S * 0.25);
+    ctx.lineTo(S * 0.84, S * 0.25);
+    ctx.moveTo(S * 0.16, S * 0.75);
+    ctx.lineTo(S * 0.84, S * 0.75);
+    ctx.moveTo(S * 0.50, S * 0.14);
+    ctx.lineTo(S * 0.50, S * 0.86);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = '#94A3B8';
+    ctx.font = `bold ${Math.round(S * 0.036)}px sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.fillText('SHAWL / SHEILA', S * 0.50, S * 0.10);
+    ctx.restore();
+  }
+
   // ==================== 3. ORDERS & VIP CLIENTS ====================
   function renderOrders(container) {
     const q = ordersSearch.trim().toLowerCase();
@@ -3802,6 +4026,7 @@
             const tier = getVipTierFor(o.customerName, o.mobile);
             const isRef = o.status === 'Refunded';
             const dInfo = evaluateOrderDue(o);
+            const lastCall = matchingCallLogsFor(o.mobile, o.customerName)[0];
             const stBadge = o.status === 'Delivered' ? 'badge-emerald' : o.status === 'Ready Pickup' ? 'badge-gold' : isRef ? 'badge-crimson' : 'badge-blue';
             return `
               <div class="card ${isRef ? '' : 'gold-border'}" style="display:flex;flex-direction:column;gap:8px;">
@@ -3815,6 +4040,7 @@
                     </div>
                     <div style="font-weight:800;margin-top:2px;">${esc(o.customerName)} • <span class="muted">${esc(o.mobile)}</span></div>
                     <div class="muted" style="font-size:11px;">Due: ${esc(o.dueDate)} • ${(o.abayas||[]).length} piece(s) • Staff: ${esc(o.staff)}</div>
+                    ${lastCall ? `<div style="font-size:10.5px;font-weight:800;color:var(--emerald-text);margin-top:2px;">📞 Last Call: ${esc(lastCall.dateTimeDisplay)}${lastCall.calledBy ? ' • ' + esc(lastCall.calledBy) : ''}</div>` : ''}
                   </div>
                   <div style="text-align:right;">
                     <div style="font-size:15px;font-weight:900;color:${isRef ? 'var(--crimson-text)' : 'var(--gold-text)'};">${money(o.grossTotal)}</div>
@@ -3824,6 +4050,7 @@
                 </div>
 
                 <div style="display:flex;gap:6px;flex-wrap:wrap;border-top:1px solid var(--sand);padding-top:8px;">
+                  <button class="btn btn-sm btn-emerald" onclick="app.callCustomer('${esc(o.customerName)}','${esc(o.mobile)}','${esc(o.invoiceNo)}')">📞 Call</button>
                   <button class="btn btn-sm btn-blue" onclick="app.openDocPrintCenter('${o.id}', 'customer')">🖨 3-in-1 Docs / PDF</button>
                   <button class="btn btn-sm ${o.status === 'Ready Pickup' ? 'btn-gold' : 'btn-outline-emerald'}" onclick="app.whatsappCustomerStatus('${o.id}')">📲 ${o.status === 'Ready Pickup' ? 'WA Ready ✨' : o.status === 'Delivered' ? 'WA Receipt' : 'WA Status'}</button>
                   ${(!isRef && o.status !== 'Delivered') ? `<button class="btn btn-sm btn-outline-gold" onclick="app.whatsappDueReminder('${o.id}')">⏰ Reminder</button>` : ''}
@@ -3837,7 +4064,9 @@
             `;
           }).join('') || `<div class="card muted" style="text-align:center;padding:30px;">No bespoke orders match your filter.</div>`
         ) : (
-          filteredClients.map(c => `
+          filteredClients.map(c => {
+            const lastCall = matchingCallLogsFor(c.mobile, c.customerName)[0];
+            return `
             <div class="card" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;cursor:pointer;" onclick="app.openCustomerDetail('${esc(c.key)}')">
               <div>
                 <div style="display:flex;align-items:center;gap:6px;">
@@ -3846,13 +4075,15 @@
                 </div>
                 <div class="muted">${esc(c.mobile)} • Last Order #${esc(c.lastInvoiceNo)}</div>
                 <div class="muted" style="font-size:11px;">${c.totalOrders} orders • ${c.totalAbayas} abayas • Spend ${money(c.totalSpent)}</div>
+                ${lastCall ? `<div style="font-size:10.5px;font-weight:800;color:var(--emerald-text);margin-top:2px;">📞 Last Call: ${esc(lastCall.dateTimeDisplay)}</div>` : ''}
               </div>
               <div style="display:flex;gap:6px;">
+                <button class="btn btn-sm btn-emerald" onclick="event.stopPropagation();app.callCustomer('${esc(c.customerName)}','${esc(c.mobile)}','${esc(c.lastInvoiceNo)}')">📞 Call</button>
                 <button class="btn btn-sm btn-gold" onclick="event.stopPropagation();app.startOrderForCustomer('${esc(c.key)}')">+ New Order</button>
                 <button class="btn btn-sm btn-outline-blue" onclick="event.stopPropagation();app.openCustomerDetail('${esc(c.key)}')">Details</button>
               </div>
             </div>
-          `).join('') || `<div class="card muted" style="text-align:center;padding:30px;">No clients yet. Submit a bespoke order to register clients &amp; VIP tracking.</div>`
+          `; }).join('') || `<div class="card muted" style="text-align:center;padding:30px;">No clients yet. Submit a bespoke order to register clients &amp; VIP tracking.</div>`
         )}
       </div>
     `;
@@ -3867,11 +4098,14 @@
     }
   }
 
-  // ==================== 4. CUTTING MASTER KOT (ZERO PRICES) ====================
+  // ==================== 4. CUTTING MASTER & TAILOR KOT (ZERO PRICES) ====================
   function renderKot(container) {
     const q = kotSearch.trim().toLowerCase();
-    const kotDueStats = computeOrderProgressStats();
-    const list = [...db.orders].sort(compareOrdersNewestFirst).filter(o => {
+    const tailorMode = isTailorOnly();
+    const restricted = isWorkshopRestricted();
+    const scopedOrders = tailorMode ? db.orders.filter(orderMatchesActiveTailor) : db.orders;
+    const kotDueStats = computeOrderProgressStats(scopedOrders);
+    const list = [...scopedOrders].sort(compareOrdersNewestFirst).filter(o => {
       if (o.status === 'Refunded') return false;
       let stOk = true;
       if (kotFilter === 'Active') stOk = (o.status === 'In Cutting' || o.status === 'In Stitching' || o.status === 'Ready Pickup');
@@ -3879,7 +4113,7 @@
         const dInfo = evaluateOrderDue(o);
         stOk = !!(dInfo && dInfo.days <= 3);
       } else if (kotFilter !== 'All') stOk = o.status === kotFilter;
-      const qOk = !q || o.invoiceNo.toLowerCase().includes(q) || o.customerName.toLowerCase().includes(q);
+      const qOk = !q || o.invoiceNo.toLowerCase().includes(q) || (!tailorMode && o.customerName.toLowerCase().includes(q));
       return stOk && qOk;
     });
 
@@ -3889,8 +4123,8 @@
 
         <div class="card navy-hero" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
           <div>
-            <div style="font-size:16px;font-weight:900;color:var(--gold);">Cutting Master KOT Queue (Zero Prices)</div>
-            <div style="font-size:11.5px;color:var(--gold-light);">Live Atelier Measurements, Photos &amp; Drawings</div>
+            <div style="font-size:16px;font-weight:900;color:var(--gold);">${tailorMode ? `Tailor Workspace • ${esc(activeStaff?.name || 'Tailor')}` : 'Cutting Master KOT Queue (Zero Prices)'}</div>
+            <div style="font-size:11.5px;color:var(--gold-light);">${tailorMode ? 'Only Assigned Orders • Measurements, Shawl &amp; Drawings Only (Zero Prices / Zero Customer Mobile)' : 'Live Atelier Measurements, Photos &amp; Drawings'}</div>
           </div>
           <div style="display:flex;gap:6px;">
             <button class="btn btn-sm btn-gold" onclick="app.testBell()">🔔 Bell</button>
@@ -3899,7 +4133,7 @@
         </div>
 
         <div class="card">
-          <input id="kot-search-inp" class="input" value="${esc(kotSearch)}" placeholder="Search Invoice # or Client Name..." />
+          <input id="kot-search-inp" class="input" value="${esc(kotSearch)}" placeholder="${tailorMode ? 'Search Assigned Invoice #...' : 'Search Invoice # or Client Name...'}" />
           <div class="pill-row" style="margin-top:8px;">
             ${[
               ['Active', `All Active (${kotDueStats.pending})`],
@@ -3907,7 +4141,7 @@
               ['In Cutting', `Pending (${kotDueStats.inCutting})`],
               ['In Stitching', `Processing (${kotDueStats.inStitching})`],
               ['Ready Pickup', `Ready (${kotDueStats.ready})`],
-              ['All', `All (${db.orders.length})`]
+              ['All', `All (${scopedOrders.length})`]
             ].map(([f, lbl]) => `
               <button class="pill ${kotFilter === f ? 'active' : ''}" onclick="app.setKotFilter('${f}')">${lbl}</button>
             `).join('')}
@@ -3916,6 +4150,9 @@
 
         ${list.map(o => {
           const dInfo = evaluateOrderDue(o);
+          const visiblePieces = tailorMode
+            ? (o.abayas || []).map((ab, idx) => ({ ab, idx })).filter(pair => pieceMatchesTailor(pair.ab.assignedTailor, activeStaff?.name))
+            : (o.abayas || []).map((ab, idx) => ({ ab, idx }));
           return `
           <div class="card gold-border" style="display:flex;flex-direction:column;gap:10px;">
             <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
@@ -3925,31 +4162,43 @@
                   <span class="badge badge-blue">${esc(o.status)}</span>
                   ${dInfo ? `<span class="badge ${dInfo.badgeClass}">Due ${esc(dInfo.formattedDate)} • ${esc(dInfo.badgeText)}</span>` : ''}
                 </div>
-                <div style="font-weight:800;">${esc(o.customerName)} • Due Date: ${esc(o.dueDate || '-')}</div>
+                <div style="font-weight:800;">${tailorMode ? `Assigned Pieces: ${visiblePieces.length}` : esc(o.customerName)} • Due Date: ${esc(o.dueDate || '-')}</div>
               </div>
               <div style="display:flex;gap:6px;flex-wrap:wrap;">
                 ${o.status === 'In Cutting' ? `<button class="btn btn-sm btn-blue" onclick="app.advanceStatus('${o.id}', 'In Stitching')">Start Stitching</button>` : ''}
                 ${(o.status === 'In Cutting' || o.status === 'In Stitching') ? `<button class="btn btn-sm btn-emerald" onclick="app.advanceStatus('${o.id}', 'Ready Pickup')">Mark Ready</button>` : ''}
-                ${!isCuttingMaster() ? `<button class="btn btn-sm ${o.status === 'Ready Pickup' ? 'btn-gold' : 'btn-outline-emerald'}" onclick="app.whatsappCustomerStatus('${o.id}')">📲 ${o.status === 'Ready Pickup' ? 'WA Ready ✨' : 'WA Status'}</button>` : ''}
-                <button class="btn btn-sm btn-outline" onclick="app.openDocPrintCenter('${o.id}', 'kot')">🖨 Gate Pass</button>
+                ${!restricted ? `<button class="btn btn-sm ${o.status === 'Ready Pickup' ? 'btn-gold' : 'btn-outline-emerald'}" onclick="app.whatsappCustomerStatus('${o.id}')">📲 ${o.status === 'Ready Pickup' ? 'WA Ready ✨' : 'WA Status'}</button>` : ''}
+                ${!tailorMode ? `<button class="btn btn-sm btn-outline" onclick="app.openDocPrintCenter('${o.id}', 'kot')">🖨 Gate Pass</button>` : ''}
               </div>
             </div>
 
-            ${(o.abayas || []).map((ab, idx) => `
+            ${visiblePieces.map(({ ab, idx }) => `
               <div style="background:var(--ivory);border:1px solid var(--sand);border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:8px;">
                 <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;">
                   <strong>Piece #${idx+1}: ${esc(ab.modelNumber)} (${esc(ab.fabric)})</strong>
                   <span class="badge badge-gold">${esc(ab.assignedTailor)}</span>
                 </div>
-                <div style="font-size:12px;font-weight:700;">
-                  L: ${esc(ab.length||'-')}" • C: ${esc(ab.chest||'-')}" • W: ${esc(ab.waist||'-')}" • H: ${esc(ab.hip||'-')}" • SL: ${esc(ab.sleeve||'-')}" • AH: ${esc(ab.armhole||'-')}" • N/S: ${esc(ab.neckShoulder||'-')}"
+                <div style="font-size:12px;font-weight:700;line-height:1.5;">
+                  1.Full Len: ${esc(ab.length||'-')}" • 2.Slv Len: ${esc(ab.sleeve||'-')}" • 3.Regal: ${esc(ab.armhole||'-')}" • 4.Slv Open: ${esc(ab.sleeveEnd||'-')}" • 5.Chest: ${esc(ab.chest||'-')}" • 6.Hip: ${esc(ab.hip||'-')}" • 7.Bottom: ${esc(ab.tapClose||'-')}" • 8.Neck: ${esc(ab.neckShoulder||'-')}"${ab.customBox ? ` • 9. ${esc(ab.customBox)}` : ''}
                 </div>
-                <div class="muted" style="font-size:11.5px;">Sheila: ${esc(ab.sheilaLength)}" × ${esc(ab.sheilaWidth)}" ${ab.notes ? '• Notes: ' + esc(ab.notes) : ''}</div>
+                <div class="muted" style="font-size:11.5px;">
+                  Sheila: ${esc(ab.sheilaLength)}" × ${esc(ab.sheilaWidth)}"
+                  ${ab.shawlSadaWork ? ' • <strong style="color:var(--emerald-text);">✓ Sada Work</strong>' : ''}
+                  ${ab.shawlWorkSide ? ' • <strong style="color:var(--blue-text);">✓ Work Side</strong>' : ''}
+                  ${ab.notes ? ' • Notes: ' + esc(ab.notes) : ''}
+                </div>
+                ${(Array.isArray(ab.workTags) && ab.workTags.length) ? `
+                  <div style="display:flex;gap:5px;flex-wrap:wrap;">
+                    ${ab.workTags.map(t => `<span class="badge badge-emerald">✓ ${esc(t)}</span>`).join('')}
+                  </div>
+                ` : ''}
+                ${ab.drawingNotes ? `<div style="font-size:11.5px;font-weight:700;color:var(--amber-text);background:var(--amber-soft);padding:5px 8px;border-radius:7px;">Drawing Notes: ${esc(ab.drawingNotes)}</div>` : ''}
                 <div style="display:flex;gap:8px;flex-wrap:wrap;">
                   ${[
                     ['Ref Photo', ab.photoDataUri],
                     ['Model Sketch', ab.modelFlatDataUri || ab.sketchBaseDataUri],
-                    ['Extra Drawing', ab.extraFlatDataUri]
+                    ['Outline Drawing', ab.extraFlatDataUri],
+                    ['Shawl Drawing', ab.shawlFlatDataUri]
                   ].filter(x => x[1]).map(([lbl, src]) => `
                     <div style="text-align:center;cursor:pointer;" onclick="app.zoomImage('${esc(lbl)}', '${src}')">
                       <img src="${src}" style="width:92px;height:92px;object-fit:contain;background:#fff;border:1px solid var(--slate-border);border-radius:8px;"/>
@@ -3960,7 +4209,7 @@
               </div>
             `).join('')}
           </div>
-        `; }).join('') || `<div class="card muted" style="text-align:center;padding:30px;">No Cutting KOT tickets in this queue.</div>`}
+        `; }).join('') || `<div class="card muted" style="text-align:center;padding:30px;">${tailorMode ? 'No bespoke jobs assigned to ' + esc(activeStaff?.name || 'you') + ' right now.' : 'No Cutting KOT tickets in this queue.'}</div>`}
       </div>
     `;
 
@@ -4159,7 +4408,7 @@
                     <span class="badge ${p.categoryId === 'cat_abayas' ? 'badge-blue' : 'badge-emerald'}">${p.categoryId === 'cat_abayas' ? 'Bespoke' : 'POS'}</span>
                   </div>
                   <strong>${esc(p.name)}</strong>
-                  <div class="muted" style="font-size:11px;">Stock: ${p.stock} • ${money(p.sellPrice)}</div>
+                  <div class="muted" style="font-size:11px;">Stock: ${p.stock} • ${money(round2((Number(p.sellPrice) || 0) * 1.05))} (Incl. VAT)</div>
                   <div style="display:flex;gap:6px;margin-top:auto;">
                     <button class="btn btn-sm btn-blue" style="flex:1;" onclick="app.openBarcodePrinter('${p.id}')">Tag</button>
                     <button class="btn btn-sm btn-outline" style="flex:1;" onclick="app.openProductEditor('${p.id}')">Edit</button>
@@ -4265,6 +4514,42 @@
         </div>
 
         <div class="card" style="display:flex;flex-direction:column;gap:10px;">
+          <h3 class="section-title">POS &amp; Catalog Categories (${db.categories.length})</h3>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;">
+            <div class="field" style="flex:1;min-width:190px;"><label>New Category Name</label><input id="new-cat-name" class="input" placeholder="e.g. Perfumes, Bags, Sheila..."/></div>
+            <button class="btn btn-blue" onclick="app.addCategoryFromSettings()">+ Add Category</button>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:6px;">
+            ${db.categories.map(c => {
+              const isCore = CORE_CATEGORY_IDS.includes(c.id);
+              return `
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 0;border-bottom:1px solid var(--sand);">
+                  <div><strong>${esc(c.name)}</strong> <span class="badge ${c.id === 'cat_abayas' ? 'badge-blue' : 'badge-emerald'}">${c.id === 'cat_abayas' ? 'Bespoke Models' : 'POS Retail'}</span></div>
+                  ${!isCore ? `<button class="btn btn-sm btn-outline-crimson" onclick="app.deleteCategory('${esc(c.id)}')">Delete</button>` : `<span class="badge badge-gold">Core</span>`}
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+
+        <div class="card" style="display:flex;flex-direction:column;gap:10px;">
+          <h3 class="section-title">Tailors &amp; Workshop Masters (${db.tailors.length})</h3>
+          <div class="grid-3">
+            <div class="field" style="grid-column:span 2;"><label>Tailor Name</label><input id="new-tailor-name" class="input" placeholder="e.g. Master Kareem"/></div>
+            <div class="field"><label>Piece Rate (AED)</label><input id="new-tailor-rate" type="number" class="input" value="45"/></div>
+          </div>
+          <button class="btn btn-gold" style="align-self:flex-start;" onclick="app.addTailorFromSettings()">+ Add Tailor</button>
+          <div style="display:flex;flex-direction:column;gap:6px;">
+            ${db.tailors.map(t => `
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 0;border-bottom:1px solid var(--sand);">
+                <div><strong>${esc(t.name)}</strong> <span class="muted" style="font-size:11px;">(${Number(t.pieceRate || 45)} AED / pc)</span></div>
+                ${db.tailors.length > 1 ? `<button class="btn btn-sm btn-outline-crimson" onclick="app.deleteTailor('${esc(t.id)}')">Remove</button>` : ''}
+              </div>
+            `).join('')}
+          </div>
+        </div>
+
+        <div class="card" style="display:flex;flex-direction:column;gap:10px;">
           <h3 class="section-title">Staff &amp; 4-Digit PINs</h3>
           <div class="grid-3">
             <div class="field"><label>Staff Name</label><input id="new-st-name" class="input" placeholder="e.g. Zainab"/></div>
@@ -4273,7 +4558,8 @@
               <select id="new-st-role" class="input">
                 <option value="front_desk">Staff (Front Desk — No Reports)</option>
                 <option value="cutting_master">Master (Orders / KOT Only)</option>
-                <option value="delivery">Staff (Tailor / POS — No Reports)</option>
+                <option value="tailor">Tailor (Assigned Drawings &amp; Sizes Only)</option>
+                <option value="delivery">Staff (POS / Delivery — No Reports)</option>
                 <option value="admin">Owner / Admin (Full Access)</option>
               </select>
             </div>
@@ -4598,8 +4884,12 @@
       const rowScale = (rawAbSum > 0 && Math.abs(rawAbSum - (Number(o.netTotal) || 0)) < 0.5 && Math.abs((Number(o.grossTotal) || 0) - rawAbSum) > 0.5) ? 1.05 : 1;
       for (let i = 0; i < abayas.length; i++) {
         const a = abayas[i];
-        const measStr = `L:${a.length || '-'}" C:${a.chest || '-'}" W:${a.waist || '-'}" H:${a.hip || '-'}" SL:${a.sleeve || '-'}" AH:${a.armhole || '-'}"` +
-          (a.sheilaLength ? ` | Sheila: ${a.sheilaLength}"x${a.sheilaWidth}"` : '') +
+        const ticksStr = Array.isArray(a.workTags) && a.workTags.length ? ` | Work: ${a.workTags.join(', ')}` : '';
+        const measStr = `1.FullLen:${a.length || '-'}" 2.SlvLen:${a.sleeve || '-'}" 3.Regal:${a.armhole || '-'}" 4.SlvOpen:${a.sleeveEnd || '-'}" 5.Chest:${a.chest || '-'}" 6.Hip:${a.hip || '-'}" 7.Bottom:${a.tapClose || '-'}" 8.Neck:${a.neckShoulder || '-'}"` +
+          (a.customBox ? ` 9.${a.customBox}` : '') +
+          (a.sheilaLength ? ` | Sheila: ${a.sheilaLength}"x${a.sheilaWidth}"${a.shawlSadaWork ? ' (Sada Work)' : ''}${a.shawlWorkSide ? ' (Work Side)' : ''}` : '') +
+          ticksStr +
+          (a.drawingNotes ? ` | Sketch Note: ${a.drawingNotes}` : '') +
           (a.notes ? ` | ${a.notes}` : '');
         if (y > page.H - 250) {
           pages.push(page);
@@ -4665,9 +4955,11 @@
         const imgEntries = [
           a.photoDataUri ? { lbl: 'Reference Photo', src: a.photoDataUri } : null,
           a.modelFlatDataUri ? { lbl: 'Model Sketch', src: a.modelFlatDataUri } : null,
-          a.extraFlatDataUri ? { lbl: 'Extra Outline', src: a.extraFlatDataUri } : null
+          a.extraFlatDataUri ? { lbl: 'Extra Outline', src: a.extraFlatDataUri } : null,
+          (a.shawlFlatDataUri || a.shawlPenDataUri) ? { lbl: 'Shawl Drawing', src: a.shawlFlatDataUri || a.shawlPenDataUri } : null
         ].filter(Boolean);
-        const cardH = imgEntries.length > 0 ? 415 : 190;
+        const boxSize = imgEntries.length >= 4 ? 195 : 210;
+        const cardH = imgEntries.length > 0 ? (220 + boxSize) : 208;
         if (y + cardH > page.H - 72) {
           pages.push(page);
           page = makeA4Page();
@@ -4680,18 +4972,22 @@
         page.ctx.font = 'bold 17px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
         page.ctx.fillText(`Piece #${i + 1}: ${a.modelNumber || '-'}  •  Fabric: ${a.fabric || '-'}  •  Tailor: ${a.assignedTailor || 'Unassigned'}`, page.M + 16, y + 12);
 
-        page.ctx.font = 'bold 16px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
-        page.ctx.fillText(`Length: ${a.length || '-'}"   |   Chest: ${a.chest || '-'}"   |   Waist: ${a.waist || '-'}"   |   Hip: ${a.hip || '-'}"`, page.M + 16, y + 54);
-        page.ctx.fillText(`Sleeve: ${a.sleeve || '-'}"   |   Armhole: ${a.armhole || '-'}"   |   Neck / Sh: ${a.neckShoulder || '-'}"`, page.M + 16, y + 82);
-        page.ctx.font = '15px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
+        page.ctx.font = 'bold 15.5px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
+        page.ctx.fillText(`1. Full Length: ${a.length || '-'}"   |   2. Sleeve Length: ${a.sleeve || '-'}"   |   3. Regal: ${a.armhole || '-'}"   |   4. Sleeve Opening: ${a.sleeveEnd || '-'}"`, page.M + 16, y + 52);
+        page.ctx.fillText(`5. Chest: ${a.chest || '-'}"   |   6. Hip: ${a.hip || '-'}"   |   7. Bottom: ${a.tapClose || '-'}"   |   8. Neck: ${a.neckShoulder || '-'}"   |   9. ${a.customBox || ''}`, page.M + 16, y + 79);
+        page.ctx.font = '14.5px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
         page.ctx.fillStyle = '#334155';
-        const noteLines = wrapPdfText(page.ctx, `Sheila: ${a.sheilaLength || '-'}" × ${a.sheilaWidth || '-'}"` + (a.notes ? `   •   Notes: ${a.notes}` : ''), page.CW - 32);
-        noteLines.slice(0, 2).forEach((ln, li) => page.ctx.fillText(ln, page.M + 16, y + 114 + li * 22));
+        const ticksPart = Array.isArray(a.workTags) && a.workTags.length ? `   •   Work Ticks: [${a.workTags.join(', ')}]` : '';
+        const shawlPart = `Sheila: ${a.sheilaLength || '-'}" × ${a.sheilaWidth || '-'}"${a.shawlSadaWork ? ' [Sada Work]' : ''}${a.shawlWorkSide ? ' [Work Side]' : ''}`;
+        const drawNotePart = a.drawingNotes ? `   •   Sketch Note: ${a.drawingNotes}` : '';
+        const genNotePart = a.notes ? `   •   Notes: ${a.notes}` : '';
+        const noteLines = wrapPdfText(page.ctx, shawlPart + ticksPart + drawNotePart + genNotePart, page.CW - 32);
+        noteLines.slice(0, 3).forEach((ln, li) => page.ctx.fillText(ln, page.M + 16, y + 109 + li * 21));
 
         if (imgEntries.length > 0) {
           const imgs = await Promise.all(imgEntries.map(e => loadPdfImage(e.src)));
           let ix = page.M + 16;
-          const iy = y + 168, boxSize = 210;
+          const iy = y + 182;
           imgs.forEach((im, idx) => {
             drawPdfRoundRect(page.ctx, ix, iy, boxSize, boxSize + 24, 8, '#FAF8F5', '#CBD5E1', 1);
             if (im) {
@@ -4704,7 +5000,7 @@
             page.ctx.textAlign = 'center';
             page.ctx.fillText(imgEntries[idx].lbl, ix + boxSize / 2, iy + boxSize + 2);
             page.ctx.textAlign = 'left';
-            ix += boxSize + 22;
+            ix += boxSize + 20;
           });
         }
         y += cardH + 18;
@@ -4826,10 +5122,13 @@
     ctx.setLineDash([]);
     y += 22;
 
+    const rawItemsSum = (s.items || []).reduce((acc, it) => acc + (Number(it.price || 0) * Number(it.qty || 1)), 0);
+    const unitScale = (rawItemsSum > 0 && Math.abs((Number(s.grossTotal) || 0) - rawItemsSum) > 0.1 && Math.abs((Number(s.subtotal) || 0) - rawItemsSum) <= 0.25) ? 1.05 : 1;
+
     ctx.textAlign = 'left';
     (s.items || []).forEach(it => {
       const lbl = `${it.qty}x ${it.name}${it.modelNumber ? ' (' + it.modelNumber + ')' : ''}`;
-      const amt = (Number(it.price || 0) * Number(it.qty || 1)).toFixed(2) + ' AED';
+      const amt = round2(Number(it.price || 0) * unitScale * Number(it.qty || 1)).toFixed(2) + ' AED';
       ctx.font = 'bold 16px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
       ctx.fillStyle = '#0F172A';
       ctx.textAlign = 'left';
@@ -4851,9 +5150,9 @@
     y += 22;
 
     const totals = [
-      ['Subtotal (Excl. VAT)', money(s.subtotal), false],
-      ['UAE 5% VAT', money(s.vat), false],
-      ['TOTAL', money(s.grossTotal), true]
+      ['Taxable Net (Excl. VAT)', money(s.subtotal), false],
+      ['Included UAE 5% VAT', money(s.vat), false],
+      ['TOTAL (INCL. 5% VAT)', money(s.grossTotal), true]
     ];
     totals.forEach(([lbl, val, big]) => {
       ctx.font = (big ? 'bold 22px ' : '17px ') + '-apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
@@ -5024,9 +5323,10 @@
     ctx.font = 'bold 18px monospace';
     ctx.fillText(String(p.barcode || ''), page.W / 2, by + bh + 12);
 
+    const tagIncl = round2((Number(p.sellPrice) || 0) * 1.05);
     ctx.fillStyle = '#8A6721';
     ctx.font = 'bold 24px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
-    ctx.fillText(`${money(p.sellPrice)}  (+5% VAT)`, page.W / 2, by + bh + 44);
+    ctx.fillText(`${money(tagIncl)}  (Incl. 5% VAT)`, page.W / 2, by + bh + 44);
     ctx.textAlign = 'left';
 
     addPdfFooters([page]);
@@ -5323,10 +5623,10 @@
         </div>
         <div style="margin:8px 0;font-size:12px;">Customer: <strong>${esc(o.customerName)}</strong> • Mobile: ${esc(o.mobile)} • Staff: ${esc(o.staff)}</div>
         <table class="print-table">
-          <tr><th>#</th><th>Model</th><th>Fabric</th><th>Tailor / Sizes</th><th>Amount (AED Incl. VAT)</th></tr>
+          <tr><th>#</th><th>Model</th><th>Fabric</th><th>Tailor / 9 Measurements &amp; Work</th><th>Amount (AED Incl. VAT)</th></tr>
           ${custAbayas.map((a, i) => `<tr>
             <td>${i+1}</td><td>${esc(a.modelNumber)}</td><td>${esc(a.fabric)}</td>
-            <td>L:${esc(a.length)} C:${esc(a.chest)} W:${esc(a.waist)} H:${esc(a.hip)} SL:${esc(a.sleeve)}</td>
+            <td>1.FullLen:${esc(a.length)} 2.SlvLen:${esc(a.sleeve)} 3.Regal:${esc(a.armhole)} 4.SlvOpen:${esc(a.sleeveEnd)} 5.Chest:${esc(a.chest)} 6.Hip:${esc(a.hip)} 7.Bottom:${esc(a.tapClose)} 8.Neck:${esc(a.neckShoulder)}${a.customBox ? ' 9.' + esc(a.customBox) : ''}${Array.isArray(a.workTags) && a.workTags.length ? ' • ' + esc(a.workTags.join(', ')) : ''}</td>
             <td>${round2((Number(a.price) || 0) * custScale).toFixed(2)}</td>
           </tr>`).join('')}
         </table>
@@ -5346,12 +5646,13 @@
         ${(o.abayas||[]).map((a, i) => `
           <div style="margin-top:8px;border:1px solid #CBD5E1;padding:8px;border-radius:6px;">
             <strong>Piece #${i+1}: ${esc(a.modelNumber)} • ${esc(a.fabric)} • Tailor: ${esc(a.assignedTailor)}</strong><br/>
-            <span>Length: ${esc(a.length)}" | Chest: ${esc(a.chest)}" | Waist: ${esc(a.waist)}" | Hip: ${esc(a.hip)}" | Sleeve: ${esc(a.sleeve)}" | Armhole: ${esc(a.armhole)}" | Neck/Sh: ${esc(a.neckShoulder)}"</span><br/>
-            <span>Sheila: ${esc(a.sheilaLength)}" × ${esc(a.sheilaWidth)}" ${a.notes ? '| Notes: ' + esc(a.notes) : ''}</span>
-            <div style="display:flex;gap:8px;margin-top:6px;">
-              ${a.photoDataUri ? `<img src="${a.photoDataUri}" style="width:110px;height:110px;object-fit:contain;border:1px solid #CBD5E1;"/>` : ''}
-              ${a.modelFlatDataUri ? `<img src="${a.modelFlatDataUri}" style="width:110px;height:110px;object-fit:contain;border:1px solid #CBD5E1;"/>` : ''}
-              ${a.extraFlatDataUri ? `<img src="${a.extraFlatDataUri}" style="width:110px;height:110px;object-fit:contain;border:1px solid #CBD5E1;"/>` : ''}
+            <span>1.Full Length: ${esc(a.length)}" | 2.Sleeve Length: ${esc(a.sleeve)}" | 3.Regal: ${esc(a.armhole)}" | 4.Sleeve Opening: ${esc(a.sleeveEnd)}" | 5.Chest: ${esc(a.chest)}" | 6.Hip: ${esc(a.hip)}" | 7.Bottom: ${esc(a.tapClose)}" | 8.Neck: ${esc(a.neckShoulder)}" | 9.${esc(a.customBox || '')}</span><br/>
+            <span>Sheila: ${esc(a.sheilaLength)}" × ${esc(a.sheilaWidth)}"${a.shawlSadaWork ? ' [Sada Work]' : ''}${a.shawlWorkSide ? ' [Work Side]' : ''}${Array.isArray(a.workTags) && a.workTags.length ? ' | Work: ' + esc(a.workTags.join(', ')) : ''}${a.drawingNotes ? ' | Sketch Note: ' + esc(a.drawingNotes) : ''}${a.notes ? ' | Notes: ' + esc(a.notes) : ''}</span>
+            <div style="display:flex;gap:8px;margin-top:6px;flex-wrap:wrap;">
+              ${a.photoDataUri ? `<img src="${a.photoDataUri}" style="width:105px;height:105px;object-fit:contain;border:1px solid #CBD5E1;"/>` : ''}
+              ${a.modelFlatDataUri ? `<img src="${a.modelFlatDataUri}" style="width:105px;height:105px;object-fit:contain;border:1px solid #CBD5E1;"/>` : ''}
+              ${a.extraFlatDataUri ? `<img src="${a.extraFlatDataUri}" style="width:105px;height:105px;object-fit:contain;border:1px solid #CBD5E1;"/>` : ''}
+              ${(a.shawlFlatDataUri || a.shawlPenDataUri) ? `<img src="${a.shawlFlatDataUri || a.shawlPenDataUri}" style="width:105px;height:105px;object-fit:contain;border:1px solid #CBD5E1;"/>` : ''}
             </div>
           </div>
         `).join('')}
@@ -5428,11 +5729,12 @@
       }
       if (p.stock <= 0) { toast('Out of stock: ' + p.name); return; }
       const item = cart.find(c => c.productId === pid);
+      const inclPrice = round2((Number(p.sellPrice) || 0) * 1.05);
       if (item) {
         if (item.qty >= p.stock) { toast('Max stock reached (' + p.stock + ')'); return; }
         item.qty += 1;
       } else {
-        cart.push({ productId: p.id, modelNumber: p.modelNumber, name: p.name, price: p.sellPrice, qty: 1 });
+        cart.push({ productId: p.id, modelNumber: p.modelNumber, name: p.name, price: inclPrice, qty: 1 });
       }
       renderApp();
     },
@@ -5827,9 +6129,9 @@
     },
     checkoutPos() {
       if (!cart.length) return;
-      const subtotal = cart.reduce((s, c) => s + c.price * c.qty, 0);
-      const vat = subtotal * 0.05;
-      const gross = subtotal + vat;
+      const gross = round2(cart.reduce((s, c) => s + (Number(c.price) || 0) * c.qty, 0));
+      const subtotal = round2(gross / 1.05);
+      const vat = round2(gross - subtotal);
       const receiptNo = 'POS-' + Math.floor(10000 + Math.random() * 90000);
       const sale = {
         id: 'pos_' + Date.now(),
@@ -5862,16 +6164,18 @@
       const s = db.retailSales.find(x => x.id === saleId);
       if (!s) return;
       const isRef = s.status === 'Refunded';
+      const rawSum = (s.items || []).reduce((acc, i) => acc + (Number(i.price || 0) * Number(i.qty || 1)), 0);
+      const uScale = (rawSum > 0 && Math.abs((Number(s.grossTotal) || 0) - rawSum) > 0.1 && Math.abs((Number(s.subtotal) || 0) - rawSum) <= 0.25) ? 1.05 : 1;
       const receiptHtml = `<div class="print-doc" style="max-width:340px;margin:0 auto;">
         <div style="text-align:center;border-bottom:1px dashed #000;padding-bottom:6px;">
           <strong style="font-size:15px;">${esc(db.shop.name)}</strong><br/>
           <span style="font-size:11px;">TRN: ${esc(db.shop.trn)} • ${esc(s.receiptNo)}</span>
         </div>
-        ${(s.items||[]).map(i => `<div style="display:flex;justify-content:space-between;font-size:12px;margin-top:4px;"><span>${i.qty}× ${esc(i.name)}</span><span>${(i.price*i.qty).toFixed(2)}</span></div>`).join('')}
+        ${(s.items||[]).map(i => `<div style="display:flex;justify-content:space-between;font-size:12px;margin-top:4px;"><span>${i.qty}× ${esc(i.name)}</span><span>${round2(Number(i.price||0) * uScale * Number(i.qty||1)).toFixed(2)}</span></div>`).join('')}
         <div style="border-top:1px dashed #000;margin-top:8px;padding-top:6px;font-size:12px;">
-          <div style="display:flex;justify-content:space-between;"><span>Subtotal</span><span>${money(s.subtotal)}</span></div>
-          <div style="display:flex;justify-content:space-between;"><span>5% VAT</span><span>${money(s.vat)}</span></div>
-          <div style="display:flex;justify-content:space-between;font-weight:900;"><span>TOTAL</span><span>${money(s.grossTotal)}</span></div>
+          <div style="display:flex;justify-content:space-between;"><span>Taxable Net (Excl. VAT)</span><span>${money(s.subtotal)}</span></div>
+          <div style="display:flex;justify-content:space-between;"><span>Included 5% VAT</span><span>${money(s.vat)}</span></div>
+          <div style="display:flex;justify-content:space-between;font-weight:900;"><span>TOTAL (INCL. 5% VAT)</span><span>${money(s.grossTotal)}</span></div>
         </div>
       </div>`;
       lastPrintDoc = { title: 'KIFAF_POS_' + s.receiptNo, html: receiptHtml };
@@ -5888,13 +6192,13 @@
             ${(s.items||[]).map(i => `
               <div style="display:flex;justify-content:space-between;font-size:12.5px;margin-bottom:4px;">
                 <span>${i.qty}× ${esc(i.name)} (${esc(i.modelNumber)})</span>
-                <strong>${money(i.price * i.qty)}</strong>
+                <strong>${money(round2(Number(i.price || 0) * uScale * Number(i.qty || 1)))}</strong>
               </div>
             `).join('')}
             <div style="border-top:1px dashed #CBD5E1;padding-top:8px;margin-top:8px;display:flex;flex-direction:column;gap:4px;">
-              <div style="display:flex;justify-content:space-between;"><span>Subtotal</span><span>${money(s.subtotal)}</span></div>
-              <div style="display:flex;justify-content:space-between;"><span>UAE 5% VAT</span><span>${money(s.vat)}</span></div>
-              <div style="display:flex;justify-content:space-between;font-size:15px;"><strong>Total (${esc(s.paymentMode)})</strong><strong>${money(s.grossTotal)}</strong></div>
+              <div style="display:flex;justify-content:space-between;"><span>Taxable Net (Excl. VAT)</span><span>${money(s.subtotal)}</span></div>
+              <div style="display:flex;justify-content:space-between;"><span>Included UAE 5% VAT</span><span>${money(s.vat)}</span></div>
+              <div style="display:flex;justify-content:space-between;font-size:15px;"><strong>Total (${esc(s.paymentMode)} • Incl. VAT)</strong><strong>${money(s.grossTotal)}</strong></div>
             </div>
           </div>
         </div>
@@ -5987,17 +6291,19 @@
     printPosReceipt(saleId) {
       const s = db.retailSales.find(x => x.id === saleId);
       if (!s) return;
+      const rawSum = (s.items || []).reduce((acc, i) => acc + (Number(i.price || 0) * Number(i.qty || 1)), 0);
+      const uScale = (rawSum > 0 && Math.abs((Number(s.grossTotal) || 0) - rawSum) > 0.1 && Math.abs((Number(s.subtotal) || 0) - rawSum) <= 0.25) ? 1.05 : 1;
       triggerPrintHtml(`
         <div class="print-doc" style="max-width:340px;margin:0 auto;">
           <div style="text-align:center;border-bottom:1px dashed #000;padding-bottom:6px;">
             <strong style="font-size:15px;">${esc(db.shop.name)}</strong><br/>
             <span style="font-size:11px;">TRN: ${esc(db.shop.trn)} • ${esc(s.receiptNo)}</span>
           </div>
-          ${(s.items||[]).map(i => `<div style="display:flex;justify-content:space-between;font-size:12px;margin-top:4px;"><span>${i.qty}× ${esc(i.name)}</span><span>${(i.price*i.qty).toFixed(2)}</span></div>`).join('')}
+          ${(s.items||[]).map(i => `<div style="display:flex;justify-content:space-between;font-size:12px;margin-top:4px;"><span>${i.qty}× ${esc(i.name)}</span><span>${round2(Number(i.price||0) * uScale * Number(i.qty||1)).toFixed(2)}</span></div>`).join('')}
           <div style="border-top:1px dashed #000;margin-top:8px;padding-top:6px;font-size:12px;">
-            <div style="display:flex;justify-content:space-between;"><span>Subtotal</span><span>${money(s.subtotal)}</span></div>
-            <div style="display:flex;justify-content:space-between;"><span>5% VAT</span><span>${money(s.vat)}</span></div>
-            <div style="display:flex;justify-content:space-between;font-weight:900;"><span>TOTAL</span><span>${money(s.grossTotal)}</span></div>
+            <div style="display:flex;justify-content:space-between;"><span>Taxable Net (Excl. VAT)</span><span>${money(s.subtotal)}</span></div>
+            <div style="display:flex;justify-content:space-between;"><span>Included 5% VAT</span><span>${money(s.vat)}</span></div>
+            <div style="display:flex;justify-content:space-between;font-weight:900;"><span>TOTAL (INCL. 5% VAT)</span><span>${money(s.grossTotal)}</span></div>
           </div>
         </div>
       `, 'KIFAF_POS_' + s.receiptNo, { kind: 'pos', saleId: s.id });
@@ -6083,6 +6389,39 @@
       if (lbl) { lbl.textContent = money(bal); lbl.style.color = bal > 0 ? 'var(--crimson-text)' : 'var(--emerald-text)'; }
     },
     updateAbaya(idx, k, v) { bespokeDraft.abayas[idx][k] = v; },
+    updateAbayaBool(idx, k, val) {
+      if (!bespokeDraft.abayas[idx]) return;
+      bespokeDraft.abayas[idx][k] = !!val;
+    },
+    toggleAbayaWorkTag(idx, tag) {
+      const ab = bespokeDraft.abayas[idx];
+      if (!ab) return;
+      if (!Array.isArray(ab.workTags)) ab.workTags = [];
+      const clean = String(tag || '').trim();
+      if (!clean) return;
+      const pos = ab.workTags.indexOf(clean);
+      if (pos >= 0) ab.workTags.splice(pos, 1);
+      else ab.workTags.push(clean);
+      renderApp();
+    },
+    openAddWorkTickPrompt(idx) {
+      const raw = prompt('Enter custom work tick option (e.g. Crystal Work, Piping):');
+      if (raw === null) return;
+      const clean = raw.trim();
+      if (!clean) return;
+      if (!Array.isArray(db.workTickOptions)) db.workTickOptions = [...DEFAULT_WORK_TICKS];
+      if (!db.workTickOptions.some(x => String(x).toLowerCase() === clean.toLowerCase())) {
+        db.workTickOptions.push(clean);
+      }
+      const ab = bespokeDraft.abayas[idx];
+      if (ab) {
+        if (!Array.isArray(ab.workTags)) ab.workTags = [];
+        if (!ab.workTags.includes(clean)) ab.workTags.push(clean);
+      }
+      saveState();
+      renderApp();
+      toast('Added work option: ' + clean);
+    },
     updateAbayaNum(idx, k, v) { bespokeDraft.abayas[idx][k] = Number(v) || 0; app.updateDraftAdvance(bespokeDraft.advancePaid); },
     updateAbayaTailor(idx, name) {
       const t = db.tailors.find(x => x.name === name);
@@ -6113,7 +6452,9 @@
       const fresh = createBlankAbaya(bespokeDraft.abayas.length);
       if (copyFirst && bespokeDraft.abayas[0]) {
         const src = bespokeDraft.abayas[0];
-        ['length','chest','waist','hip','sleeve','armhole','neckShoulder','sheilaLength','sheilaWidth'].forEach(k => fresh[k] = src[k]);
+        ['length','sleeve','armhole','sleeveEnd','chest','hip','tapClose','neckShoulder','customBox','sheilaLength','sheilaWidth'].forEach(k => fresh[k] = src[k]);
+        fresh.shawlSadaWork = !!src.shawlSadaWork;
+        fresh.shawlWorkSide = !!src.shawlWorkSide;
       }
       bespokeDraft.abayas.push(fresh);
       renderApp();
@@ -6142,15 +6483,20 @@
       const src = bespokeDraft.abayas[srcIdx];
       document.querySelectorAll('.copy-tgt-chk:checked').forEach(chk => {
         const tgt = bespokeDraft.abayas[Number(chk.value)];
-        if (tgt) ['length','chest','waist','hip','sleeve','armhole','neckShoulder','sheilaLength','sheilaWidth'].forEach(k => tgt[k] = src[k]);
+        if (tgt) {
+          ['length','sleeve','armhole','sleeveEnd','chest','hip','tapClose','neckShoulder','customBox','sheilaLength','sheilaWidth'].forEach(k => tgt[k] = src[k]);
+          tgt.shawlSadaWork = !!src.shawlSadaWork;
+          tgt.shawlWorkSide = !!src.shawlWorkSide;
+        }
       });
       closeModal(); renderApp(); toast('Sizes copied');
     },
     openFullCanvas(idx, kind) {
+      const titleLbl = kind === 'model' ? 'Model Sketch' : (kind === 'shawl' ? 'Plain Shawl Drawing' : 'Abaya Outline');
       showModal(`
         <div class="modal-head">
           <div>
-            <h3>Fullscreen ${kind === 'model' ? 'Model Sketch' : 'Abaya Outline'} • Abaya #${idx+1}</h3>
+            <h3>Fullscreen ${titleLbl} • Abaya #${idx+1}</h3>
             <div class="muted" style="font-size:11px;">Pinch or + to zoom for fine details • Hand button or 2 fingers to move</div>
           </div>
           <button class="btn btn-sm btn-gold" onclick="app.closeModal();app.refreshBespoke();">Done</button>
@@ -6193,9 +6539,11 @@
         if (!bespokeDraft.mobile) bespokeDraft.mobile = o.mobile || '';
       }
       const target = bespokeDraft.abayas[0] || createBlankAbaya(0);
-      ['length','chest','waist','hip','sleeve','armhole','neckShoulder','sheilaLength','sheilaWidth'].forEach(k => {
+      ['length','sleeve','armhole','sleeveEnd','chest','hip','tapClose','neckShoulder','customBox','sheilaLength','sheilaWidth'].forEach(k => {
         target[k] = piece[k] || '';
       });
+      target.shawlSadaWork = !!piece.shawlSadaWork;
+      target.shawlWorkSide = !!piece.shawlWorkSide;
       if (copyModelAndDrawing) {
         target.modelNumber = piece.modelNumber || 'CUSTOM';
         target.barcode = piece.barcode || '';
@@ -6205,12 +6553,16 @@
         target.assignedTailor = piece.assignedTailor || target.assignedTailor;
         target.tailorPieceRate = Number(piece.tailorPieceRate) || 45;
         target.notes = piece.notes || '';
+        target.drawingNotes = piece.drawingNotes || '';
+        target.workTags = Array.isArray(piece.workTags) ? [...piece.workTags] : [];
         target.photoDataUri = piece.photoDataUri || '';
         target.sketchBaseDataUri = piece.sketchBaseDataUri || '';
         target.modelPenDataUri = piece.modelPenDataUri || '';
         target.modelFlatDataUri = piece.modelFlatDataUri || '';
         target.extraPenDataUri = piece.extraPenDataUri || '';
         target.extraFlatDataUri = piece.extraFlatDataUri || '';
+        target.shawlPenDataUri = piece.shawlPenDataUri || '';
+        target.shawlFlatDataUri = piece.shawlFlatDataUri || '';
       }
       bespokeDraft.abayas = [target];
       closeModal();
@@ -6368,8 +6720,37 @@
       applyTheme(!!isDark, true);
       renderApp();
     },
+    callCustomer(customerName, mobile, invoiceNo = '', reopenDetailKey = '') {
+      const tel = sanitizeTelHref(mobile);
+      if (!tel) {
+        toast('Customer mobile number is missing');
+        return;
+      }
+      const now = Date.now();
+      if (!Array.isArray(db.callLogs)) db.callLogs = [];
+      db.callLogs.unshift({
+        id: 'call_' + now + '_' + Math.floor(100 + Math.random() * 900),
+        customerName: String(customerName || 'Client').trim() || 'Client',
+        mobile: String(mobile || '').trim(),
+        normalizedDigits: normalizePhone(mobile),
+        invoiceNo: String(invoiceNo || '').trim(),
+        calledBy: activeStaff?.name || '',
+        calledAtMillis: now,
+        dateTimeDisplay: formatCallDateTime(now)
+      });
+      db.callLogs = db.callLogs.slice(0, 500);
+      saveState();
+      if (reopenDetailKey) {
+        app.openCustomerDetail(reopenDetailKey, false);
+      } else {
+        renderApp();
+        if (document.getElementById('cust-dir-list')) app.renderCustomerDirectoryList();
+      }
+      toast('Calling ' + (customerName || mobile));
+      window.location.href = 'tel:' + tel;
+    },
     openCustomerDirectoryModal(reset = true) {
-      if (isCuttingMaster()) { toast('Client directory unavailable in Cutting KOT role'); return; }
+      if (isWorkshopRestricted()) { toast('Client directory unavailable in Workshop / Tailor role'); return; }
       if (reset) { window._custDirSearch = ''; window._custDirFilter = 'ALL'; }
       const q = String(window._custDirSearch || '').trim();
       const flt = window._custDirFilter || 'ALL';
@@ -6425,6 +6806,7 @@
       }
       host.innerHTML = filtered.map(c => {
         const readyCount = c.orders.filter(o => o.status === 'Ready Pickup').length;
+        const lastCall = matchingCallLogsFor(c.mobile, c.customerName)[0] || null;
         return `
           <div onclick="app.openCustomerDetail('${esc(c.key)}', false)" style="cursor:pointer;background:var(--ivory);border:1px solid var(--sand);border-radius:11px;padding:10px 12px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
             <div style="min-width:0;flex:1;">
@@ -6432,11 +6814,13 @@
                 <strong style="font-size:13.5px;color:var(--text);">${esc(c.customerName)}</strong>
                 ${vipBadgeHtml(c.vipTier)}
                 ${readyCount > 0 ? `<span class="badge badge-emerald">${readyCount} Ready</span>` : ''}
+                ${lastCall ? `<span class="badge badge-blue">📞 ${esc(lastCall.dateTimeDisplay)}</span>` : ''}
               </div>
               <div class="muted" style="font-size:11.5px;margin-top:2px;">${esc(c.mobile || '-')} • Last Order #${esc(c.lastInvoiceNo)}</div>
               <div class="muted" style="font-size:11px;">${c.totalOrders} orders • ${c.totalAbayas} abayas • Spend <strong style="color:var(--gold-text);">${money(c.totalSpent)}</strong>${c.pendingBalance > 0 ? ` • <span style="color:var(--crimson-text);font-weight:800;">Due ${money(c.pendingBalance)}</span>` : ''}</div>
             </div>
-            <div style="display:flex;gap:6px;flex-shrink:0;">
+            <div style="display:flex;gap:6px;flex-shrink:0;flex-wrap:wrap;">
+              ${sanitizeTelHref(c.mobile) ? `<button class="btn btn-sm btn-emerald" onclick="event.stopPropagation();app.callCustomer('${esc(c.customerName)}','${esc(c.mobile)}','${esc(c.lastInvoiceNo)}')">📞 Call</button>` : ''}
               <button class="btn btn-sm btn-gold" onclick="event.stopPropagation();app.closeModal();app.startOrderForCustomer('${esc(c.key)}')">+ Order</button>
               <button class="btn btn-sm btn-blue" onclick="event.stopPropagation();app.openCustomerDetail('${esc(c.key)}', false)">Details →</button>
             </div>
@@ -6449,6 +6833,8 @@
       if (!c) return;
       const orderedList = [...c.orders].sort(compareOrdersNewestFirst);
       const cleanPhone = sanitizePhoneForWa(c.mobile);
+      const telHref = sanitizeTelHref(c.mobile);
+      const callLogs = matchingCallLogsFor(c.mobile, c.customerName);
       const greet = encodeURIComponent(`✨ *${db.shop.name}* ✨\nDear *${c.customerName}*, warm greetings from *${db.shop.name}*!\n──────────\nعزيزتنا *${c.customerName}*، تحية طيبة من *${db.shop.nameAr || db.shop.name}* ✨🤍`);
       showModal(`
         <div class="modal-head"><h3>${esc(c.customerName)} ${vipBadgeHtml(c.vipTier)} • ${orderedList.length} Order${orderedList.length === 1 ? '' : 's'}</h3><button class="btn btn-sm btn-outline" onclick="app.closeModal()">✕</button></div>
@@ -6457,6 +6843,18 @@
             <div>Mobile: <strong>${esc(c.mobile)}</strong></div>
             <div>Orders: <strong>${c.totalOrders}</strong> (${c.totalAbayas} Abayas)</div>
             <div>Total Spend: <strong style="color:var(--gold-text);">${money(c.totalSpent)}</strong></div>
+          </div>
+          <div style="background:var(--ivory);padding:9px 12px;border-radius:10px;border:1px solid var(--sand);display:flex;flex-direction:column;gap:5px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+              <strong style="font-size:12px;">📞 Customer Call Log (${callLogs.length})</strong>
+              ${telHref ? `<button class="btn btn-sm btn-emerald" onclick="app.callCustomer('${esc(c.customerName)}','${esc(c.mobile)}','${esc(c.lastInvoiceNo)}','${esc(c.key)}')">📞 Call &amp; Log Now</button>` : ''}
+            </div>
+            ${callLogs.length ? callLogs.slice(0, 6).map(lg => `
+              <div style="display:flex;justify-content:space-between;gap:8px;font-size:11.5px;border-top:1px dashed var(--sand);padding-top:4px;">
+                <span><strong>${esc(lg.dateTimeDisplay)}</strong>${lg.invoiceNo ? ' • Order #' + esc(lg.invoiceNo) : ''}</span>
+                <span class="muted">${lg.calledBy ? 'By ' + esc(lg.calledBy) : ''}</span>
+              </div>
+            `).join('') : `<div class="muted" style="font-size:11px;">No phone calls logged yet for this client.</div>`}
           </div>
           <div style="font-weight:900;font-size:13px;color:var(--text);">SEPARATE ORDER HISTORY — MODELS, MEASUREMENTS &amp; DRAWINGS</div>
           ${orderedList.map((o, ordIdx) => {
@@ -6479,7 +6877,8 @@
                   const imgs = [
                     ['Ref Photo', ab.photoDataUri],
                     ['Model Sketch', ab.modelFlatDataUri || ab.modelPenDataUri || ab.sketchBaseDataUri],
-                    ['Outline Drawing', ab.extraFlatDataUri || ab.extraPenDataUri]
+                    ['Outline Drawing', ab.extraFlatDataUri || ab.extraPenDataUri],
+                    ['Shawl Drawing', ab.shawlFlatDataUri || ab.shawlPenDataUri]
                   ].filter(pair => Boolean(pair[1]));
                   return `
                     <div style="background:var(--ivory);border:1px solid var(--sand);border-radius:10px;padding:9px;display:flex;flex-direction:column;gap:6px;">
@@ -6492,9 +6891,11 @@
                         <span style="font-size:11.5px;font-weight:800;color:var(--text);">${ab.assignedTailor ? 'Tailor: ' + esc(ab.assignedTailor) + ' • ' : ''}${money(ab.price || 0)}</span>
                       </div>
                       <div style="font-size:11.5px;color:var(--text-sub);font-weight:700;">
-                        L:${esc(ab.length||'-')}" • C:${esc(ab.chest||'-')}" • W:${esc(ab.waist||'-')}" • H:${esc(ab.hip||'-')}" • SL:${esc(ab.sleeve||'-')}" • AH:${esc(ab.armhole||'-')}" • N/S:${esc(ab.neckShoulder||'-')}"
-                        • Sheila: ${esc(ab.sheilaLength||'200')}×${esc(ab.sheilaWidth||'55')}
+                        1.Full Len:${esc(ab.length||'-')}" • 2.Slv Len:${esc(ab.sleeve||'-')}" • 3.Regal:${esc(ab.armhole||'-')}" • 4.Slv Open:${esc(ab.sleeveEnd||'-')}" • 5.Chest:${esc(ab.chest||'-')}" • 6.Hip:${esc(ab.hip||'-')}" • 7.Bottom:${esc(ab.tapClose||'-')}" • 8.Neck:${esc(ab.neckShoulder||'-')}"${ab.customBox ? ` • 9.${esc(ab.customBox)}` : ''}
+                        • Sheila: ${esc(ab.sheilaLength||'200')}×${esc(ab.sheilaWidth||'55')}${ab.shawlSadaWork ? ' [Sada Work]' : ''}${ab.shawlWorkSide ? ' [Work Side]' : ''}
                       </div>
+                      ${Array.isArray(ab.workTags) && ab.workTags.length ? `<div style="display:flex;gap:4px;flex-wrap:wrap;">${ab.workTags.map(t => `<span class="badge badge-gold">✓ ${esc(t)}</span>`).join('')}</div>` : ''}
+                      ${ab.drawingNotes ? `<div style="font-size:11px;color:var(--blue-text);font-weight:700;">Sketch Note: ${esc(ab.drawingNotes)}</div>` : ''}
                       ${ab.notes ? `<div style="font-size:11px;color:var(--amber-text);">Notes: ${esc(ab.notes)}</div>` : ''}
                       ${imgs.length ? `
                         <div style="display:flex;gap:8px;overflow-x:auto;padding-top:2px;">
@@ -6522,6 +6923,7 @@
           }).join('')}
         </div>
         <div class="modal-foot">
+          ${telHref ? `<button class="btn btn-blue" onclick="app.callCustomer('${esc(c.customerName)}','${esc(c.mobile)}','${esc(c.lastInvoiceNo)}','${esc(c.key)}')">📞 Call Client</button>` : ''}
           ${cleanPhone ? `<a class="btn btn-emerald" target="_blank" href="https://wa.me/${cleanPhone}?text=${greet}">WhatsApp Client</a>` : ''}
           ${!fromBespoke ? `<button class="btn btn-gold" onclick="app.closeModal();app.startOrderForCustomer('${esc(c.key)}')">+ Clean New Order</button>` : `<button class="btn btn-outline" onclick="app.closeModal()">Close</button>`}
         </div>
@@ -6533,6 +6935,7 @@
       app.pickCustomer(key);
     },
     openDocPrintCenter(orderId, tab = 'all') {
+      if (isTailorOnly()) { toast('Printouts disabled for Tailor role'); return; }
       const o = db.orders.find(x => x.id === orderId);
       if (!o) return;
       const allowedTabs = isCuttingMaster() ? [['kot', 'Cutting Gate Pass']] : [['all', 'All 3 Copies'], ['customer', 'Customer Copy'], ['kot', 'Cutting Gate Pass'], ['delivery', 'Delivery Slip']];
@@ -6962,6 +7365,71 @@
     },
 
     // CATALOG PRODUCT EDITOR (ABAYAS ONLY SKETCH GENERATOR)
+    openAddCategoryPrompt(source = 'pos') {
+      if (!isAdmin() && source !== 'pos') { toast('Owner PIN required'); return; }
+      const raw = prompt('New Category Name (e.g. Perfumes, Bags, Sheila):');
+      if (raw === null) return;
+      const name = raw.trim();
+      if (!name) return;
+      if (!Array.isArray(db.categories)) db.categories = [];
+      let cat = db.categories.find(c => String(c.name || '').trim().toLowerCase() === name.toLowerCase());
+      if (!cat) {
+        cat = { id: 'cat_custom_' + Date.now(), name };
+        db.categories.push(cat);
+        saveState();
+      }
+      if (source === 'editor' && window._editingProd) {
+        app.editorCatChanged(cat.id);
+      } else {
+        if (cat.id !== 'cat_abayas') posCatId = cat.id;
+        renderApp();
+      }
+      toast('Category ready: ' + cat.name);
+    },
+    addCategoryFromSettings() {
+      if (!isAdmin()) { toast('Owner PIN required'); return; }
+      const inp = document.getElementById('new-cat-name');
+      const name = (inp?.value || '').trim();
+      if (!name) { toast('Enter category name'); return; }
+      if (!Array.isArray(db.categories)) db.categories = [];
+      if (db.categories.some(c => String(c.name || '').trim().toLowerCase() === name.toLowerCase())) {
+        toast('Category already exists');
+        return;
+      }
+      db.categories.push({ id: 'cat_custom_' + Date.now(), name });
+      if (inp) inp.value = '';
+      saveState(); renderApp();
+      toast('Added category: ' + name);
+    },
+    deleteCategory(cid) {
+      if (!isAdmin()) { toast('Owner PIN required'); return; }
+      if (CORE_CATEGORY_IDS.includes(cid)) { toast('Core categories cannot be deleted'); return; }
+      const cat = db.categories.find(c => c.id === cid);
+      if (!cat) return;
+      if (!confirm(`Delete category "${cat.name}"? Any items in it will move to Ready-Made.`)) return;
+      db.categories = db.categories.filter(c => c.id !== cid);
+      (db.products || []).forEach(p => { if (p.categoryId === cid) p.categoryId = 'cat_readymade'; });
+      if (posCatId === cid) posCatId = 'all';
+      saveState(); renderApp();
+      toast('Deleted category: ' + cat.name);
+    },
+    addTailorFromSettings() {
+      if (!isAdmin()) { toast('Owner PIN required'); return; }
+      const name = (document.getElementById('new-tailor-name')?.value || '').trim();
+      const rate = Number(document.getElementById('new-tailor-rate')?.value) || 45;
+      if (!name) { toast('Enter tailor name'); return; }
+      if (!Array.isArray(db.tailors)) db.tailors = [];
+      db.tailors.push({ id: 'tl_' + Date.now(), name, pieceRate: rate });
+      saveState(); renderApp();
+      toast('Added tailor: ' + name);
+    },
+    deleteTailor(tid) {
+      if (!isAdmin()) { toast('Owner PIN required'); return; }
+      if ((db.tailors || []).length <= 1) { toast('At least one tailor is required'); return; }
+      db.tailors = db.tailors.filter(t => t.id !== tid);
+      saveState(); renderApp();
+      toast('Tailor removed');
+    },
     openProductEditor(prodId, prefillBarcode = '', defaultCategoryId = 'cat_abayas') {
       if (!isAdmin()) { toast('Owner PIN required'); return; }
       const existing = prodId ? db.products.find(p => p.id === prodId) : null;
@@ -6970,9 +7438,9 @@
         : (db.categories[0]?.id || defaultCategoryId);
       window._editingProd = existing ? {
         ...existing,
-        sellPrice: Number(Number(existing.sellPrice || 0).toFixed(2)),
+        sellPrice: round2((Number(existing.sellPrice) || 0) * 1.05),
         costPrice: Number(Number(existing.costPrice || 0).toFixed(2)),
-        sellPriceInclVat: false,
+        sellPriceInclVat: true,
         costPriceInclVat: false
       } : {
         id: 'p_' + Date.now(),
@@ -6980,10 +7448,10 @@
         barcode: prefillBarcode || nextBarcodeNumberForCatalog(),
         name: '', fabric: chosenCat === 'cat_readymade' ? 'Korean Crepe (Black)' : 'Japanese Royal Nada',
         categoryId: chosenCat,
-        sellPrice: chosenCat === 'cat_readymade' ? 280 : 680,
+        sellPrice: chosenCat === 'cat_readymade' ? 294 : 700,
         costPrice: chosenCat === 'cat_readymade' ? 120 : 300,
         stock: 5, sketchThreshold: 40,
-        sellPriceInclVat: false, costPriceInclVat: false,
+        sellPriceInclVat: true, costPriceInclVat: false,
         imageDataUri: '', sketchDataUri: ''
       };
       renderProductEditorModal();
@@ -7065,6 +7533,7 @@
     openBarcodePrinter(prodId) {
       const p = db.products.find(x => x.id === prodId) || db.products[0];
       if (!p) return;
+      const tagIncl = round2((Number(p.sellPrice) || 0) * 1.05);
       lastPrintDoc = {
         title: 'KIFAF_Tag_' + p.modelNumber,
         html: `<div style="width:240px;border:1px solid #000;padding:8px;text-align:center;margin:8px;">
@@ -7072,7 +7541,7 @@
           <span style="font-size:11px;">${esc(p.modelNumber)} • ${esc(p.name)}</span>
           ${renderBarcodeSvg(p.barcode, 48)}
           <div style="font-size:10px;letter-spacing:2px;">${esc(p.barcode)}</div>
-          <strong style="font-size:12px;">${money(p.sellPrice)}</strong>
+          <strong style="font-size:12px;">${money(tagIncl)} (Incl. 5% VAT)</strong>
         </div>`
       };
       prewarmCurrentPdf({ kind: 'barcode', productId: p.id });
@@ -7089,7 +7558,7 @@
             <div style="font-size:11.5px;margin-bottom:6px;color:#334155;">${esc(p.modelNumber)} • ${esc(p.name)}</div>
             ${renderBarcodeSvg(p.barcode, 52)}
             <div style="font-size:11px;font-weight:800;letter-spacing:2px;margin-top:4px;color:#0F172A;">${esc(p.barcode)}</div>
-            <div style="font-weight:900;color:#A17F3D;margin-top:4px;">${money(p.sellPrice)} <span style="color:#64748B;font-size:10px;">(+5% VAT)</span></div>
+            <div style="font-weight:900;color:#A17F3D;margin-top:4px;">${money(tagIncl)} <span style="color:#64748B;font-size:10px;">(Incl. 5% VAT)</span></div>
           </div>
         </div>
         <div class="modal-foot-stack">
@@ -7107,13 +7576,14 @@
     printBarcodeTag(pid) {
       const p = db.products.find(x => x.id === pid);
       if (!p) return;
+      const tagIncl = round2((Number(p.sellPrice) || 0) * 1.05);
       triggerPrintHtml(`
         <div style="width:240px;border:1px solid #000;padding:8px;text-align:center;margin:8px;">
           <strong style="font-size:12px;">${esc(db.shop.name)}</strong><br/>
           <span style="font-size:11px;">${esc(p.modelNumber)} • ${esc(p.name)}</span>
           ${renderBarcodeSvg(p.barcode, 48)}
           <div style="font-size:10px;letter-spacing:2px;">${esc(p.barcode)}</div>
-          <strong style="font-size:12px;">${money(p.sellPrice)}</strong>
+          <strong style="font-size:12px;">${money(tagIncl)} (Incl. 5% VAT)</strong>
         </div>
       `, 'KIFAF_Tag_' + p.modelNumber, { kind: 'barcode', productId: p.id });
     },
@@ -7181,7 +7651,7 @@
       const pin = document.getElementById('new-st-pin').value.replace(/\D/g, '').slice(0, 4);
       const role = document.getElementById('new-st-role').value;
       if (!name || pin.length !== 4) { toast('Enter staff name and 4-digit PIN'); return; }
-      const roleLabels = { admin: 'Owner / Admin', cutting_master: 'Cutting Master', delivery: 'Tailor / POS', front_desk: 'Front Desk / Sales' };
+      const roleLabels = { admin: 'Owner / Admin', cutting_master: 'Cutting Master', tailor: 'Tailor (Assigned Only)', delivery: 'POS / Delivery', front_desk: 'Front Desk / Sales' };
       db.staff.push({ id: 'st_' + Date.now(), name, pin, role, roleLabel: roleLabels[role] || 'Staff', avatar: name[0].toUpperCase() });
       saveState(); renderApp(); toast('Staff added');
     },
@@ -7258,9 +7728,12 @@
           <div class="field"><label>Barcode</label><input id="ed-barcode" class="input" value="${esc(p.barcode)}"/></div>
           <div class="field"><label>Name *</label><input id="ed-name" class="input" value="${esc(p.name)}"/></div>
           <div class="field"><label>Category</label>
-            <select class="input" onchange="app.editorCatChanged(this.value)">
-              ${db.categories.map(c => `<option value="${c.id}" ${p.categoryId === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}
-            </select>
+            <div style="display:flex;gap:6px;align-items:center;">
+              <select class="input" style="flex:1;" onchange="app.editorCatChanged(this.value)">
+                ${db.categories.map(c => `<option value="${c.id}" ${p.categoryId === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}
+              </select>
+              <button type="button" class="btn btn-sm btn-outline-blue" onclick="app.openAddCategoryPrompt('editor')">+ Cat</button>
+            </div>
           </div>
           <div class="field" style="grid-column:1 / -1;">
             <label>Price VAT Mode * (With or Without 5% UAE VAT)</label>

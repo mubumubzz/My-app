@@ -659,18 +659,29 @@ object PdfShareGenerator {
         val notesPaint = textPaint(10f, Color.parseColor("#1E293B"))
 
         abayas.forEachIndexed { idx, ab ->
-            val infoLine = "Sheila: ${ab.sheilaLength} × ${ab.sheilaWidth}" +
-                if (ab.notes.isNotBlank()) "  |  Notes: ${ab.notes}" else ""
+            val shawlFlags = listOfNotNull(
+                if (ab.shawlSadaWork) "Sada Work" else null,
+                if (ab.shawlWorkSide) "Work Side" else null
+            ).joinToString(" • ")
+            val infoLine = buildString {
+                append("Sheila: ${ab.sheilaLength} × ${ab.sheilaWidth}")
+                if (shawlFlags.isNotBlank()) append(" ($shawlFlags)")
+                if (ab.workTags.isNotEmpty()) append("\nWork Ticks: ${ab.workTags.joinToString(", ")}")
+                if (ab.drawingNotes.isNotBlank()) append("\nDrawing Notes: ${ab.drawingNotes}")
+                if (ab.notes.isNotBlank()) append("\nNotes: ${ab.notes}")
+            }
             val notesH = measureTextHeight(infoLine, innerW, notesPaint)
 
             val imgs = listOf(
                 "1. Model Photo" to loadBitmapSafely(ab.photoPath),
                 "2. PNG Sketch" to loadBitmapSafely(ab.modelSketchPath),
-                "3. Extra Chart" to loadBitmapSafely(ab.extraChartPath)
+                "3. Extra Chart" to loadBitmapSafely(ab.extraChartPath),
+                "4. Shawl" to loadBitmapSafely(ab.shawlSketchPath)
             ).filter { it.second != null }
 
-            val imgsHeight = if (imgs.isNotEmpty()) 112f else 0f
-            val cardHeight = 24f + 8f + 38f + 8f + notesH + 10f + imgsHeight + 16f
+            val boxSize = if (imgs.size >= 4) 84f else 92f
+            val imgsHeight = if (imgs.isNotEmpty()) boxSize + 20f else 0f
+            val cardHeight = 24f + 8f + 40f + 8f + notesH + 10f + imgsHeight + 16f
 
             cursor.ensureSpace(cardHeight) { drawKotHeader() }
 
@@ -702,12 +713,22 @@ object PdfShareGenerator {
             )
             cy += 28f
 
-            // 7-Column UAE Measurement Grid
-            val headers = listOf("Length", "Chest", "Waist", "Hip", "Sleeve", "Armhole", "Neck/Sh")
-            val values = listOf(ab.m.length, ab.m.chest, ab.m.waist, ab.m.hip, ab.m.sleeve, ab.m.armhole, ab.m.neckShoulder)
+            // Exact 9-Column UAE Measurement Grid (1-8 + Blank Box)
+            val headers = listOf("1.FullLen", "2.SlvLen", "3.Regal", "4.SlvOpen", "5.Chest", "6.Hip", "7.Bottom", "8.Neck", "9.")
+            val values = listOf(
+                ab.m.length,
+                ab.m.sleeve,
+                ab.m.armhole,
+                ab.m.sleeveEnd,
+                ab.m.chest,
+                ab.m.hip,
+                ab.m.tapClose.ifBlank { "-" },
+                ab.m.neckShoulder,
+                ab.m.customBox
+            )
             val tableLeft = MARGIN + 10f
-            val colW = (CONTENT_W - 20f) / 7f
-            c.drawRect(tableLeft, cy, tableLeft + colW * 7f, cy + 16f, cellHeaderBg)
+            val colW = (CONTENT_W - 20f) / 9f
+            c.drawRect(tableLeft, cy, tableLeft + colW * 9f, cy + 16f, cellHeaderBg)
             headers.forEachIndexed { colIdx, hTitle ->
                 val x0 = tableLeft + colIdx * colW
                 c.drawRect(x0, cy, x0 + colW, cy + 16f, gridBorder)
@@ -718,7 +739,7 @@ object PdfShareGenerator {
                     x0 + 2f,
                     cy + 3f,
                     (colW - 4f).toInt(),
-                    textPaint(8.5f, Color.parseColor("#475569"), bold = true),
+                    textPaint(7.5f, Color.parseColor("#475569"), bold = true),
                     Layout.Alignment.ALIGN_CENTER
                 )
                 drawMultilineText(
@@ -727,7 +748,7 @@ object PdfShareGenerator {
                     x0 + 2f,
                     cy + 20f,
                     (colW - 4f).toInt(),
-                    textPaint(11f, Color.parseColor("#0F172A"), bold = true),
+                    textPaint(10.5f, Color.parseColor("#0F172A"), bold = true),
                     Layout.Alignment.ALIGN_CENTER
                 )
             }
@@ -736,8 +757,7 @@ object PdfShareGenerator {
             cy += drawMultilineText(c, infoLine, MARGIN + 10f, cy, innerW, notesPaint) + 8f
 
             if (imgs.isNotEmpty()) {
-                val boxSize = 92f
-                val gap = 14f
+                val gap = if (imgs.size >= 4) 10f else 14f
                 imgs.forEachIndexed { iIdx, (label, bmp) ->
                     val bx = MARGIN + 10f + iIdx * (boxSize + gap)
                     drawMultilineText(
@@ -908,6 +928,8 @@ object PdfShareGenerator {
 
         val rowPaint = textPaint(10.5f, Color.parseColor("#0F172A"))
         val totPaint = textPaint(10.5f, Color.parseColor("#0F172A"), bold = true)
+        val rawSum = items.sumOf { it.price * it.qty }
+        val itemMult = if (rawSum > 0.0 && kotlin.math.abs(sale.grossTotal - rawSum) <= 0.1) 1.0 else 1.05
         items.forEach { it ->
             val modelPrefix = if (it.modelNumber.isNotBlank()) "[${it.modelNumber}] " else ""
             val title = "$modelPrefix${it.name}"
@@ -919,7 +941,7 @@ object PdfShareGenerator {
             rc.drawRect(MARGIN, cursor.y, PAGE_W - MARGIN, cursor.y + rowH, borderPaint)
             drawMultilineText(rc, title, MARGIN + 8f, cursor.y + 5f, 336, rowPaint)
             drawMultilineText(rc, "x${it.qty}", MARGIN + 355f, cursor.y + 5f, 55, rowPaint, Layout.Alignment.ALIGN_CENTER)
-            drawMultilineText(rc, String.format(Locale.US, "%.2f", it.price * it.qty), MARGIN + 415f, cursor.y + 5f, 108, totPaint, Layout.Alignment.ALIGN_OPPOSITE)
+            drawMultilineText(rc, String.format(Locale.US, "%.2f", it.price * it.qty * itemMult), MARGIN + 415f, cursor.y + 5f, 108, totPaint, Layout.Alignment.ALIGN_OPPOSITE)
             cursor.y += rowH
         }
 
@@ -930,8 +952,8 @@ object PdfShareGenerator {
         val rightColW = (CONTENT_W * 0.55f).toInt()
         cursor.y += drawMultilineText(
             rc,
-            "Subtotal: ${AtelierPrintManager.formatMoney(sale.subtotal)}\n" +
-                "UAE 5% VAT: ${AtelierPrintManager.formatMoney(sale.vat)}",
+            "Taxable Net (Excl. VAT): ${AtelierPrintManager.formatMoney(sale.subtotal)}\n" +
+                "Included UAE 5% VAT: ${AtelierPrintManager.formatMoney(sale.vat)}",
             rightColX,
             cursor.y,
             rightColW,
@@ -942,7 +964,7 @@ object PdfShareGenerator {
         cursor.y += drawMultilineText(
             rc,
             if (isSaleRefunded) "TOTAL (REFUNDED): ${AtelierPrintManager.formatMoney(sale.grossTotal)}"
-            else "TOTAL (PAID): ${AtelierPrintManager.formatMoney(sale.grossTotal)}",
+            else "TOTAL (INCL. 5% VAT): ${AtelierPrintManager.formatMoney(sale.grossTotal)}",
             rightColX,
             cursor.y,
             rightColW,

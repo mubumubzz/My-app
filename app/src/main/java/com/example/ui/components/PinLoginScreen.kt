@@ -259,6 +259,7 @@ fun PinLoginScreen(
                 val scopeHint = when (selectedStaff?.role) {
                     "admin" -> "Owner: Full Access (POS • Orders • VAT & Monthly Reports • Settings)"
                     "cutting_master" -> "Master: Orders & Cutting Tickets Only"
+                    "tailor" -> "Tailor: Assigned Drawings & Measurements Only (Zero Prices / Numbers)"
                     else -> "Staff: POS • Bespoke • Orders (No Monthly Reports / Settings)"
                 }
                 Text(

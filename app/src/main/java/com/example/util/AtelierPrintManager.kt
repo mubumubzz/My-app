@@ -280,11 +280,13 @@ object AtelierPrintManager {
             .takeIf { it.isNotEmpty() }
             ?.let { "<img src=\"$it\" style=\"max-height:44px; border-radius:6px; margin-bottom:4px;\"><br>" }
             ?: ""
+        val rawSum = items.sumOf { it.price * it.qty }
+        val itemMult = if (rawSum > 0.0 && kotlin.math.abs(sale.grossTotal - rawSum) <= 0.1) 1.0 else 1.05
         val rows = items.joinToString("") { item ->
             val modelPrefix = if (item.modelNumber.isNotBlank()) "[${item.modelNumber}] " else ""
             "<tr><td>$modelPrefix${escapeHtml(item.name)}</td>" +
                 "<td style=\"text-align:center;\">${item.qty}</td>" +
-                "<td style=\"text-align:right;\">${String.format(Locale.US, "%.2f", item.price * item.qty)}</td></tr>"
+                "<td style=\"text-align:right;\">${String.format(Locale.US, "%.2f", item.price * item.qty * itemMult)}</td></tr>"
         }
         val statusFooter = if (sale.status.equals("Refunded", ignoreCase = true)) {
             "<b style=\"color:#dc2626;\">REFUNDED BILL (${formatMoney(sale.refundAmount.takeIf { it > 0 } ?: sale.grossTotal)})</b>"
@@ -312,9 +314,9 @@ object AtelierPrintManager {
                     <tbody>$rows</tbody>
                   </table>
                   <div style="font-size:10.5px;">
-                    <div style="display:flex; justify-content:space-between;"><span>Subtotal:</span><span>${String.format(Locale.US, "%.2f", sale.subtotal)} AED</span></div>
-                    <div style="display:flex; justify-content:space-between;"><span>UAE 5% VAT:</span><span>${String.format(Locale.US, "%.2f", sale.vat)} AED</span></div>
-                    <div style="display:flex; justify-content:space-between; font-size:13px; font-weight:900; border-top:1px dashed #000; padding-top:4px; margin-top:4px;"><span>TOTAL:</span><span>${String.format(Locale.US, "%.2f", sale.grossTotal)} AED</span></div>
+                    <div style="display:flex; justify-content:space-between;"><span>Taxable Net (Excl. VAT):</span><span>${String.format(Locale.US, "%.2f", sale.subtotal)} AED</span></div>
+                    <div style="display:flex; justify-content:space-between;"><span>Included UAE 5% VAT:</span><span>${String.format(Locale.US, "%.2f", sale.vat)} AED</span></div>
+                    <div style="display:flex; justify-content:space-between; font-size:13px; font-weight:900; border-top:1px dashed #000; padding-top:4px; margin-top:4px;"><span>TOTAL (INCL. 5% VAT):</span><span>${String.format(Locale.US, "%.2f", sale.grossTotal)} AED</span></div>
                   </div>
                   <div style="text-align:center; margin-top:8px; border-top:1px dashed #000; padding-top:6px; font-size:9.5px;">
                     $statusFooter<br>Thank you for visiting ${escapeHtml(shop.name)}!
@@ -472,24 +474,41 @@ object AtelierPrintManager {
             val photoUri = SketchAndImageUtils.fileToDataUri(ab.photoPath)
             val sketchUri = SketchAndImageUtils.fileToDataUri(ab.modelSketchPath)
             val chartUri = SketchAndImageUtils.fileToDataUri(ab.extraChartPath)
+            val shawlUri = SketchAndImageUtils.fileToDataUri(ab.shawlSketchPath)
+            val shawlFlags = listOfNotNull(
+                if (ab.shawlSadaWork) "Sada Work" else null,
+                if (ab.shawlWorkSide) "Work Side" else null
+            ).joinToString(" • ")
+            val workTicksHtml = if (ab.workTags.isNotEmpty()) {
+                "<div style=\"font-size:11px; margin-bottom:4px;\"><b>Work Ticks:</b> " +
+                    ab.workTags.joinToString(" ") { t ->
+                        "<span style=\"display:inline-block; background:#fef3c7; border:1px solid #d97706; border-radius:4px; padding:1px 6px; margin-right:4px; font-weight:800;\">✓ ${escapeHtml(t)}</span>"
+                    } + "</div>"
+            } else ""
+            val drawNotesHtml = if (ab.drawingNotes.isNotBlank()) {
+                "<div style=\"font-size:11px; margin-bottom:4px;\"><b>Drawing Notes:</b> ${escapeHtml(ab.drawingNotes)}</div>"
+            } else ""
             """
             <div style="border:1.5px solid #334155; border-radius:8px; padding:10px; margin-bottom:10px; page-break-inside:avoid;">
               <div style="display:flex; justify-content:space-between; font-size:12px; font-weight:900; background:#e2e8f0; padding:5px 8px; border-radius:4px; margin-bottom:8px;">
                 <span>Piece #${idx + 1} • MODEL: ${escapeHtml(ab.modelNumber)} (${escapeHtml(ab.fabric)})</span>
                 <span>🧵 ${escapeHtml(ab.assignedTailor)} | Wage: ${String.format(Locale.US, "%.0f", ab.tailorPieceRate)} AED</span>
               </div>
-              <table style="width:100%; text-align:center; font-size:11px; border-collapse:collapse; border:1px solid #94a3b8; margin-bottom:8px;">
-                <thead><tr style="background:#f8fafc;"><th>Length</th><th>Chest</th><th>Waist</th><th>Hip</th><th>Sleeve</th><th>Armhole</th><th>Neck/Shldr</th></tr></thead>
-                <tbody><tr style="font-weight:900; font-size:13px;">
-                  <td>${escapeHtml(ab.m.length)}</td><td>${escapeHtml(ab.m.chest)}</td><td>${escapeHtml(ab.m.waist)}</td>
-                  <td>${escapeHtml(ab.m.hip)}</td><td>${escapeHtml(ab.m.sleeve)}</td><td>${escapeHtml(ab.m.armhole)}</td><td>${escapeHtml(ab.m.neckShoulder)}</td>
+              <table style="width:100%; text-align:center; font-size:10px; border-collapse:collapse; border:1px solid #94a3b8; margin-bottom:8px;">
+                <thead><tr style="background:#f8fafc;"><th>1.Full Length</th><th>2.Sleeve Length</th><th>3.Regal</th><th>4.Sleeve Opening</th><th>5.Chest</th><th>6.Hip</th><th>7.Bottom</th><th>8.Neck</th><th style="min-width:44px;">9.</th></tr></thead>
+                <tbody><tr style="font-weight:900; font-size:12.5px;">
+                  <td>${escapeHtml(ab.m.length)}</td><td>${escapeHtml(ab.m.sleeve)}</td><td>${escapeHtml(ab.m.armhole)}</td><td>${escapeHtml(ab.m.sleeveEnd)}</td>
+                  <td>${escapeHtml(ab.m.chest)}</td><td>${escapeHtml(ab.m.hip)}</td><td>${escapeHtml(ab.m.tapClose.ifBlank { "-" })}</td><td>${escapeHtml(ab.m.neckShoulder)}</td><td>${escapeHtml(ab.m.customBox)}</td>
                 </tr></tbody>
               </table>
-              <div style="font-size:11px; margin-bottom:6px;"><b>Sheila:</b> ${escapeHtml(ab.sheilaLength)} × ${escapeHtml(ab.sheilaWidth)} ${if (ab.notes.isNotBlank()) "| <b>Notes:</b> ${escapeHtml(ab.notes)}" else ""}</div>
-              <div style="display:flex; gap:10px; flex-wrap:wrap;">
-                ${if (photoUri.isNotEmpty()) "<div><div style=\"font-size:9px; font-weight:700;\">1. Model Photo</div><img src=\"$photoUri\" style=\"height:95px; border:1px solid #cbd5e1; border-radius:4px;\"></div>" else ""}
-                ${if (sketchUri.isNotEmpty()) "<div><div style=\"font-size:9px; font-weight:700;\">2. PNG Sketch</div><img src=\"$sketchUri\" style=\"height:95px; border:1px solid #cbd5e1; border-radius:4px;\"></div>" else ""}
-                ${if (chartUri.isNotEmpty()) "<div><div style=\"font-size:9px; font-weight:700;\">3. Extra Chart</div><img src=\"$chartUri\" style=\"height:95px; border:1px solid #cbd5e1; border-radius:4px;\"></div>" else ""}
+              <div style="font-size:11px; margin-bottom:4px;"><b>Sheila:</b> ${escapeHtml(ab.sheilaLength)} × ${escapeHtml(ab.sheilaWidth)}${if (shawlFlags.isNotBlank()) " <b>($shawlFlags)</b>" else ""} ${if (ab.notes.isNotBlank()) "| <b>Notes:</b> ${escapeHtml(ab.notes)}" else ""}</div>
+              $workTicksHtml
+              $drawNotesHtml
+              <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:4px;">
+                ${if (photoUri.isNotEmpty()) "<div><div style=\"font-size:9px; font-weight:700;\">1. Model Photo</div><img src=\"$photoUri\" style=\"height:92px; border:1px solid #cbd5e1; border-radius:4px;\"></div>" else ""}
+                ${if (sketchUri.isNotEmpty()) "<div><div style=\"font-size:9px; font-weight:700;\">2. PNG Sketch</div><img src=\"$sketchUri\" style=\"height:92px; border:1px solid #cbd5e1; border-radius:4px;\"></div>" else ""}
+                ${if (chartUri.isNotEmpty()) "<div><div style=\"font-size:9px; font-weight:700;\">3. Extra Chart</div><img src=\"$chartUri\" style=\"height:92px; border:1px solid #cbd5e1; border-radius:4px;\"></div>" else ""}
+                ${if (shawlUri.isNotEmpty()) "<div><div style=\"font-size:9px; font-weight:700;\">4. Shawl</div><img src=\"$shawlUri\" style=\"height:92px; border:1px solid #cbd5e1; border-radius:4px;\"></div>" else ""}
               </div>
             </div>
             """.trimIndent()
@@ -637,7 +656,7 @@ object AtelierPrintManager {
         return SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).format(Date())
     }
 
-    fun defaultDueDateIso(daysAhead: Int = 7): String {
+    fun defaultDueDateIso(daysAhead: Int = 10): String {
         val millis = System.currentTimeMillis() + daysAhead * 86_400_000L
         return SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(millis))
     }

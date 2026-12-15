@@ -59,16 +59,24 @@ data class CloudAbayaDto(
     val sheilaLength: String,
     val sheilaWidth: String,
     val notes: String,
+    val drawingNotes: String = "",
+    val workTags: List<String> = emptyList(),
+    val shawlSadaWork: Boolean = false,
+    val shawlWorkSide: Boolean = false,
     val length: String,
     val chest: String,
     val waist: String,
     val hip: String,
     val sleeve: String,
     val armhole: String,
+    val sleeveEnd: String = "10",
+    val tapClose: String = "",
     val neckShoulder: String,
+    val customBox: String = "",
     val photoB64: String,
     val sketchB64: String,
-    val extraB64: String
+    val extraB64: String,
+    val shawlSketchB64: String = ""
 )
 
 data class CloudOrderDto(
@@ -487,6 +495,15 @@ class CloudSyncService {
             for (i in 0 until rawArr.length()) {
                 val item = rawArr.optJSONObject(i) ?: continue
                 val mObj = item.optJSONObject("m") ?: item
+                val tagsArr = item.optJSONArray("workTags")
+                val parsedTags = buildList {
+                    if (tagsArr != null) {
+                        for (tIdx in 0 until tagsArr.length()) {
+                            val tag = tagsArr.optString(tIdx).trim()
+                            if (tag.isNotEmpty()) add(tag)
+                        }
+                    }
+                }
                 add(
                     CloudAbayaDto(
                         modelNumber = item.optString("modelNumber", item.optString("model", "KFF-101")),
@@ -499,16 +516,24 @@ class CloudSyncService {
                         sheilaLength = item.optString("sheilaLength", "2.5m"),
                         sheilaWidth = item.optString("sheilaWidth", "28\""),
                         notes = item.optString("notes", ""),
+                        drawingNotes = item.optString("drawingNotes", ""),
+                        workTags = parsedTags,
+                        shawlSadaWork = item.optBoolean("shawlSadaWork", false),
+                        shawlWorkSide = item.optBoolean("shawlWorkSide", false),
                         length = mObj.optString("length", mObj.optString("len", "56")),
                         chest = mObj.optString("chest", "22"),
                         waist = mObj.optString("waist", "20"),
                         hip = mObj.optString("hip", "24"),
                         sleeve = mObj.optString("sleeve", "28"),
-                        armhole = mObj.optString("armhole", "9.5"),
+                        armhole = mObj.optString("armhole", mObj.optString("rigal", "9.5")),
+                        sleeveEnd = mObj.optString("sleeveEnd", "10"),
+                        tapClose = mObj.optString("tapClose", ""),
                         neckShoulder = mObj.optString("neckShoulder", "15.5"),
+                        customBox = mObj.optString("customBox", mObj.optString("blankBox", "")),
                         photoB64 = item.optString("photoB64", ""),
                         sketchB64 = item.optString("sketchB64", ""),
-                        extraB64 = item.optString("extraB64", "")
+                        extraB64 = item.optString("extraB64", ""),
+                        shawlSketchB64 = item.optString("shawlSketchB64", "")
                     )
                 )
             }

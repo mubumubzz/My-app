@@ -29,6 +29,12 @@ data class CanvasStroke(
     val isEraser: Boolean = false
 )
 
+enum class SketchGuideType {
+    NONE,
+    ABAYA,
+    SHAWL_PLAIN
+}
+
 object SketchAndImageUtils {
 
     private fun mediaDir(context: Context): File {
@@ -216,14 +222,15 @@ object SketchAndImageUtils {
         baseImagePath: String?,
         strokes: List<CanvasStroke>,
         drawAbayaOutlineGuide: Boolean,
-        filename: String
+        filename: String,
+        guideType: SketchGuideType = if (drawAbayaOutlineGuide) SketchGuideType.ABAYA else SketchGuideType.NONE
     ): String = withContext(Dispatchers.Default) {
         val size = 320
         val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
         canvas.drawColor(Color.WHITE)
 
-        if (drawAbayaOutlineGuide) {
+        if (guideType == SketchGuideType.ABAYA) {
             val guidePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 style = Paint.Style.STROKE
                 color = Color.parseColor("#94A3B8")
@@ -254,6 +261,43 @@ object SketchAndImageUtils {
                 pathEffect = DashPathEffect(floatArrayOf(8f, 8f), 0f)
             }
             canvas.drawLine(w * 0.50f, h * 0.12f, w * 0.50f, h * 0.92f, dashPaint)
+        } else if (guideType == SketchGuideType.SHAWL_PLAIN) {
+            val w = size.toFloat()
+            val h = size.toFloat()
+            val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.FILL
+                color = Color.parseColor("#F8FAFC")
+            }
+            val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                color = Color.parseColor("#64748B")
+                strokeWidth = 2.4f
+            }
+            val dashPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                color = Color.parseColor("#94A3B8")
+                strokeWidth = 1.6f
+                pathEffect = DashPathEffect(floatArrayOf(6f, 6f), 0f)
+            }
+            val rect = android.graphics.RectF(w * 0.10f, h * 0.25f, w * 0.90f, h * 0.75f)
+            canvas.drawRoundRect(rect, 10f, 10f, fillPaint)
+            canvas.drawRoundRect(rect, 10f, 10f, borderPaint)
+            // Side work border zone & center fold guides
+            canvas.drawLine(w * 0.10f, h * 0.33f, w * 0.90f, h * 0.33f, dashPaint)
+            canvas.drawLine(w * 0.10f, h * 0.67f, w * 0.90f, h * 0.67f, dashPaint)
+            canvas.drawLine(w * 0.50f, h * 0.25f, w * 0.50f, h * 0.75f, dashPaint)
+            // Subtle end fringes
+            for (step in 0..8) {
+                val fy = h * (0.28f + step * 0.055f)
+                canvas.drawLine(w * 0.06f, fy, w * 0.10f, fy, borderPaint)
+                canvas.drawLine(w * 0.90f, fy, w * 0.94f, fy, borderPaint)
+            }
+            val lblPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#94A3B8")
+                textSize = 14f
+                textAlign = Paint.Align.CENTER
+            }
+            canvas.drawText("PLAIN SHAWL / SHEILA", w * 0.50f, h * 0.18f, lblPaint)
         }
 
         if (!baseImagePath.isNullOrBlank()) {

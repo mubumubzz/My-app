@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -30,11 +32,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Dialpad
 import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Print
@@ -73,6 +77,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import com.example.data.BespokeAbayaItem
+import com.example.data.CustomerCallRecord
 import com.example.data.CustomerSummary
 import com.example.data.CustomerVipTier
 import com.example.data.OrderEntity
@@ -93,6 +98,7 @@ import com.example.ui.theme.LocalKifafColors
 import com.example.ui.theme.NavyObsidian
 import com.example.ui.theme.PureWhite
 import com.example.util.AtelierPrintManager
+import com.example.util.CustomerCallLogStore
 import com.example.util.DocPrintTab
 import java.io.File
 
@@ -103,10 +109,46 @@ enum class CustomerFilterMode(val label: String) {
     TOP_PAID("Top Paying")
 }
 
+fun dialAndLogCustomerCall(
+    context: android.content.Context,
+    customerName: String,
+    mobile: String,
+    invoiceNo: String,
+    onCallCustomer: (String, String, String) -> Unit
+) {
+    val clean = mobile.trim()
+    if (clean.isEmpty()) return
+    onCallCustomer(customerName, clean, invoiceNo)
+    val dialNumber = clean.filter { it.isDigit() || it == '+' }.ifBlank { clean }
+    runCatching {
+        val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$dialNumber")).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(intent)
+    }
+}
+
+fun matchingCallLogsForCustomer(
+    customer: CustomerSummary,
+    callLogs: List<CustomerCallRecord>
+): List<CustomerCallRecord> {
+    if (callLogs.isEmpty()) return emptyList()
+    val normCust = customer.normalizedDigits.ifBlank { CustomerCallLogStore.normalizeDigits(customer.mobile) }
+    val invSet = customer.orders.map { it.invoiceNo }.toSet()
+    return callLogs.filter { log ->
+        val normLog = log.normalizedDigits.ifBlank { CustomerCallLogStore.normalizeDigits(log.mobile) }
+        (normCust.isNotEmpty() && normLog == normCust) ||
+            (log.invoiceNo.isNotBlank() && log.invoiceNo in invSet) ||
+            (customer.mobile.isNotBlank() && log.mobile.trim() == customer.mobile.trim())
+    }.sortedByDescending { it.calledAtMillis }
+}
+
 fun LazyListScope.customersDirectoryItems(
     allCustomers: List<CustomerSummary>,
     filteredCustomers: List<CustomerSummary>,
     filterMode: CustomerFilterMode,
+    callLogs: List<CustomerCallRecord> = emptyList(),
+    onCallCustomer: (String, String, String) -> Unit = { _, _, _ -> },
     onChangeFilter: (CustomerFilterMode) -> Unit,
     onSelectCustomer: (CustomerSummary) -> Unit
 ) {
@@ -198,6 +240,11 @@ fun LazyListScope.customersDirectoryItems(
     } else {
         items(filteredCustomers, key = { it.key }) { customer ->
             val kc = LocalKifafColors.current
+            val context = LocalContext.current
+            val custCalls = remember(customer.key, callLogs) {
+                matchingCallLogsForCustomer(customer, callLogs)
+            }
+            val lastCall = custCalls.firstOrNull()
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -237,7 +284,63 @@ fun LazyListScope.customersDirectoryItems(
                                 color = kc.blue
                             )
                         }
-                        VipTierBadge(tier = customer.vipTier)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            if (customer.mobile.isNotBlank()) {
+                                OutlinedButton(
+                                    onClick = {
+                                        dialAndLogCustomerCall(
+                                            context = context,
+                                            customerName = customer.name,
+                                            mobile = customer.mobile,
+                                            invoiceNo = customer.lastInvoiceNo,
+                                            onCallCustomer = onCallCustomer
+                                        )
+                                    },
+                                    border = BorderStroke(1.dp, kc.emerald),
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        containerColor = kc.emeraldSoft,
+                                        contentColor = kc.emerald
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                    modifier = Modifier.testTag("call_customer_dir_${customer.key}")
+                                ) {
+                                    Icon(Icons.Default.Call, contentDescription = "Call ${customer.name}", modifier = Modifier.size(14.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Call", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                            VipTierBadge(tier = customer.vipTier)
+                        }
+                    }
+
+                    if (lastCall != null) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = kc.blueSoft
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(Icons.Default.History, contentDescription = null, tint = kc.blue, modifier = Modifier.size(13.dp))
+                                Text(
+                                    text = "Last Call: ${lastCall.dateTimeDisplay}" +
+                                        (if (lastCall.calledBy.isNotBlank()) " (${lastCall.calledBy})" else "") +
+                                        " • ${custCalls.size}x",
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = kc.blue,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
                     }
 
                     // Status strip: Instantly answers "Is my abaya ready?"
@@ -377,6 +480,8 @@ private fun CustomerStatPill(
 fun CustomerDetailsDialog(
     shop: ShopSettingsEntity,
     customer: CustomerSummary,
+    callLogs: List<CustomerCallRecord> = emptyList(),
+    onCallCustomer: (String, String, String) -> Unit = { _, _, _ -> },
     parseAbayas: (OrderEntity) -> List<BespokeAbayaItem>,
     onDismiss: () -> Unit,
     onNewOrderForCustomer: (CustomerSummary) -> Unit,
@@ -389,6 +494,9 @@ fun CustomerDetailsDialog(
     val context = LocalContext.current
     val kc = LocalKifafColors.current
     var zoomedImagePath by remember { mutableStateOf<String?>(null) }
+    val custCalls = remember(customer.key, callLogs) {
+        matchingCallLogsForCustomer(customer, callLogs)
+    }
 
     Dialog(onDismissRequest = onDismiss) {
         Surface(
@@ -447,7 +555,30 @@ fun CustomerDetailsDialog(
                     }
 
                     // Quick Customer Actions
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (customer.mobile.isNotBlank()) {
+                            Button(
+                                onClick = {
+                                    dialAndLogCustomerCall(
+                                        context = context,
+                                        customerName = customer.name,
+                                        mobile = customer.mobile,
+                                        invoiceNo = customer.lastInvoiceNo,
+                                        onCallCustomer = onCallCustomer
+                                    )
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = EmeraldSuccess, contentColor = PureWhite),
+                                modifier = Modifier.testTag("customer_details_call_btn")
+                            ) {
+                                Icon(Icons.Default.Call, contentDescription = "Call Customer", modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text("Call Client", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                            }
+                        }
                         OutlinedButton(
                             onClick = {
                                 AtelierPrintManager.shareToWhatsApp(
@@ -455,8 +586,7 @@ fun CustomerDetailsDialog(
                                     customer.mobile,
                                     "✨ *${shop.name}* ✨\nDear *${customer.name}*, warm greetings from *${shop.name}*!\n──────────\nعزيزتنا *${customer.name}*، تحية طيبة من *${shop.nameAr.ifBlank { shop.name }}* ✨🤍"
                                 )
-                            },
-                            modifier = Modifier.weight(1f)
+                            }
                         ) {
                             Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(15.dp))
                             Spacer(modifier = Modifier.width(5.dp))
@@ -469,11 +599,68 @@ fun CustomerDetailsDialog(
                                     onNewOrderForCustomer(customer)
                                 },
                                 colors = ButtonDefaults.buttonColors(containerColor = GoldDark, contentColor = PureWhite),
-                                modifier = Modifier.weight(1.3f).testTag("customer_new_order_btn")
+                                modifier = Modifier.testTag("customer_new_order_btn")
                             ) {
                                 Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(15.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text("New Clean Order", fontSize = 11.5.sp, maxLines = 1, softWrap = false)
+                            }
+                        }
+                    }
+
+                    // Call History Card (Date & Time Log)
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = kc.subtleBg,
+                        border = BorderStroke(1.dp, if (custCalls.isNotEmpty()) kc.blue.copy(alpha = 0.45f) else kc.sandBorder)
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(Icons.Default.History, contentDescription = null, tint = kc.blue, modifier = Modifier.size(15.dp))
+                                Text(
+                                    text = "Customer Call Log (${custCalls.size})",
+                                    fontWeight = FontWeight.Black,
+                                    fontSize = 12.sp,
+                                    color = kc.textPrimary
+                                )
+                            }
+                            if (custCalls.isEmpty()) {
+                                Text(
+                                    text = "No calls logged yet. Tap 'Call Client' above to dial and save call date & time.",
+                                    fontSize = 10.5.sp,
+                                    color = kc.textMuted
+                                )
+                            } else {
+                                custCalls.take(8).forEach { c ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "• ${c.dateTimeDisplay}" +
+                                                (if (c.invoiceNo.isNotBlank()) " (#${c.invoiceNo})" else ""),
+                                            fontSize = 10.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = kc.textPrimary,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        if (c.calledBy.isNotBlank()) {
+                                            Text(
+                                                text = c.calledBy,
+                                                fontSize = 10.sp,
+                                                color = kc.blue,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -596,14 +783,22 @@ fun CustomerDetailsDialog(
                                                 color = kc.textMuted
                                             )
                                             Text(
-                                                text = "Sizes: Len ${ab.m.length} | Chest ${ab.m.chest} | Waist ${ab.m.waist} | Hip ${ab.m.hip} | Sleeve ${ab.m.sleeve} | Arm ${ab.m.armhole} | Neck ${ab.m.neckShoulder}",
+                                                text = "Sizes: 1. Full Len ${ab.m.length} | 2. Slv Len ${ab.m.sleeve} | 3. Regal ${ab.m.armhole} | 4. Slv Open ${ab.m.sleeveEnd} | 5. Chest ${ab.m.chest} | 6. Hip ${ab.m.hip} | 7. Bottom ${ab.m.tapClose.ifBlank { "-" }} | 8. Neck ${ab.m.neckShoulder}" +
+                                                    if (ab.m.customBox.isNotBlank()) " | 9. ${ab.m.customBox}" else "",
                                                 fontSize = 10.5.sp,
                                                 fontWeight = FontWeight.SemiBold,
                                                 color = kc.textPrimary
                                             )
+                                            val shawlFlags = listOfNotNull(
+                                                if (ab.shawlSadaWork) "Sada Work" else null,
+                                                if (ab.shawlWorkSide) "Work Side" else null
+                                            ).joinToString(" • ")
                                             Text(
                                                 text = "Sheila: ${ab.sheilaLength} × ${ab.sheilaWidth}" +
-                                                    if (ab.notes.isNotBlank()) " | Notes: ${ab.notes}" else "",
+                                                    (if (shawlFlags.isNotBlank()) " ($shawlFlags)" else "") +
+                                                    (if (ab.workTags.isNotEmpty()) " | Work: ${ab.workTags.joinToString(", ")}" else "") +
+                                                    (if (ab.drawingNotes.isNotBlank()) " | Draw Notes: ${ab.drawingNotes}" else "") +
+                                                    (if (ab.notes.isNotBlank()) " | Notes: ${ab.notes}" else ""),
                                                 fontSize = 10.5.sp,
                                                 color = kc.textMuted
                                             )
@@ -611,7 +806,8 @@ fun CustomerDetailsDialog(
                                             val pieceVisuals = listOf(
                                                 "Photo" to ab.photoPath,
                                                 "Model Sketch" to ab.modelSketchPath,
-                                                "Extra Drawing" to ab.extraChartPath
+                                                "Extra Drawing" to ab.extraChartPath,
+                                                "Shawl" to ab.shawlSketchPath
                                             ).filter { (_, p) -> p.isNotBlank() && File(p).exists() }
 
                                             if (pieceVisuals.isNotEmpty()) {
@@ -787,6 +983,8 @@ fun CustomerDetailsDialog(
 @Composable
 fun CustomerDirectoryPopupDialog(
     customers: List<CustomerSummary>,
+    callLogs: List<CustomerCallRecord> = emptyList(),
+    onCallCustomer: (String, String, String) -> Unit = { _, _, _ -> },
     onSelectCustomer: (CustomerSummary) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -911,6 +1109,8 @@ fun CustomerDirectoryPopupDialog(
                             allCustomers = customers,
                             filteredCustomers = filtered,
                             filterMode = filterMode,
+                            callLogs = callLogs,
+                            onCallCustomer = onCallCustomer,
                             onChangeFilter = { filterMode = it },
                             onSelectCustomer = { selected ->
                                 onSelectCustomer(selected)

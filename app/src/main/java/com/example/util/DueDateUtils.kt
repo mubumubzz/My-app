@@ -1,16 +1,23 @@
 package com.example.util
 
 import android.content.Context
+import android.os.Build
+import com.example.data.AppAccessRecord
+import com.example.data.CashSessionRecord
 import com.example.data.CustomerCallRecord
 import com.example.data.DEFAULT_WORK_TICK_OPTIONS
+import com.example.data.ExpenseEntity
 import com.example.data.OrderEntity
 import com.example.data.OrderStatus
+import com.example.data.PaymentModeReport
+import com.example.data.RetailSaleEntity
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
 
 enum class DueUrgency {
     OVERDUE,
@@ -290,16 +297,16 @@ object CustomerCallLogStore {
             .apply()
     }
 
-    fun recordCall(
+    fun recordCallWithEntry(
         context: Context,
         customerName: String,
         mobile: String,
         invoiceNo: String = "",
         calledBy: String = "",
         nowMillis: Long = System.currentTimeMillis()
-    ): List<CustomerCallRecord> {
+    ): Pair<CustomerCallRecord?, List<CustomerCallRecord>> {
         val cleanMob = mobile.trim()
-        if (cleanMob.isEmpty()) return getAllCalls(context)
+        if (cleanMob.isEmpty()) return null to getAllCalls(context)
         val entry = CustomerCallRecord(
             id = "call_${nowMillis}_${(100..999).random()}",
             customerName = customerName.trim().ifBlank { "Customer" },
@@ -310,9 +317,38 @@ object CustomerCallLogStore {
             calledAtMillis = nowMillis,
             dateTimeDisplay = formatDateTime(nowMillis)
         )
-        val updated = listOf(entry) + getAllCalls(context)
+        val updated = (listOf(entry) + getAllCalls(context))
+            .distinctBy { it.id }
+            .sortedByDescending { it.calledAtMillis }
         saveCalls(context, updated)
-        return getAllCalls(context)
+        return entry to getAllCalls(context)
+    }
+
+    fun recordCall(
+        context: Context,
+        customerName: String,
+        mobile: String,
+        invoiceNo: String = "",
+        calledBy: String = "",
+        nowMillis: Long = System.currentTimeMillis()
+    ): List<CustomerCallRecord> {
+        return recordCallWithEntry(context, customerName, mobile, invoiceNo, calledBy, nowMillis).second
+    }
+
+    fun mergeRemoteCalls(
+        context: Context,
+        remoteCalls: List<CustomerCallRecord>
+    ): List<CustomerCallRecord> {
+        if (remoteCalls.isEmpty()) return getAllCalls(context)
+        val merged = getAllCalls(context).associateBy { it.id }.toMutableMap()
+        remoteCalls.forEach { rc ->
+            if (rc.mobile.isNotBlank()) {
+                merged[rc.id] = rc
+            }
+        }
+        val sorted = merged.values.sortedByDescending { it.calledAtMillis }
+        saveCalls(context, sorted)
+        return sorted.take(300)
     }
 
     fun exportJsonArray(context: Context): JSONArray {
@@ -355,6 +391,589 @@ object CustomerCallLogStore {
             )
         }
         saveCalls(context, merged.values.sortedByDescending { it.calledAtMillis })
+    }
+}
+
+object AppAccessLogStore {
+    private const val PREF_NAME = "kifaf_app_access_logs"
+    private const val KEY_LOGS = "app_open_logs_json"
+
+    fun defaultDeviceName(): String {
+        val mfg = Build.MANUFACTURER?.trim().orEmpty()
+        val mdl = Build.MODEL?.trim().orEmpty()
+        val combined = listOf(mfg, mdl).filter { it.isNotBlank() }.distinct().joinToString(" ")
+        return combined.ifBlank { "Android Device" }.take(32)
+    }
+
+    fun formatDateTime(millis: Long): String {
+        return SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.US).format(Date(millis))
+    }
+
+    fun getAllLogs(context: Context): List<AppAccessRecord> {
+        val raw = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_LOGS, null).orEmpty()
+        if (raw.isBlank()) return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val ts = o.optLong("openedAtMillis", 0L)
+                    add(
+                        AppAccessRecord(
+                            id = o.optString("id").ifBlank { "open_${ts}_$i" },
+                            staffName = o.optString("staffName").ifBlank { "Staff" },
+                            roleLabel = o.optString("roleLabel"),
+                            deviceName = o.optString("deviceName").ifBlank { "Device" },
+                            openedAtMillis = ts,
+                            dateTimeDisplay = o.optString("dateTimeDisplay").ifBlank {
+                                if (ts > 0L) formatDateTime(ts) else "-"
+                            }
+                        )
+                    )
+                }
+            }.sortedByDescending { it.openedAtMillis }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun saveLogs(context: Context, list: List<AppAccessRecord>) {
+        val arr = JSONArray()
+        list.take(60).forEach { r ->
+            arr.put(
+                JSONObject().apply {
+                    put("id", r.id)
+                    put("staffName", r.staffName)
+                    put("roleLabel", r.roleLabel)
+                    put("deviceName", r.deviceName)
+                    put("openedAtMillis", r.openedAtMillis)
+                    put("dateTimeDisplay", r.dateTimeDisplay)
+                }
+            )
+        }
+        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_LOGS, arr.toString())
+            .apply()
+    }
+
+    fun recordOpen(
+        context: Context,
+        staffName: String,
+        roleLabel: String = "",
+        deviceName: String = defaultDeviceName(),
+        nowMillis: Long = System.currentTimeMillis()
+    ): Pair<AppAccessRecord, List<AppAccessRecord>> {
+        val entry = AppAccessRecord(
+            id = "open_${nowMillis}_${(100..999).random()}",
+            staffName = staffName.trim().ifBlank { "Staff" },
+            roleLabel = roleLabel.trim(),
+            deviceName = deviceName.trim().ifBlank { defaultDeviceName() },
+            openedAtMillis = nowMillis,
+            dateTimeDisplay = formatDateTime(nowMillis)
+        )
+        val updated = (listOf(entry) + getAllLogs(context))
+            .distinctBy { it.id }
+            .sortedByDescending { it.openedAtMillis }
+        saveLogs(context, updated)
+        return entry to updated.take(60)
+    }
+
+    fun mergeRemoteLogs(
+        context: Context,
+        remoteLogs: List<AppAccessRecord>
+    ): List<AppAccessRecord> {
+        if (remoteLogs.isEmpty()) return getAllLogs(context)
+        val merged = getAllLogs(context).associateBy { it.id }.toMutableMap()
+        remoteLogs.forEach { rec ->
+            if (rec.staffName.isNotBlank()) {
+                merged[rec.id] = rec
+            }
+        }
+        val sorted = merged.values.sortedByDescending { it.openedAtMillis }.take(60)
+        saveLogs(context, sorted)
+        return sorted
+    }
+
+    fun exportJsonArray(context: Context): JSONArray {
+        val arr = JSONArray()
+        getAllLogs(context).forEach { r ->
+            arr.put(
+                JSONObject().apply {
+                    put("id", r.id)
+                    put("staffName", r.staffName)
+                    put("roleLabel", r.roleLabel)
+                    put("deviceName", r.deviceName)
+                    put("openedAtMillis", r.openedAtMillis)
+                    put("dateTimeDisplay", r.dateTimeDisplay)
+                }
+            )
+        }
+        return arr
+    }
+
+    fun importJsonArray(context: Context, arr: JSONArray?) {
+        if (arr == null) return
+        val merged = getAllLogs(context).associateBy { it.id }.toMutableMap()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val ts = o.optLong("openedAtMillis", System.currentTimeMillis())
+            val id = o.optString("id").ifBlank { "open_${ts}_$i" }
+            val name = o.optString("staffName")
+            if (name.isBlank()) continue
+            merged[id] = AppAccessRecord(
+                id = id,
+                staffName = name,
+                roleLabel = o.optString("roleLabel"),
+                deviceName = o.optString("deviceName").ifBlank { "Device" },
+                openedAtMillis = ts,
+                dateTimeDisplay = o.optString("dateTimeDisplay").ifBlank { formatDateTime(ts) }
+            )
+        }
+        saveLogs(context, merged.values.sortedByDescending { it.openedAtMillis }.take(60))
+    }
+}
+
+object OrderAdvancePaymentStore {
+    private const val PREF_NAME = "kifaf_order_advance_modes"
+    private const val KEY_MAP = "advance_modes_json"
+
+    private fun readMap(context: Context): MutableMap<String, String> {
+        val raw = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_MAP, null).orEmpty()
+        val out = mutableMapOf<String, String>()
+        if (raw.isNotBlank()) {
+            runCatching {
+                val obj = JSONObject(raw)
+                obj.keys().forEach { k ->
+                    val v = obj.optString(k).trim()
+                    if (v.isNotEmpty()) out[k.uppercase()] = v
+                }
+            }
+        }
+        return out
+    }
+
+    private fun saveMap(context: Context, map: Map<String, String>) {
+        val obj = JSONObject()
+        map.forEach { (k, v) -> obj.put(k, v) }
+        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_MAP, obj.toString())
+            .apply()
+    }
+
+    fun setMode(context: Context, invoiceNo: String, mode: String) {
+        val key = invoiceNo.trim().uppercase()
+        if (key.isEmpty() || mode.isBlank()) return
+        val map = readMap(context)
+        map[key] = mode.trim()
+        saveMap(context, map)
+    }
+
+    fun getMode(context: Context, invoiceNo: String): String {
+        val key = invoiceNo.trim().uppercase()
+        if (key.isEmpty()) return "Cash"
+        return readMap(context)[key] ?: "Cash"
+    }
+
+    fun exportJsonObject(context: Context): JSONObject {
+        val obj = JSONObject()
+        readMap(context).forEach { (k, v) -> obj.put(k, v) }
+        return obj
+    }
+
+    fun importJsonObject(context: Context, obj: JSONObject?) {
+        if (obj == null) return
+        val map = readMap(context)
+        obj.keys().forEach { k ->
+            val v = obj.optString(k).trim()
+            if (v.isNotEmpty()) map[k.uppercase()] = v
+        }
+        saveMap(context, map)
+    }
+}
+
+object CashDrawerStore {
+    private const val PREF_NAME = "kifaf_cash_drawer_sessions"
+    private const val KEY_SESSIONS = "cash_sessions_json"
+
+    fun todayDateIso(millis: Long = System.currentTimeMillis()): String {
+        return SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(millis))
+    }
+
+    fun getAllSessions(context: Context): List<CashSessionRecord> {
+        val raw = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_SESSIONS, null).orEmpty()
+        if (raw.isBlank()) return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val opened = o.optLong("openedAtMillis", 0L)
+                    val closingVal = if (o.has("closingCash") && !o.isNull("closingCash")) {
+                        o.optDouble("closingCash").takeIf { !it.isNaN() }
+                    } else null
+                    add(
+                        CashSessionRecord(
+                            id = o.optString("id").ifBlank { "csh_${opened}_$i" },
+                            dateIso = o.optString("dateIso").ifBlank { todayDateIso(opened) },
+                            staffName = o.optString("staffName").ifBlank { "Staff" },
+                            deviceName = o.optString("deviceName").ifBlank { "Device" },
+                            openedAtMillis = opened,
+                            closedAtMillis = o.optLong("closedAtMillis", 0L),
+                            openingCash = o.optDouble("openingCash", 0.0).let { if (it.isNaN()) 0.0 else it },
+                            closingCash = closingVal,
+                            expectedCash = o.optDouble("expectedCash", 0.0).let { if (it.isNaN()) 0.0 else it },
+                            difference = o.optDouble("difference", 0.0).let { if (it.isNaN()) 0.0 else it },
+                            notes = o.optString("notes"),
+                            status = o.optString("status").ifBlank { if (closingVal != null) "CLOSED" else "OPEN" }
+                        )
+                    )
+                }
+            }.sortedByDescending { it.openedAtMillis }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun saveSessions(context: Context, list: List<CashSessionRecord>) {
+        val arr = JSONArray()
+        list.sortedByDescending { it.openedAtMillis }.take(200).forEach { s ->
+            arr.put(
+                JSONObject().apply {
+                    put("id", s.id)
+                    put("dateIso", s.dateIso)
+                    put("staffName", s.staffName)
+                    put("deviceName", s.deviceName)
+                    put("openedAtMillis", s.openedAtMillis)
+                    put("closedAtMillis", s.closedAtMillis)
+                    put("openingCash", s.openingCash)
+                    if (s.closingCash != null) put("closingCash", s.closingCash) else put("closingCash", JSONObject.NULL)
+                    put("expectedCash", s.expectedCash)
+                    put("difference", s.difference)
+                    put("notes", s.notes)
+                    put("status", s.status)
+                }
+            )
+        }
+        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_SESSIONS, arr.toString())
+            .apply()
+    }
+
+    fun getOpenSession(context: Context): CashSessionRecord? {
+        return getAllSessions(context).firstOrNull { it.status == "OPEN" }
+    }
+
+    fun openSession(
+        context: Context,
+        openingCash: Double,
+        staffName: String,
+        notes: String = "",
+        deviceName: String = AppAccessLogStore.defaultDeviceName(),
+        nowMillis: Long = System.currentTimeMillis()
+    ): Pair<CashSessionRecord, List<CashSessionRecord>> {
+        val cleanOpen = openingCash.coerceAtLeast(0.0)
+        val entry = CashSessionRecord(
+            id = "csh_${nowMillis}_${(100..999).random()}",
+            dateIso = todayDateIso(nowMillis),
+            staffName = staffName.trim().ifBlank { "Staff" },
+            deviceName = deviceName.trim().ifBlank { AppAccessLogStore.defaultDeviceName() },
+            openedAtMillis = nowMillis,
+            closedAtMillis = 0L,
+            openingCash = cleanOpen,
+            closingCash = null,
+            expectedCash = cleanOpen,
+            difference = 0.0,
+            notes = notes.trim(),
+            status = "OPEN"
+        )
+        val updated = (listOf(entry) + getAllSessions(context))
+            .distinctBy { it.id }
+            .sortedByDescending { it.openedAtMillis }
+        saveSessions(context, updated)
+        return entry to updated.take(200)
+    }
+
+    fun closeSession(
+        context: Context,
+        sessionId: String?,
+        closingCash: Double,
+        expectedCash: Double,
+        staffName: String,
+        notes: String = "",
+        nowMillis: Long = System.currentTimeMillis()
+    ): Pair<CashSessionRecord, List<CashSessionRecord>> {
+        val currentList = getAllSessions(context).toMutableList()
+        val targetIdx = if (!sessionId.isNullOrBlank()) {
+            currentList.indexOfFirst { it.id == sessionId }
+        } else {
+            currentList.indexOfFirst { it.status == "OPEN" }
+        }
+        val cleanClosing = closingCash.coerceAtLeast(0.0)
+        val updatedEntry = if (targetIdx >= 0) {
+            val prev = currentList[targetIdx]
+            val mergedNotes = listOf(prev.notes, notes.trim()).filter { it.isNotBlank() }.distinct().joinToString(" | ")
+            prev.copy(
+                closedAtMillis = nowMillis,
+                closingCash = cleanClosing,
+                expectedCash = expectedCash,
+                difference = kotlin.math.round((cleanClosing - expectedCash) * 100.0) / 100.0,
+                notes = mergedNotes,
+                status = "CLOSED"
+            ).also { currentList[targetIdx] = it }
+        } else {
+            CashSessionRecord(
+                id = "csh_${nowMillis}_${(100..999).random()}",
+                dateIso = todayDateIso(nowMillis),
+                staffName = staffName.trim().ifBlank { "Staff" },
+                deviceName = AppAccessLogStore.defaultDeviceName(),
+                openedAtMillis = nowMillis,
+                closedAtMillis = nowMillis,
+                openingCash = 0.0,
+                closingCash = cleanClosing,
+                expectedCash = expectedCash,
+                difference = kotlin.math.round((cleanClosing - expectedCash) * 100.0) / 100.0,
+                notes = notes.trim(),
+                status = "CLOSED"
+            ).also { currentList.add(0, it) }
+        }
+        val sorted = currentList.sortedByDescending { it.openedAtMillis }.take(200)
+        saveSessions(context, sorted)
+        return updatedEntry to sorted
+    }
+
+    fun mergeRemoteSessions(
+        context: Context,
+        remoteSessions: List<CashSessionRecord>
+    ): List<CashSessionRecord> {
+        if (remoteSessions.isEmpty()) return getAllSessions(context)
+        val merged = getAllSessions(context).associateBy { it.id }.toMutableMap()
+        remoteSessions.forEach { rem ->
+            val existing = merged[rem.id]
+            if (existing == null) {
+                merged[rem.id] = rem
+            } else if (existing.status == "OPEN" && rem.status == "CLOSED") {
+                merged[rem.id] = rem
+            } else if (rem.closedAtMillis > existing.closedAtMillis) {
+                merged[rem.id] = rem
+            }
+        }
+        val sorted = merged.values.sortedByDescending { it.openedAtMillis }.take(200)
+        saveSessions(context, sorted)
+        return sorted
+    }
+
+    fun exportJsonArray(context: Context): JSONArray {
+        val arr = JSONArray()
+        getAllSessions(context).forEach { s ->
+            arr.put(
+                JSONObject().apply {
+                    put("id", s.id)
+                    put("dateIso", s.dateIso)
+                    put("staffName", s.staffName)
+                    put("deviceName", s.deviceName)
+                    put("openedAtMillis", s.openedAtMillis)
+                    put("closedAtMillis", s.closedAtMillis)
+                    put("openingCash", s.openingCash)
+                    if (s.closingCash != null) put("closingCash", s.closingCash) else put("closingCash", JSONObject.NULL)
+                    put("expectedCash", s.expectedCash)
+                    put("difference", s.difference)
+                    put("notes", s.notes)
+                    put("status", s.status)
+                }
+            )
+        }
+        return arr
+    }
+
+    fun importJsonArray(context: Context, arr: JSONArray?) {
+        if (arr == null) return
+        val incoming = buildList {
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val opened = o.optLong("openedAtMillis", System.currentTimeMillis())
+                val closingVal = if (o.has("closingCash") && !o.isNull("closingCash")) {
+                    o.optDouble("closingCash").takeIf { !it.isNaN() }
+                } else null
+                add(
+                    CashSessionRecord(
+                        id = o.optString("id").ifBlank { "csh_${opened}_$i" },
+                        dateIso = o.optString("dateIso").ifBlank { todayDateIso(opened) },
+                        staffName = o.optString("staffName").ifBlank { "Staff" },
+                        deviceName = o.optString("deviceName").ifBlank { "Device" },
+                        openedAtMillis = opened,
+                        closedAtMillis = o.optLong("closedAtMillis", 0L),
+                        openingCash = o.optDouble("openingCash", 0.0).let { if (it.isNaN()) 0.0 else it },
+                        closingCash = closingVal,
+                        expectedCash = o.optDouble("expectedCash", 0.0).let { if (it.isNaN()) 0.0 else it },
+                        difference = o.optDouble("difference", 0.0).let { if (it.isNaN()) 0.0 else it },
+                        notes = o.optString("notes"),
+                        status = o.optString("status").ifBlank { if (closingVal != null) "CLOSED" else "OPEN" }
+                    )
+                )
+            }
+        }
+        mergeRemoteSessions(context, incoming)
+    }
+}
+
+object PaymentBreakdownCalculator {
+    enum class ModeKind { CASH, CARD, BANK }
+
+    fun classifyMode(rawMode: String?): ModeKind {
+        val m = rawMode?.lowercase().orEmpty()
+        return when {
+            m.contains("card") || m.contains("visa") || m.contains("master") || m.contains("بطاق") -> ModeKind.CARD
+            m.contains("bank") || m.contains("transfer") || m.contains("iban") || m.contains("تحويل") -> ModeKind.BANK
+            else -> ModeKind.CASH
+        }
+    }
+
+    private fun extractDatePrefix(raw: String?, fallbackMillis: Long): String {
+        val clean = raw?.trim().orEmpty()
+        if (clean.length >= 10 && clean[4] == '-' && clean[7] == '-') {
+            return clean.substring(0, 10)
+        }
+        if (fallbackMillis > 0L) {
+            return SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(fallbackMillis))
+        }
+        return ""
+    }
+
+    fun compute(
+        context: Context,
+        periodLabel: String,
+        orders: List<OrderEntity>,
+        retailSales: List<RetailSaleEntity>,
+        expenses: List<ExpenseEntity>,
+        matches: (dateIso: String?, millis: Long) -> Boolean
+    ): PaymentModeReport {
+        var cashIn = 0.0
+        var cardIn = 0.0
+        var bankIn = 0.0
+        var cashExp = 0.0
+        var cardExp = 0.0
+        var bankExp = 0.0
+        var refunds = 0.0
+        var bespokeCnt = 0
+        var posCnt = 0
+        var expCnt = 0
+
+        fun addInflow(mode: String?, amount: Double) {
+            if (amount <= 0.0) return
+            when (classifyMode(mode)) {
+                ModeKind.CASH -> cashIn += amount
+                ModeKind.CARD -> cardIn += amount
+                ModeKind.BANK -> bankIn += amount
+            }
+        }
+
+        orders.forEach { o ->
+            if (o.status == OrderStatus.REFUNDED) {
+                if (matches(o.refundedDateIso ?: o.dateIso, o.createdAtMillis)) {
+                    refunds += o.refundAmount
+                }
+                return@forEach
+            }
+            val createdMatch = matches(o.dateIso, o.createdAtMillis)
+            val settledMatch = !o.deliveredDateIso.isNullOrBlank() && matches(o.deliveredDateIso, 0L)
+            if (createdMatch || settledMatch) bespokeCnt++
+
+            val initialAdv = if (o.finalSettlementPaid > 0.0) {
+                (o.advancePaid - o.finalSettlementPaid).coerceAtLeast(0.0)
+            } else if (o.status == OrderStatus.DELIVERED && !o.deliveredDateIso.isNullOrBlank() && o.deliveredPaymentMethod != null) {
+                // Legacy delivered order without separate finalSettlementPaid breakdown: attribute to delivery/order payment
+                if (o.deliveredDateIso!!.take(10) == extractDatePrefix(o.dateIso, o.createdAtMillis)) {
+                    0.0
+                } else {
+                    o.advancePaid
+                }
+            } else {
+                o.advancePaid
+            }
+
+            if (createdMatch && initialAdv > 0.0) {
+                addInflow(OrderAdvancePaymentStore.getMode(context, o.invoiceNo), initialAdv)
+            }
+
+            if (o.status == OrderStatus.DELIVERED) {
+                val settlementAmt = when {
+                    o.finalSettlementPaid > 0.0 -> o.finalSettlementPaid
+                    initialAdv == 0.0 -> o.advancePaid
+                    else -> 0.0
+                }
+                if (settledMatch && settlementAmt > 0.0) {
+                    addInflow(o.deliveredPaymentMethod, settlementAmt)
+                } else if (createdMatch && o.deliveredDateIso.isNullOrBlank() && settlementAmt > 0.0) {
+                    addInflow(o.deliveredPaymentMethod, settlementAmt)
+                }
+            }
+        }
+
+        retailSales.forEach { s ->
+            if (s.status.equals("Refunded", ignoreCase = true)) {
+                if (matches(s.refundedDateIso ?: s.dateIso, s.createdAtMillis)) {
+                    refunds += s.refundAmount
+                }
+                return@forEach
+            }
+            if (matches(s.dateIso, s.createdAtMillis)) {
+                posCnt++
+                addInflow(s.paymentMode, s.grossTotal)
+            }
+        }
+
+        expenses.forEach { e ->
+            if (matches(e.dateIso, e.createdAtMillis)) {
+                expCnt++
+                when (classifyMode(e.paymentMode)) {
+                    ModeKind.CASH -> cashExp += e.amount
+                    ModeKind.CARD -> cardExp += e.amount
+                    ModeKind.BANK -> bankExp += e.amount
+                }
+            }
+        }
+
+        return PaymentModeReport(
+            periodLabel = periodLabel,
+            cashInflow = kotlin.math.round(cashIn * 100.0) / 100.0,
+            cardInflow = kotlin.math.round(cardIn * 100.0) / 100.0,
+            bankInflow = kotlin.math.round(bankIn * 100.0) / 100.0,
+            cashExpenses = kotlin.math.round(cashExp * 100.0) / 100.0,
+            cardExpenses = kotlin.math.round(cardExp * 100.0) / 100.0,
+            bankExpenses = kotlin.math.round(bankExp * 100.0) / 100.0,
+            refundsTotal = kotlin.math.round(refunds * 100.0) / 100.0,
+            bespokeCount = bespokeCnt,
+            posCount = posCnt,
+            expenseCount = expCnt
+        )
+    }
+
+    fun forDay(
+        context: Context,
+        dayIso: String,
+        orders: List<OrderEntity>,
+        retailSales: List<RetailSaleEntity>,
+        expenses: List<ExpenseEntity>
+    ): PaymentModeReport {
+        val target = dayIso.take(10)
+        return compute(context, target, orders, retailSales, expenses) { dIso, ms ->
+            extractDatePrefix(dIso, ms) == target
+        }
+    }
+
+    fun forMonth(
+        context: Context,
+        yearMonth: String,
+        orders: List<OrderEntity>,
+        retailSales: List<RetailSaleEntity>,
+        expenses: List<ExpenseEntity>
+    ): PaymentModeReport {
+        val target = yearMonth.take(7)
+        return compute(context, target, orders, retailSales, expenses) { dIso, ms ->
+            extractDatePrefix(dIso, ms).startsWith(target)
+        }
     }
 }
 

@@ -273,7 +273,7 @@ fun DocPrintCenterDialog(
                                 fontSize = 13.sp
                             )
                             Text(
-                                "Less Included 5% UAE VAT: -${AtelierPrintManager.formatMoney(order.vat)}  |  Taxable Net: ${AtelierPrintManager.formatMoney(order.netTotal)}",
+                                "Included 5% UAE VAT: ${AtelierPrintManager.formatMoney(order.vat)}  |  Taxable Net: ${AtelierPrintManager.formatMoney(order.netTotal)}",
                                 fontSize = 11.sp
                             )
                             Text(
@@ -336,6 +336,7 @@ fun DocPrintCenterDialog(
                                         }.joinToString(" • ")
                                         Text(
                                             "Sheila: ${ab.sheilaLength} × ${ab.sheilaWidth}" +
+                                                (if (ab.sheilaCustom.isNotBlank()) " • Custom: ${ab.sheilaCustom}" else "") +
                                                 (if (shawlFlags.isNotBlank()) " ($shawlFlags)" else "") +
                                                 if (ab.notes.isNotBlank()) " | Notes: ${ab.notes}" else "",
                                             fontSize = 11.sp,
@@ -357,12 +358,15 @@ fun DocPrintCenterDialog(
                                                 color = NavyObsidian
                                             )
                                         }
-                                        val imgs = listOf(
+                                        val imgs = (listOf(
                                             "Photo" to ab.photoPath,
                                             "Sketch" to ab.modelSketchPath,
                                             "Chart" to ab.extraChartPath,
-                                            "Shawl" to ab.shawlSketchPath
-                                        ).filter { (_, p) -> p.isNotBlank() && File(p).exists() }
+                                            "Shawl" to ab.shawlSketchPath,
+                                            "Work Photo" to ab.workPhotoPath
+                                        ) + ab.additionalPhotoPaths.mapIndexed { pIdx, p ->
+                                            "Add-On ${pIdx + 1}" to p
+                                        }).filter { (_, p) -> p.isNotBlank() && File(p).exists() }
                                         if (imgs.isNotEmpty()) {
                                             Row(
                                                 modifier = Modifier.horizontalScroll(rememberScrollState()),

@@ -13,9 +13,11 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
 import com.example.data.BespokeAbayaItem
+import com.example.data.CashSessionRecord
 import com.example.data.ExpenseEntity
 import com.example.data.OrderEntity
 import com.example.data.OrderStatus
+import com.example.data.PaymentModeReport
 import com.example.data.ProductEntity
 import com.example.data.RetailCartItem
 import com.example.data.RetailSaleEntity
@@ -451,7 +453,7 @@ object AtelierPrintManager {
               </table>
               <div style="text-align:right; font-size:12px; line-height:1.6;">
                 <div>Order Total (Incl. 5% VAT): <b>${formatMoney(order.grossTotal)}</b></div>
-                <div>Less Included 5% UAE VAT: <b>-${formatMoney(order.vat)}</b></div>
+                <div>Included 5% UAE VAT: <b>${formatMoney(order.vat)}</b></div>
                 <div>Taxable Net (Excl. VAT): <b>${formatMoney(order.netTotal)}</b></div>
                 <div style="font-size:14px; font-weight:900; border-top:1px solid #000; padding-top:4px;">Total Payable: ${formatMoney(order.grossTotal)}</div>
                 <div>Advance Paid: <b>${formatMoney(order.advancePaid)}</b></div>
@@ -475,41 +477,60 @@ object AtelierPrintManager {
             val sketchUri = SketchAndImageUtils.fileToDataUri(ab.modelSketchPath)
             val chartUri = SketchAndImageUtils.fileToDataUri(ab.extraChartPath)
             val shawlUri = SketchAndImageUtils.fileToDataUri(ab.shawlSketchPath)
+            val workPhotoUri = SketchAndImageUtils.fileToDataUri(ab.workPhotoPath)
             val shawlFlags = listOfNotNull(
                 if (ab.shawlSadaWork) "Sada Work" else null,
                 if (ab.shawlWorkSide) "Work Side" else null
             ).joinToString(" • ")
             val workTicksHtml = if (ab.workTags.isNotEmpty()) {
-                "<div style=\"font-size:11px; margin-bottom:4px;\"><b>Work Ticks:</b> " +
+                "<div style=\"font-size:11.5px; margin-bottom:5px;\"><b>Work Ticks:</b> " +
                     ab.workTags.joinToString(" ") { t ->
-                        "<span style=\"display:inline-block; background:#fef3c7; border:1px solid #d97706; border-radius:4px; padding:1px 6px; margin-right:4px; font-weight:800;\">✓ ${escapeHtml(t)}</span>"
+                        "<span style=\"display:inline-block; background:#fef3c7; border:1px solid #d97706; border-radius:4px; padding:2px 7px; margin-right:4px; font-weight:800;\">✓ ${escapeHtml(t)}</span>"
                     } + "</div>"
             } else ""
             val drawNotesHtml = if (ab.drawingNotes.isNotBlank()) {
-                "<div style=\"font-size:11px; margin-bottom:4px;\"><b>Drawing Notes:</b> ${escapeHtml(ab.drawingNotes)}</div>"
+                "<div style=\"font-size:11.5px; margin-bottom:6px;\"><b>Drawing Notes:</b> ${escapeHtml(ab.drawingNotes)}</div>"
             } else ""
+            val additionalCards = ab.additionalPhotoPaths.mapIndexedNotNull { pIdx, ap ->
+                val uri = SketchAndImageUtils.fileToDataUri(ap)
+                if (uri.isNotEmpty()) "Add-On Photo ${pIdx + 1}" to uri else null
+            }
+            val visualCards = (listOf(
+                "1. Model Photo" to photoUri,
+                "2. PNG Sketch" to sketchUri,
+                "3. Extra Chart" to chartUri,
+                "4. Shawl Drawing" to shawlUri,
+                "5. Work Photo" to workPhotoUri
+            ).filter { it.second.isNotEmpty() }) + additionalCards
+            val visualsHtml = if (visualCards.isNotEmpty()) {
+                val cols = if (visualCards.size == 1) "1fr" else "repeat(2, 1fr)"
+                val imgH = if (visualCards.size == 1) "420px" else "295px"
+                "<div style=\"display:grid; grid-template-columns:$cols; gap:12px; margin-top:8px;\">" +
+                    visualCards.joinToString("") { (lbl, uri) ->
+                        "<div style=\"border:1.5px solid #cbd5e1; border-radius:8px; padding:6px; background:#fff; text-align:center; page-break-inside:avoid;\">" +
+                            "<div style=\"font-size:10.5px; font-weight:800; color:#334155; margin-bottom:4px;\">$lbl</div>" +
+                            "<img src=\"$uri\" style=\"width:100%; height:$imgH; object-fit:contain; display:block;\">" +
+                            "</div>"
+                    } + "</div>"
+            } else ""
+            val pageBreakStyle = if (idx < abayas.lastIndex && visualCards.size >= 2) " page-break-after:always;" else ""
             """
-            <div style="border:1.5px solid #334155; border-radius:8px; padding:10px; margin-bottom:10px; page-break-inside:avoid;">
-              <div style="display:flex; justify-content:space-between; font-size:12px; font-weight:900; background:#e2e8f0; padding:5px 8px; border-radius:4px; margin-bottom:8px;">
+            <div style="border:1.5px solid #334155; border-radius:8px; padding:12px; margin-bottom:12px; page-break-inside:avoid;$pageBreakStyle">
+              <div style="display:flex; justify-content:space-between; font-size:12.5px; font-weight:900; background:#e2e8f0; padding:6px 10px; border-radius:4px; margin-bottom:8px;">
                 <span>Piece #${idx + 1} • MODEL: ${escapeHtml(ab.modelNumber)} (${escapeHtml(ab.fabric)})</span>
                 <span>🧵 ${escapeHtml(ab.assignedTailor)} | Wage: ${String.format(Locale.US, "%.0f", ab.tailorPieceRate)} AED</span>
               </div>
-              <table style="width:100%; text-align:center; font-size:10px; border-collapse:collapse; border:1px solid #94a3b8; margin-bottom:8px;">
+              <table style="width:100%; text-align:center; font-size:10.5px; border-collapse:collapse; border:1px solid #94a3b8; margin-bottom:8px;">
                 <thead><tr style="background:#f8fafc;"><th>1.Full Length</th><th>2.Sleeve Length</th><th>3.Regal</th><th>4.Sleeve Opening</th><th>5.Chest</th><th>6.Hip</th><th>7.Bottom</th><th>8.Neck</th><th style="min-width:44px;">9.</th></tr></thead>
-                <tbody><tr style="font-weight:900; font-size:12.5px;">
+                <tbody><tr style="font-weight:900; font-size:13px;">
                   <td>${escapeHtml(ab.m.length)}</td><td>${escapeHtml(ab.m.sleeve)}</td><td>${escapeHtml(ab.m.armhole)}</td><td>${escapeHtml(ab.m.sleeveEnd)}</td>
                   <td>${escapeHtml(ab.m.chest)}</td><td>${escapeHtml(ab.m.hip)}</td><td>${escapeHtml(ab.m.tapClose.ifBlank { "-" })}</td><td>${escapeHtml(ab.m.neckShoulder)}</td><td>${escapeHtml(ab.m.customBox)}</td>
                 </tr></tbody>
               </table>
-              <div style="font-size:11px; margin-bottom:4px;"><b>Sheila:</b> ${escapeHtml(ab.sheilaLength)} × ${escapeHtml(ab.sheilaWidth)}${if (shawlFlags.isNotBlank()) " <b>($shawlFlags)</b>" else ""} ${if (ab.notes.isNotBlank()) "| <b>Notes:</b> ${escapeHtml(ab.notes)}" else ""}</div>
+              <div style="font-size:11.5px; margin-bottom:4px;"><b>Sheila:</b> ${escapeHtml(ab.sheilaLength)} × ${escapeHtml(ab.sheilaWidth)}${if (ab.sheilaCustom.isNotBlank()) " • <b>Custom:</b> ${escapeHtml(ab.sheilaCustom)}" else ""}${if (shawlFlags.isNotBlank()) " <b>($shawlFlags)</b>" else ""} ${if (ab.notes.isNotBlank()) "| <b>Notes:</b> ${escapeHtml(ab.notes)}" else ""}</div>
               $workTicksHtml
               $drawNotesHtml
-              <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:4px;">
-                ${if (photoUri.isNotEmpty()) "<div><div style=\"font-size:9px; font-weight:700;\">1. Model Photo</div><img src=\"$photoUri\" style=\"height:92px; border:1px solid #cbd5e1; border-radius:4px;\"></div>" else ""}
-                ${if (sketchUri.isNotEmpty()) "<div><div style=\"font-size:9px; font-weight:700;\">2. PNG Sketch</div><img src=\"$sketchUri\" style=\"height:92px; border:1px solid #cbd5e1; border-radius:4px;\"></div>" else ""}
-                ${if (chartUri.isNotEmpty()) "<div><div style=\"font-size:9px; font-weight:700;\">3. Extra Chart</div><img src=\"$chartUri\" style=\"height:92px; border:1px solid #cbd5e1; border-radius:4px;\"></div>" else ""}
-                ${if (shawlUri.isNotEmpty()) "<div><div style=\"font-size:9px; font-weight:700;\">4. Shawl</div><img src=\"$shawlUri\" style=\"height:92px; border:1px solid #cbd5e1; border-radius:4px;\"></div>" else ""}
-              </div>
+              $visualsHtml
             </div>
             """.trimIndent()
         }.joinToString("")
@@ -691,7 +712,9 @@ object AtelierPrintManager {
         yearMonth: String,
         monthOrders: List<OrderEntity>,
         monthSales: List<RetailSaleEntity>,
-        monthExpenses: List<ExpenseEntity>
+        monthExpenses: List<ExpenseEntity>,
+        paymentReport: PaymentModeReport? = null,
+        monthCashSessions: List<CashSessionRecord> = emptyList()
     ): String {
         val bespokeNet = monthOrders.sumOf { it.netTotal }
         val bespokeVat = monthOrders.sumOf { it.vat }
@@ -726,6 +749,22 @@ object AtelierPrintManager {
             appendLine("${csv("TOTAL OUTPUT SALES & VAT")},${monthOrders.size + monthSales.size},${num(totalOutputNet)},${num(totalOutputVat)},${num(totalOutputGross)}")
             appendLine("${csv("Business Expenses & Input VAT")},${monthExpenses.size},${num(totalExpenses - inputVat)},${num(inputVat)},${num(totalExpenses)}")
             appendLine("${csv("NET VAT PAYABLE (Output - Input)")},,,,${num(netVatPayable)}")
+            if (paymentReport != null) {
+                appendLine()
+                appendLine("${csv("PAYMENT MODE BREAKDOWN (CASH vs CARD vs BANK)")},${csv("Collected Inflow (AED)")},${csv("Expenses Paid (AED)")},${csv("Net (AED)")}")
+                appendLine("${csv("Cash")},${num(paymentReport.cashInflow)},${num(paymentReport.cashExpenses)},${num(paymentReport.netCashInDrawer)}")
+                appendLine("${csv("Card / POS Machine")},${num(paymentReport.cardInflow)},${num(paymentReport.cardExpenses)},${num(paymentReport.cardInflow - paymentReport.cardExpenses)}")
+                appendLine("${csv("Bank Transfer")},${num(paymentReport.bankInflow)},${num(paymentReport.bankExpenses)},${num(paymentReport.bankInflow - paymentReport.bankExpenses)}")
+                appendLine("${csv("TOTAL COLLECTED")},${num(paymentReport.totalSalesInflow)},${num(paymentReport.cashExpenses + paymentReport.cardExpenses + paymentReport.bankExpenses)},${num(paymentReport.totalSalesInflow - (paymentReport.cashExpenses + paymentReport.cardExpenses + paymentReport.bankExpenses))}")
+            }
+            if (monthCashSessions.isNotEmpty()) {
+                appendLine()
+                appendLine("${csv("CASH REGISTER SHIFTS (OPENING & CLOSING CASH)")}")
+                appendLine("Date,Staff,Device,Status,Opening Cash (AED),Expected Cash (AED),Closing Cash (AED),Difference (AED),Notes")
+                monthCashSessions.forEach { cs ->
+                    appendLine("${csv(cs.dateIso)},${csv(cs.staffName)},${csv(cs.deviceName)},${csv(cs.status)},${num(cs.openingCash)},${num(cs.expectedCash)},${cs.closingCash?.let { num(it) } ?: "-"},${num(cs.difference)},${csv(cs.notes)}")
+                }
+            }
             appendLine()
             appendLine("${csv("BESPOKE ORDERS")}")
             appendLine("Invoice #,Date,Customer,Mobile,Net (AED),VAT 5% (AED),Gross (AED),Status")
@@ -765,6 +804,15 @@ object AtelierPrintManager {
         val totalExpenses = monthExpenses.sumOf { it.amount }
         val inputVat = monthExpenses.sumOf { it.vatAmount }
         val netVatPayable = totalOutputVat - inputVat
+        val payReport = PaymentBreakdownCalculator.forMonth(context, yearMonth, monthOrders, monthSales, monthExpenses)
+        val monthCashShifts = CashDrawerStore.getAllSessions(context).filter { it.dateIso.startsWith(yearMonth) }
+        val cashRows = if (monthCashShifts.isEmpty()) {
+            "<tr><td colspan=\"6\" style=\"padding:6px; text-align:center; color:#64748b;\">No cash register shifts logged in this month</td></tr>"
+        } else {
+            monthCashShifts.joinToString("") { cs ->
+                "<tr style=\"border-top:1px solid #cbd5e1;\"><td style=\"padding:5px;\">${escapeHtml(cs.dateIso)}</td><td style=\"padding:5px;\">${escapeHtml(cs.staffName)} (${escapeHtml(cs.status)})</td><td style=\"padding:5px; text-align:right;\">${String.format(Locale.US, "%.2f", cs.openingCash)}</td><td style=\"padding:5px; text-align:right;\">${String.format(Locale.US, "%.2f", cs.expectedCash)}</td><td style=\"padding:5px; text-align:right;\"><b>${cs.closingCash?.let { String.format(Locale.US, "%.2f", it) } ?: "-"}</b></td><td style=\"padding:5px; text-align:right;\">${String.format(Locale.US, "%.2f", cs.difference)}</td></tr>"
+            }
+        }
 
         val logoTag = SketchAndImageUtils.shopLogoToDataUri(context, shop.logoPath)
             .takeIf { it.isNotEmpty() }
@@ -823,9 +871,26 @@ object AtelierPrintManager {
                       <tr style="border-top:1px solid #cbd5e1;"><td style="padding:6px;">Bespoke Orders (Output)</td><td style="text-align:center;">${monthOrders.size}</td><td style="text-align:right; padding:6px;">${String.format(Locale.US, "%.2f", bespokeNet)}</td><td style="text-align:right; padding:6px;">${String.format(Locale.US, "%.2f", bespokeVat)}</td><td style="text-align:right; padding:6px;"><b>${String.format(Locale.US, "%.2f", bespokeGross)}</b></td></tr>
                       <tr style="border-top:1px solid #cbd5e1;"><td style="padding:6px;">POS Retail Sales (Output)</td><td style="text-align:center;">${monthSales.size}</td><td style="text-align:right; padding:6px;">${String.format(Locale.US, "%.2f", posNet)}</td><td style="text-align:right; padding:6px;">${String.format(Locale.US, "%.2f", posVat)}</td><td style="text-align:right; padding:6px;"><b>${String.format(Locale.US, "%.2f", posGross)}</b></td></tr>
                       <tr style="border-top:1px solid #cbd5e1; background:#ecfdf5;"><td style="padding:6px;"><b>Total Output VAT Collected</b></td><td style="text-align:center;"><b>${monthOrders.size + monthSales.size}</b></td><td style="text-align:right; padding:6px;"><b>${String.format(Locale.US, "%.2f", bespokeNet + posNet)}</b></td><td style="text-align:right; padding:6px;"><b>${String.format(Locale.US, "%.2f", totalOutputVat)}</b></td><td style="text-align:right; padding:6px;"><b>${String.format(Locale.US, "%.2f", bespokeGross + posGross)}</b></td></tr>
-                      <tr style="border-top:1px solid #cbd5e1; background:#fef2f2;"><td style="padding:6px;">Business Expenses (Input VAT)</td><td style="text-align:center;">${monthExpenses.size}</td><td style="text-align:right; padding:6px;">${String.format(Locale.US, "%.2f", totalExpenses - inputVat)}</td><td style="text-align:right; padding:6px;">-${String.format(Locale.US, "%.2f", inputVat)}</td><td style="text-align:right; padding:6px;">${String.format(Locale.US, "%.2f", totalExpenses)}</td></tr>
+                      <tr style="border-top:1px solid #cbd5e1; background:#fef2f2;"><td style="padding:6px;">Business Expenses (Input VAT)</td><td style="text-align:center;">${monthExpenses.size}</td><td style="text-align:right; padding:6px;">${String.format(Locale.US, "%.2f", totalExpenses - inputVat)}</td><td style="text-align:right; padding:6px;">${String.format(Locale.US, "%.2f", inputVat)}</td><td style="text-align:right; padding:6px;">${String.format(Locale.US, "%.2f", totalExpenses)}</td></tr>
                       <tr style="border-top:2px solid #0f172a; background:#fffbeb;"><td colspan="3" style="padding:8px; font-weight:900; font-size:13px;">NET VAT PAYABLE TO FTA (Output − Input)</td><td colspan="2" style="padding:8px; text-align:right; font-weight:900; font-size:14px; color:#b45309;">${formatMoney(netVatPayable)}</td></tr>
                     </tbody>
+                  </table>
+
+                  <h4 style="margin:10px 0 4px 0;">Monthly Cash vs Card &amp; Bank Collections (${escapeHtml(formatMonthLabel(yearMonth))})</h4>
+                  <table style="width:100%; border-collapse:collapse; border:1px solid #cbd5e1; font-size:10.5px; margin-bottom:10px;">
+                    <thead><tr style="background:#f8fafc;"><th style="padding:5px; text-align:left;">Payment Mode</th><th style="padding:5px; text-align:right;">Sales Inflow (AED)</th><th style="padding:5px; text-align:right;">Expenses Out (AED)</th><th style="padding:5px; text-align:right;">Net (AED)</th></tr></thead>
+                    <tbody>
+                      <tr style="border-top:1px solid #cbd5e1;"><td style="padding:5px;">Cash</td><td style="padding:5px; text-align:right;">${String.format(Locale.US, "%.2f", payReport.cashInflow)}</td><td style="padding:5px; text-align:right;">${String.format(Locale.US, "%.2f", payReport.cashExpenses)}</td><td style="padding:5px; text-align:right;"><b>${String.format(Locale.US, "%.2f", payReport.netCashInDrawer)}</b></td></tr>
+                      <tr style="border-top:1px solid #cbd5e1;"><td style="padding:5px;">Card / POS Machine</td><td style="padding:5px; text-align:right;">${String.format(Locale.US, "%.2f", payReport.cardInflow)}</td><td style="padding:5px; text-align:right;">${String.format(Locale.US, "%.2f", payReport.cardExpenses)}</td><td style="padding:5px; text-align:right;"><b>${String.format(Locale.US, "%.2f", payReport.cardInflow - payReport.cardExpenses)}</b></td></tr>
+                      <tr style="border-top:1px solid #cbd5e1;"><td style="padding:5px;">Bank Transfer</td><td style="padding:5px; text-align:right;">${String.format(Locale.US, "%.2f", payReport.bankInflow)}</td><td style="padding:5px; text-align:right;">${String.format(Locale.US, "%.2f", payReport.bankExpenses)}</td><td style="padding:5px; text-align:right;"><b>${String.format(Locale.US, "%.2f", payReport.bankInflow - payReport.bankExpenses)}</b></td></tr>
+                      <tr style="border-top:1.5px solid #0f172a; background:#f8fafc;"><td style="padding:5px;"><b>Total Collections</b></td><td style="padding:5px; text-align:right;"><b>${String.format(Locale.US, "%.2f", payReport.totalSalesInflow)}</b></td><td style="padding:5px; text-align:right;"><b>${String.format(Locale.US, "%.2f", payReport.cashExpenses + payReport.cardExpenses + payReport.bankExpenses)}</b></td><td style="padding:5px; text-align:right;"><b>${String.format(Locale.US, "%.2f", payReport.totalSalesInflow - (payReport.cashExpenses + payReport.cardExpenses + payReport.bankExpenses))}</b></td></tr>
+                    </tbody>
+                  </table>
+
+                  <h4 style="margin:10px 0 4px 0;">Cash Register Opening &amp; Closing Shifts (${monthCashShifts.size})</h4>
+                  <table style="width:100%; border-collapse:collapse; border:1px solid #cbd5e1; font-size:10.5px; margin-bottom:10px;">
+                    <thead><tr style="background:#f8fafc;"><th style="padding:5px; text-align:left;">Date</th><th style="padding:5px; text-align:left;">Staff</th><th style="padding:5px; text-align:right;">Opening</th><th style="padding:5px; text-align:right;">Expected</th><th style="padding:5px; text-align:right;">Closing</th><th style="padding:5px; text-align:right;">Diff</th></tr></thead>
+                    <tbody>$cashRows</tbody>
                   </table>
 
                   <h4 style="margin:10px 0 4px 0;">Bespoke Orders (${monthOrders.size})</h4>

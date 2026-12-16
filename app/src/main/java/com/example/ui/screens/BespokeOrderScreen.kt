@@ -1,10 +1,15 @@
 package com.example.ui.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -39,6 +44,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
@@ -51,6 +57,7 @@ import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.PanTool
+import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
@@ -97,6 +104,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -161,10 +169,13 @@ fun BespokeOrderScreen(
     searchPastCustomers: (String) -> List<CustomerProfile>,
     onApplyPastCustomer: (CustomerProfile) -> Unit,
     onApplyPastPiece: (BespokeAbayaItem, Boolean) -> Unit,
-    onUpdateMeta: (customerName: String?, mobile: String?, staffName: String?, deliveryDate: String?, advancePaid: String?) -> Unit,
+    onUpdateMeta: (customerName: String?, mobile: String?, staffName: String?, deliveryDate: String?, advancePaid: String?, advancePaymentMode: String?) -> Unit,
     onUpdateAbaya: (Int, (BespokeAbayaItem) -> BespokeAbayaItem) -> Unit,
     onApplyModel: (Int, ProductEntity) -> Unit,
     onUploadRefPhoto: (Int, Uri) -> Unit,
+    onUploadWorkPhoto: (Int, Uri) -> Unit = { _, _ -> },
+    onAddAdditionalPhoto: (Int, Uri) -> Unit = { _, _ -> },
+    onRemoveAdditionalPhoto: (Int, Int) -> Unit = { _, _ -> },
     onAddModelStroke: (Int, CanvasStroke) -> Unit,
     onUndoModelStroke: (Int) -> Unit,
     onClearModelStrokes: (Int) -> Unit,
@@ -373,7 +384,7 @@ fun BespokeOrderScreen(
                 ) {
                     OutlinedTextField(
                         value = draft.customerName,
-                        onValueChange = { onUpdateMeta(it, null, null, null, null) },
+                        onValueChange = { onUpdateMeta(it, null, null, null, null, null) },
                         label = { Text("Customer Name *") },
                         placeholder = { Text("e.g. Sheikha Mariam") },
                         singleLine = true,
@@ -381,7 +392,7 @@ fun BespokeOrderScreen(
                     )
                     OutlinedTextField(
                         value = draft.mobile,
-                        onValueChange = { onUpdateMeta(null, it, null, null, null) },
+                        onValueChange = { onUpdateMeta(null, it, null, null, null, null) },
                         label = { Text("WhatsApp / Mobile *") },
                         placeholder = { Text("050 123 4567") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
@@ -414,7 +425,7 @@ fun BespokeOrderScreen(
                                 DropdownMenuItem(
                                     text = { Text(st.name) },
                                     onClick = {
-                                        onUpdateMeta(null, null, st.name, null, null)
+                                        onUpdateMeta(null, null, st.name, null, null, null)
                                         staffMenuOpen = false
                                     }
                                 )
@@ -424,7 +435,7 @@ fun BespokeOrderScreen(
 
                     OutlinedTextField(
                         value = draft.deliveryDate,
-                        onValueChange = { onUpdateMeta(null, null, null, it, null) },
+                        onValueChange = { onUpdateMeta(null, null, null, it, null, null) },
                         label = { Text("Due Date (YYYY-MM-DD)") },
                         singleLine = true,
                         modifier = Modifier.weight(1f)
@@ -487,6 +498,9 @@ fun BespokeOrderScreen(
                 onUpdate = { onUpdateAbaya(idx, it) },
                 onApplyModel = { onApplyModel(idx, it) },
                 onUploadRefPhoto = { onUploadRefPhoto(idx, it) },
+                onUploadWorkPhoto = { onUploadWorkPhoto(idx, it) },
+                onAddAdditionalPhoto = { onAddAdditionalPhoto(idx, it) },
+                onRemoveAdditionalPhoto = { pIdx -> onRemoveAdditionalPhoto(idx, pIdx) },
                 onAddModelStroke = { onAddModelStroke(idx, it) },
                 onUndoModelStroke = { onUndoModelStroke(idx) },
                 onClearModelStrokes = { onClearModelStrokes(idx) },
@@ -540,7 +554,7 @@ fun BespokeOrderScreen(
             ) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     SummaryStatBox("Total (Incl. VAT)", AtelierPrintManager.formatMoney(grossTotal), kc.blue, Modifier.weight(1f))
-                    SummaryStatBox("Less 5% VAT", "-${AtelierPrintManager.formatMoney(vatTotal)}", kc.crimson, Modifier.weight(1f))
+                    SummaryStatBox("5% UAE VAT (Incl.)", AtelierPrintManager.formatMoney(vatTotal), kc.goldText, Modifier.weight(1f))
                     SummaryStatBox("Taxable Net", AtelierPrintManager.formatMoney(netTotal), kc.textPrimary, Modifier.weight(1f))
                 }
                 Row(
@@ -550,7 +564,7 @@ fun BespokeOrderScreen(
                 ) {
                     OutlinedTextField(
                         value = draft.advancePaidInput,
-                        onValueChange = { onUpdateMeta(null, null, null, null, it) },
+                        onValueChange = { onUpdateMeta(null, null, null, null, it, null) },
                         label = { Text("Advance Paid (AED)") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
@@ -562,6 +576,33 @@ fun BespokeOrderScreen(
                         valueColor = if (balanceDue > 0) kc.crimson else kc.emerald,
                         modifier = Modifier.weight(1f)
                     )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Advance Mode:", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = kc.textMuted)
+                    listOf("Cash", "Card", "Bank Transfer").forEach { mode ->
+                        val active = draft.advancePaymentMode.equals(mode, ignoreCase = true)
+                        Surface(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .clickable { onUpdateMeta(null, null, null, null, null, mode) }
+                                .testTag("bespoke_adv_mode_${mode.lowercase().replace(" ", "_")}"),
+                            shape = RoundedCornerShape(999.dp),
+                            color = if (active) GoldDark else kc.subtleBg,
+                            border = BorderStroke(1.dp, if (active) GoldDark else kc.slateBorder)
+                        ) {
+                            Text(
+                                text = mode,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (active) PureWhite else kc.textPrimary,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                            )
+                        }
+                    }
                 }
 
                 Button(
@@ -636,6 +677,9 @@ private fun BespokeAbayaCard(
     onUpdate: ((BespokeAbayaItem) -> BespokeAbayaItem) -> Unit,
     onApplyModel: (ProductEntity) -> Unit,
     onUploadRefPhoto: (Uri) -> Unit,
+    onUploadWorkPhoto: (Uri) -> Unit,
+    onAddAdditionalPhoto: (Uri) -> Unit,
+    onRemoveAdditionalPhoto: (Int) -> Unit,
     onAddModelStroke: (CanvasStroke) -> Unit,
     onUndoModelStroke: () -> Unit,
     onClearModelStrokes: () -> Unit,
@@ -648,6 +692,7 @@ private fun BespokeAbayaCard(
     onCopySizes: () -> Unit,
     onRemove: () -> Unit
 ) {
+    val context = LocalContext.current
     val kc = LocalKifafColors.current
     val ab = cardDraft.item
     var modelMenuOpen by remember { mutableStateOf(false) }
@@ -656,11 +701,83 @@ private fun BespokeAbayaCard(
     var sheilaWidOpen by remember { mutableStateOf(false) }
     var showAddWorkOptionDialog by remember { mutableStateOf(false) }
     var newWorkOptionInput by remember { mutableStateOf("") }
+    var zoomedAddonPhotoPath by remember { mutableStateOf<String?>(null) }
+
+    var pendingRefCamUri by remember { mutableStateOf<Uri?>(null) }
+    var pendingWorkCamUri by remember { mutableStateOf<Uri?>(null) }
+    var pendingAddonCamUri by remember { mutableStateOf<Uri?>(null) }
+    var cameraRequestTarget by remember { mutableStateOf<String?>(null) }
 
     val photoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) onUploadRefPhoto(uri)
+    }
+    val workPhotoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickMultipleVisualMedia(6)
+    ) { uris ->
+        uris.forEach { uri -> onAddAdditionalPhoto(uri) }
+    }
+
+    val refCameraLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture()
+    ) { success ->
+        val uri = pendingRefCamUri
+        if (success && uri != null) onUploadRefPhoto(uri)
+    }
+    val workCameraLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture()
+    ) { success ->
+        val uri = pendingWorkCamUri
+        if (success && uri != null) onAddAdditionalPhoto(uri)
+    }
+    val addonCameraLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture()
+    ) { success ->
+        val uri = pendingAddonCamUri
+        if (success && uri != null) onAddAdditionalPhoto(uri)
+    }
+
+    fun launchCameraNow(target: String) {
+        val dir = File(context.filesDir, "atelier_media").apply { mkdirs() }
+        val file = File(dir, "cam_${target}_${System.currentTimeMillis()}.jpg")
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        when (target) {
+            "ref" -> {
+                pendingRefCamUri = uri
+                refCameraLauncher.launch(uri)
+            }
+            "addon" -> {
+                pendingAddonCamUri = uri
+                addonCameraLauncher.launch(uri)
+            }
+            else -> {
+                pendingWorkCamUri = uri
+                workCameraLauncher.launch(uri)
+            }
+        }
+    }
+
+    val camPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val target = cameraRequestTarget
+        cameraRequestTarget = null
+        if (granted && target != null) {
+            launchCameraNow(target)
+        } else if (!granted) {
+            Toast.makeText(context, "Camera permission required to take photo", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun takePhotoWithPermission(target: String) {
+        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            launchCameraNow(target)
+        } else {
+            cameraRequestTarget = target
+            camPermLauncher.launch(Manifest.permission.CAMERA)
+        }
     }
 
     Surface(
@@ -904,7 +1021,7 @@ private fun BespokeAbayaCard(
                             )
                             Box(modifier = Modifier.matchParentSize().clickable { sheilaWidOpen = true })
                             DropdownMenu(expanded = sheilaWidOpen, onDismissRequest = { sheilaWidOpen = false }) {
-                                listOf("28\"", "22\"", "30\"").forEach { opt ->
+                                listOf("24\"", "22\"", "26\"", "28\"", "30\"").forEach { opt ->
                                     DropdownMenuItem(
                                         text = { Text(opt) },
                                         onClick = {
@@ -916,6 +1033,15 @@ private fun BespokeAbayaCard(
                             }
                         }
                     }
+
+                    OutlinedTextField(
+                        value = ab.sheilaCustom,
+                        onValueChange = { v -> onUpdate { it.copy(sheilaCustom = v) } },
+                        label = { Text("Custom Shawl Size / Note") },
+                        placeholder = { Text("e.g. 2.5m × 24\" Custom Cut") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("shawl_custom_size_input_${index}")
+                    )
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -1034,14 +1160,29 @@ private fun BespokeAbayaCard(
                                 }
                             }
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                OutlinedButton(
-                                    onClick = {
-                                        photoPicker.launch(
-                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                        )
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Button(
+                                        onClick = { takePhotoWithPermission("ref") },
+                                        colors = ButtonDefaults.buttonColors(containerColor = GoldDark, contentColor = PureWhite),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                        modifier = Modifier.testTag("ref_photo_camera_btn_${index}")
+                                    ) {
+                                        Icon(Icons.Default.CameraAlt, contentDescription = null, modifier = Modifier.size(15.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("Camera", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                                     }
-                                ) {
-                                    Text("Upload Photo", fontSize = 12.sp)
+                                    OutlinedButton(
+                                        onClick = {
+                                            photoPicker.launch(
+                                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                            )
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                                    ) {
+                                        Icon(Icons.Default.PhotoLibrary, contentDescription = null, modifier = Modifier.size(15.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("Gallery", fontSize = 11.5.sp)
+                                    }
                                 }
                                 if (ab.photoPath.isNotBlank()) {
                                     TextButton(onClick = { onUpdate { it.copy(photoPath = "") } }) {
@@ -1202,6 +1343,185 @@ private fun BespokeAbayaCard(
                             maxLines = 4,
                             modifier = Modifier.fillMaxWidth().testTag("drawing_notes_input_${index}")
                         )
+                    }
+                }
+
+                // 4. Add-On Work Photos (Camera / Gallery / + Add More)
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = kc.amberSoft,
+                    border = BorderStroke(1.2.dp, BurnishedGold)
+                ) {
+                    val primaryWorkFile = ab.workPhotoPath.takeIf { it.isNotBlank() }?.let { File(it) }?.takeIf { it.exists() }
+                    val validAddons = ab.additionalPhotoPaths.mapIndexedNotNull { idxAddon, p ->
+                        p.takeIf { it.isNotBlank() }?.let { File(it) }?.takeIf { it.exists() }?.let { idxAddon to it }
+                    }
+                    val totalPhotosCount = (if (primaryWorkFile != null) 1 else 0) + validAddons.size
+
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "4. ADD-ON WORK PHOTOS (${totalPhotosCount})",
+                                fontWeight = FontWeight.Black,
+                                fontSize = 10.5.sp,
+                                color = kc.amberOnSoft
+                            )
+                            if (totalPhotosCount > 0) {
+                                TextButton(
+                                    onClick = {
+                                        onUpdate { it.copy(workPhotoPath = "", additionalPhotoPaths = emptyList()) }
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                                ) {
+                                    Text("Clear All", color = CrimsonError, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+
+                        if (totalPhotosCount > 0) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                if (primaryWorkFile != null) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(88.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(PureWhite)
+                                            .border(1.2.dp, BurnishedGold, RoundedCornerShape(8.dp))
+                                            .clickable { zoomedAddonPhotoPath = primaryWorkFile.absolutePath }
+                                    ) {
+                                        AsyncImage(
+                                            model = primaryWorkFile,
+                                            contentDescription = "Add-On Photo 1",
+                                            contentScale = ContentScale.Fit,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                        Surface(
+                                            shape = RoundedCornerShape(4.dp),
+                                            color = NavyObsidian.copy(alpha = 0.8f),
+                                            modifier = Modifier.align(Alignment.TopStart).padding(3.dp)
+                                        ) {
+                                            Text("#1", color = GoldLight, fontSize = 9.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp))
+                                        }
+                                        IconButton(
+                                            onClick = {
+                                                val nextFirst = ab.additionalPhotoPaths.firstOrNull().orEmpty()
+                                                val rest = if (ab.additionalPhotoPaths.isNotEmpty()) ab.additionalPhotoPaths.drop(1) else emptyList()
+                                                onUpdate { it.copy(workPhotoPath = nextFirst, additionalPhotoPaths = rest) }
+                                            },
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .size(22.dp)
+                                                .background(CrimsonError, RoundedCornerShape(999.dp))
+                                        ) {
+                                            Icon(Icons.Default.Clear, contentDescription = "Remove Photo", tint = PureWhite, modifier = Modifier.size(13.dp))
+                                        }
+                                    }
+                                }
+                                validAddons.forEach { (addonIdx, file) ->
+                                    Box(
+                                        modifier = Modifier
+                                            .size(88.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(PureWhite)
+                                            .border(1.2.dp, kc.slateBorder, RoundedCornerShape(8.dp))
+                                            .clickable { zoomedAddonPhotoPath = file.absolutePath }
+                                    ) {
+                                        AsyncImage(
+                                            model = file,
+                                            contentDescription = "Add-On Photo ${addonIdx + 2}",
+                                            contentScale = ContentScale.Fit,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                        Surface(
+                                            shape = RoundedCornerShape(4.dp),
+                                            color = NavyObsidian.copy(alpha = 0.8f),
+                                            modifier = Modifier.align(Alignment.TopStart).padding(3.dp)
+                                        ) {
+                                            Text("#${addonIdx + 2}", color = PureWhite, fontSize = 9.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp))
+                                        }
+                                        IconButton(
+                                            onClick = { onRemoveAdditionalPhoto(addonIdx) },
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .size(22.dp)
+                                                .background(CrimsonError, RoundedCornerShape(999.dp))
+                                        ) {
+                                            Icon(Icons.Default.Clear, contentDescription = "Remove Add-On Photo", tint = PureWhite, modifier = Modifier.size(13.dp))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Button(
+                                onClick = { takePhotoWithPermission(if (totalPhotosCount == 0) "work" else "addon") },
+                                colors = ButtonDefaults.buttonColors(containerColor = GoldDark, contentColor = PureWhite),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                modifier = Modifier.testTag("work_photo_camera_btn_${index}")
+                            ) {
+                                Icon(Icons.Default.CameraAlt, contentDescription = null, modifier = Modifier.size(15.dp))
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text(
+                                    text = if (totalPhotosCount == 0) "Camera Photo" else "+ Add More (Camera)",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    workPhotoPicker.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                    )
+                                },
+                                border = BorderStroke(1.dp, GoldDark),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                modifier = Modifier.testTag("work_photo_gallery_btn_${index}")
+                            ) {
+                                Icon(Icons.Default.PhotoLibrary, contentDescription = null, modifier = Modifier.size(15.dp), tint = GoldDark)
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text(
+                                    text = if (totalPhotosCount == 0) "Gallery Photo" else "+ Add More (Gallery)",
+                                    fontSize = 11.5.sp,
+                                    color = kc.amberOnSoft,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    zoomedAddonPhotoPath?.let { zPath ->
+        Dialog(onDismissRequest = { zoomedAddonPhotoPath = null }) {
+            Surface(shape = RoundedCornerShape(14.dp), color = PureWhite) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AsyncImage(
+                        model = File(zPath),
+                        contentDescription = "Add-On Photo Zoom",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp)
+                    )
+                    Button(
+                        onClick = { zoomedAddonPhotoPath = null },
+                        modifier = Modifier.align(Alignment.End)
+                    ) {
+                        Text("Close")
                     }
                 }
             }

@@ -4,6 +4,6 @@
     <item
         android:width="220dp"
         android:height="220dp"
-        android:drawable="@drawable/ic_splash_kifaf"
+        android:drawable="@drawable/kifaf_brand_logo"
         android:gravity="center" />
 </layer-list>

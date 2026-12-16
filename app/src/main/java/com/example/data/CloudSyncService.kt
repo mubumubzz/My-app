@@ -1,5 +1,8 @@
 package com.example.data
 
+import com.example.util.AppAccessLogStore
+import com.example.util.CashDrawerStore
+import com.example.util.CustomerCallLogStore
 import com.example.util.IntercomCallDto
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -18,7 +21,10 @@ data class CloudPullSnapshot(
     val deletedOrderIds: Set<String>,
     val deletedSaleIds: Set<String>,
     val deletedExpenseIds: Set<String>,
-    val intercomCalls: List<IntercomCallDto> = emptyList()
+    val intercomCalls: List<IntercomCallDto> = emptyList(),
+    val callLogs: List<CustomerCallRecord> = emptyList(),
+    val appAccessLogs: List<AppAccessRecord> = emptyList(),
+    val cashSessions: List<CashSessionRecord> = emptyList()
 )
 
 data class CloudRetailSaleDto(
@@ -58,6 +64,7 @@ data class CloudAbayaDto(
     val tailorPieceRate: Double,
     val sheilaLength: String,
     val sheilaWidth: String,
+    val sheilaCustom: String = "",
     val notes: String,
     val drawingNotes: String = "",
     val workTags: List<String> = emptyList(),
@@ -74,6 +81,8 @@ data class CloudAbayaDto(
     val neckShoulder: String,
     val customBox: String = "",
     val photoB64: String,
+    val workPhotoB64: String = "",
+    val additionalPhotosB64: List<String> = emptyList(),
     val sketchB64: String,
     val extraB64: String,
     val shawlSketchB64: String = ""
@@ -94,6 +103,7 @@ data class CloudOrderDto(
     val dateIso: String,
     val deliveredDateIso: String?,
     val deliveredPaymentMethod: String?,
+    val advancePaymentMode: String = "Cash",
     val refundAmount: Double = 0.0,
     val refundReason: String? = null,
     val refundedDateIso: String? = null,
@@ -196,6 +206,9 @@ class CloudSyncService {
                     val byReceipt = linkedMapOf<String, CloudRetailSaleDto>()
                     val byExpense = linkedMapOf<String, CloudExpenseDto>()
                     val byIntercom = linkedMapOf<String, IntercomCallDto>()
+                    val byCallLogs = linkedMapOf<String, CustomerCallRecord>()
+                    val byAppAccess = linkedMapOf<String, AppAccessRecord>()
+                    val byCashSessions = linkedMapOf<String, CashSessionRecord>()
                     val deletedOrderIds = linkedSetOf<String>()
                     val deletedSaleIds = linkedSetOf<String>()
                     val deletedExpenseIds = linkedSetOf<String>()
@@ -205,6 +218,75 @@ class CloudSyncService {
                         val obj = array.optJSONObject(i) ?: continue
                         val rowType = obj.optString("type").trim().uppercase()
                         if (rowType == "PING") continue
+
+                        if (rowType == "CASH_SESSION") {
+                            val sessId = obj.optString("id").trim().ifEmpty { continue }
+                            val opened = obj.optLong("openedAtMillis", 0L).let {
+                                if (it > 0L) it else System.currentTimeMillis()
+                            }
+                            val closed = obj.optLong("closedAtMillis", 0L)
+                            val closingCashVal = if (obj.has("closingCash") && !obj.isNull("closingCash")) {
+                                val str = obj.opt("closingCash")?.toString()?.trim().orEmpty()
+                                if (str.isEmpty() || str.equals("null", ignoreCase = true)) null
+                                else optDoubleSafe(obj, "closingCash", 0.0)
+                            } else null
+                            val sessStatus = obj.optString("status")
+                                .ifEmpty { if (closingCashVal != null) "CLOSED" else "OPEN" }
+                            byCashSessions[sessId] = CashSessionRecord(
+                                id = sessId,
+                                dateIso = obj.optString("dateIso").ifEmpty { CashDrawerStore.todayDateIso(opened) },
+                                staffName = obj.optString("staffName", "Staff").ifEmpty { "Staff" },
+                                deviceName = obj.optString("deviceName", "Device").ifEmpty { "Device" },
+                                openedAtMillis = opened,
+                                closedAtMillis = closed,
+                                openingCash = optDoubleSafe(obj, "openingCash", 0.0),
+                                closingCash = closingCashVal,
+                                expectedCash = optDoubleSafe(obj, "expectedCash", 0.0),
+                                difference = optDoubleSafe(obj, "difference", 0.0),
+                                notes = obj.optString("notes", ""),
+                                status = sessStatus
+                            )
+                            continue
+                        }
+
+                        if (rowType == "CUSTOMER_CALL_LOG") {
+                            val mobile = obj.optString("mobile").trim()
+                            if (mobile.isEmpty()) continue
+                            val ts = obj.optLong("calledAtMillis", 0L).let {
+                                if (it > 0L) it else System.currentTimeMillis()
+                            }
+                            val callId = obj.optString("id").trim().ifEmpty { "call_${ts}_$i" }
+                            byCallLogs[callId] = CustomerCallRecord(
+                                id = callId,
+                                customerName = obj.optString("customerName", "Customer").ifEmpty { "Customer" },
+                                mobile = mobile,
+                                normalizedDigits = obj.optString("normalizedDigits")
+                                    .ifEmpty { CustomerCallLogStore.normalizeDigits(mobile) },
+                                invoiceNo = obj.optString("invoiceNo", ""),
+                                calledBy = obj.optString("calledBy", ""),
+                                calledAtMillis = ts,
+                                dateTimeDisplay = obj.optString("dateTimeDisplay")
+                                    .ifEmpty { CustomerCallLogStore.formatDateTime(ts) }
+                            )
+                            continue
+                        }
+
+                        if (rowType == "APP_OPENED") {
+                            val ts = obj.optLong("openedAtMillis", 0L).let {
+                                if (it > 0L) it else System.currentTimeMillis()
+                            }
+                            val openId = obj.optString("id").trim().ifEmpty { "open_${ts}_$i" }
+                            byAppAccess[openId] = AppAccessRecord(
+                                id = openId,
+                                staffName = obj.optString("staffName", "Staff").ifEmpty { "Staff" },
+                                roleLabel = obj.optString("roleLabel", ""),
+                                deviceName = obj.optString("deviceName", "Device").ifEmpty { "Device" },
+                                openedAtMillis = ts,
+                                dateTimeDisplay = obj.optString("dateTimeDisplay")
+                                    .ifEmpty { AppAccessLogStore.formatDateTime(ts) }
+                            )
+                            continue
+                        }
 
                         if (rowType == "INTERCOM_CALL" || rowType == "INTERCOM_REPLY") {
                             val callId = obj.optString("id").trim()
@@ -427,6 +509,8 @@ class CloudSyncService {
                             deliveredPaymentMethod = obj.optString("deliveredPaymentMethod")
                                 .ifEmpty { obj.optString("paymentMode") }
                                 .ifEmpty { existing?.deliveredPaymentMethod },
+                            advancePaymentMode = obj.optString("advancePaymentMode")
+                                .ifEmpty { existing?.advancePaymentMode ?: "Cash" },
                             refundAmount = optDoubleSafe(obj, "refundAmount", existing?.refundAmount ?: 0.0),
                             refundReason = obj.optString("refundReason").ifEmpty { existing?.refundReason },
                             refundedDateIso = obj.optString("refundedDate").ifEmpty { existing?.refundedDateIso },
@@ -443,7 +527,10 @@ class CloudSyncService {
                         deletedOrderIds = deletedOrderIds,
                         deletedSaleIds = deletedSaleIds,
                         deletedExpenseIds = deletedExpenseIds,
-                        intercomCalls = byIntercom.values.sortedByDescending { it.createdAtMillis }.take(30)
+                        intercomCalls = byIntercom.values.sortedByDescending { it.createdAtMillis }.take(30),
+                        callLogs = byCallLogs.values.sortedByDescending { it.calledAtMillis }.take(300),
+                        appAccessLogs = byAppAccess.values.sortedByDescending { it.openedAtMillis }.take(60),
+                        cashSessions = byCashSessions.values.sortedByDescending { it.openedAtMillis }.take(200)
                     )
                 }
             }
@@ -504,6 +591,18 @@ class CloudSyncService {
                         }
                     }
                 }
+                val extraPhotosArr = item.optJSONArray("additionalPhotosB64") ?: run {
+                    val str = item.optString("additionalPhotosB64").trim()
+                    if (str.startsWith("[")) runCatching { JSONArray(str) }.getOrNull() else null
+                }
+                val parsedAdditionalPhotos = buildList {
+                    if (extraPhotosArr != null) {
+                        for (pIdx in 0 until extraPhotosArr.length()) {
+                            val b64 = extraPhotosArr.optString(pIdx).trim()
+                            if (b64.isNotEmpty()) add(b64)
+                        }
+                    }
+                }
                 add(
                     CloudAbayaDto(
                         modelNumber = item.optString("modelNumber", item.optString("model", "KFF-101")),
@@ -514,7 +613,8 @@ class CloudSyncService {
                         assignedTailor = item.optString("assignedTailor", "Master Raheem (معلم رحيم)"),
                         tailorPieceRate = optDoubleSafe(item, "tailorPieceRate", 45.0),
                         sheilaLength = item.optString("sheilaLength", "2.5m"),
-                        sheilaWidth = item.optString("sheilaWidth", "28\""),
+                        sheilaWidth = item.optString("sheilaWidth", "24\""),
+                        sheilaCustom = item.optString("sheilaCustom", ""),
                         notes = item.optString("notes", ""),
                         drawingNotes = item.optString("drawingNotes", ""),
                         workTags = parsedTags,
@@ -531,9 +631,11 @@ class CloudSyncService {
                         neckShoulder = mObj.optString("neckShoulder", "15.5"),
                         customBox = mObj.optString("customBox", mObj.optString("blankBox", "")),
                         photoB64 = item.optString("photoB64", ""),
+                        workPhotoB64 = item.optString("workPhotoB64", ""),
+                        additionalPhotosB64 = parsedAdditionalPhotos,
                         sketchB64 = item.optString("sketchB64", ""),
                         extraB64 = item.optString("extraB64", ""),
-                        shawlSketchB64 = item.optString("shawlSketchB64", "")
+                        shawlSketchB64 = item.optString("shawlSketchB64", "").ifEmpty { item.optString("shawlB64", "") }
                     )
                 )
             }

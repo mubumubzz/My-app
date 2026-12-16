@@ -5,10 +5,12 @@ import android.graphics.Bitmap
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.AppAccessRecord
 import com.example.data.AppDatabase
 import com.example.data.AtelierRepository
 import com.example.data.AtelierWorkspace
 import com.example.data.BespokeAbayaItem
+import com.example.data.CashSessionRecord
 import com.example.data.CategoryEntity
 import com.example.data.CloudSyncService
 import com.example.data.CustomerCallRecord
@@ -27,15 +29,19 @@ import com.example.data.TailorEntity
 import com.example.data.UaeMeasurements
 import com.example.sync.BackgroundAlertEngine
 import com.example.sync.WorkshopMonitorService
+import com.example.util.AppAccessLogStore
 import com.example.util.AtelierPrintManager
 import com.example.util.BackupSummary
 import com.example.util.CanvasStroke
+import com.example.util.CashDrawerStore
 import com.example.util.CustomerCallLogStore
 import com.example.util.DocPrintTab
 import com.example.util.DueDateUtils
 import com.example.util.IntercomCallDto
 import com.example.util.IntercomManager
 import com.example.util.KotNotificationHelper
+import com.example.util.OrderAdvancePaymentStore
+import com.example.util.PaymentBreakdownCalculator
 import com.example.util.SketchAndImageUtils
 import com.example.util.SketchGuideType
 import com.example.util.SoundAlertHelper
@@ -72,6 +78,7 @@ data class BespokeDraftState(
     val staffName: String = "Mubarak",
     val deliveryDate: String = AtelierPrintManager.defaultDueDateIso(10),
     val advancePaidInput: String = "0",
+    val advancePaymentMode: String = "Cash",
     val abayas: List<AbayaCardDraft> = listOf(AbayaCardDraft())
 )
 
@@ -279,6 +286,77 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
     private val _customerCallLogs = MutableStateFlow(CustomerCallLogStore.getAllCalls(application))
     val customerCallLogs: StateFlow<List<CustomerCallRecord>> = _customerCallLogs.asStateFlow()
 
+    private val _appAccessLogs = MutableStateFlow(AppAccessLogStore.getAllLogs(application))
+    val appAccessLogs: StateFlow<List<AppAccessRecord>> = _appAccessLogs.asStateFlow()
+
+    private val _cashSessions = MutableStateFlow(CashDrawerStore.getAllSessions(application))
+    val cashSessions: StateFlow<List<CashSessionRecord>> = _cashSessions.asStateFlow()
+
+    val openCashSession: StateFlow<CashSessionRecord?> = _cashSessions
+        .map { list -> list.firstOrNull { it.status == "OPEN" } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), CashDrawerStore.getOpenSession(application))
+
+    fun computeExpectedCashForSession(session: CashSessionRecord?): Double {
+        val targetDate = session?.dateIso ?: CashDrawerStore.todayDateIso()
+        val breakdown = PaymentBreakdownCalculator.forDay(
+            context = getApplication(),
+            dayIso = targetDate,
+            orders = orders.value,
+            retailSales = retailSales.value,
+            expenses = expenses.value
+        )
+        val openCash = session?.openingCash ?: 0.0
+        return kotlin.math.round((openCash + breakdown.netCashInDrawer) * 100.0) / 100.0
+    }
+
+    fun openCashRegister(openingCashInput: String, notes: String = "") {
+        val amount = openingCashInput.toDoubleOrNull()?.coerceAtLeast(0.0)
+        if (amount == null) {
+            emitToast("Enter valid Opening Cash amount")
+            return
+        }
+        val staffName = activeStaff.value?.name ?: "Staff"
+        val (entry, updated) = CashDrawerStore.openSession(
+            context = getApplication(),
+            openingCash = amount,
+            staffName = staffName,
+            notes = notes
+        )
+        _cashSessions.value = updated
+        viewModelScope.launch {
+            repo.pushCashSession(shopSettings.value.webhookUrl, entry)
+        }
+        emitToast("Shop Opened — Opening Cash: ${AtelierPrintManager.formatMoney(amount)}")
+    }
+
+    fun closeCashRegister(closingCashInput: String, notes: String = "") {
+        val actual = closingCashInput.toDoubleOrNull()?.coerceAtLeast(0.0)
+        if (actual == null) {
+            emitToast("Enter counted Closing Cash amount")
+            return
+        }
+        val currentOpen = openCashSession.value
+        val expected = computeExpectedCashForSession(currentOpen)
+        val staffName = activeStaff.value?.name ?: "Staff"
+        val (entry, updated) = CashDrawerStore.closeSession(
+            context = getApplication(),
+            sessionId = currentOpen?.id,
+            closingCash = actual,
+            expectedCash = expected,
+            staffName = staffName,
+            notes = notes
+        )
+        _cashSessions.value = updated
+        viewModelScope.launch {
+            repo.pushCashSession(shopSettings.value.webhookUrl, entry)
+        }
+        val diff = entry.difference
+        val diffLabel = if (kotlin.math.abs(diff) < 0.01) "Balanced!"
+        else if (diff > 0) "+${AtelierPrintManager.formatMoney(diff)} Over"
+        else "-${AtelierPrintManager.formatMoney(-diff)} Short"
+        emitToast("Shift Closed — Cash: ${AtelierPrintManager.formatMoney(actual)} ($diffLabel)")
+    }
+
     private val themePrefs = application.getSharedPreferences("kifaf_theme_prefs", android.content.Context.MODE_PRIVATE)
     private val _isDarkTheme = MutableStateFlow(themePrefs.getBoolean("is_dark_theme", false))
     val isDarkTheme: StateFlow<Boolean> = _isDarkTheme.asStateFlow()
@@ -393,14 +471,20 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun recordCustomerCall(customerName: String, mobile: String, invoiceNo: String = "") {
-        val updated = CustomerCallLogStore.recordCall(
+        val staffName = activeStaff.value?.name ?: "Staff"
+        val (entry, updated) = CustomerCallLogStore.recordCallWithEntry(
             context = getApplication(),
             customerName = customerName,
             mobile = mobile,
             invoiceNo = invoiceNo,
-            calledBy = activeStaff.value?.name ?: "Staff"
+            calledBy = staffName
         )
         _customerCallLogs.value = updated
+        if (entry != null) {
+            viewModelScope.launch {
+                repo.pushCustomerCall(shopSettings.value.webhookUrl, entry)
+            }
+        }
     }
 
     fun addCategory(rawName: String, selectInPos: Boolean = false, selectInEditor: Boolean = false) {
@@ -577,7 +661,14 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
             _pinError.value = null
             _isPinOverlayVisible.value = false
             _currentWorkspace.value = allowedWorkspacesForRole(matched.role).first()
+            val (accessRec, updatedAccessLogs) = AppAccessLogStore.recordOpen(
+                context = getApplication(),
+                staffName = matched.name,
+                roleLabel = matched.roleLabel
+            )
+            _appAccessLogs.value = updatedAccessLogs
             emitToast("Welcome, ${matched.name}!")
+            launch { repo.pushAppOpened(shopSettings.value.webhookUrl, accessRec) }
             syncCloudOrdersInternal(isManual = false)
         }
     }
@@ -784,7 +875,8 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
         mobile: String? = null,
         staffName: String? = null,
         deliveryDate: String? = null,
-        advancePaidInput: String? = null
+        advancePaidInput: String? = null,
+        advancePaymentMode: String? = null
     ) {
         _bespokeDraft.update { d ->
             d.copy(
@@ -792,7 +884,8 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
                 mobile = mobile ?: d.mobile,
                 staffName = staffName ?: d.staffName,
                 deliveryDate = deliveryDate ?: d.deliveryDate,
-                advancePaidInput = advancePaidInput ?: d.advancePaidInput
+                advancePaidInput = advancePaidInput ?: d.advancePaidInput,
+                advancePaymentMode = advancePaymentMode ?: d.advancePaymentMode
             )
         }
     }
@@ -849,7 +942,7 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
                 lastOrderDateIso = latest.dateIso,
                 lastMeasurements = latestAbaya?.m ?: UaeMeasurements(),
                 lastSheilaLength = latestAbaya?.sheilaLength ?: "2.5m",
-                lastSheilaWidth = latestAbaya?.sheilaWidth ?: "28\"",
+                lastSheilaWidth = latestAbaya?.sheilaWidth ?: "24\"",
                 vipTier = computeVipTier(orderCount, totalSpend),
                 orders = sorted
             )
@@ -946,7 +1039,8 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
                     val base = card.item.copy(
                         m = piece.m,
                         sheilaLength = piece.sheilaLength,
-                        sheilaWidth = piece.sheilaWidth
+                        sheilaWidth = piece.sheilaWidth,
+                        sheilaCustom = piece.sheilaCustom
                     )
                     val nextItem = if (copyModelAndDrawing) {
                         base.copy(
@@ -963,7 +1057,8 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
                             shawlSketchPath = piece.shawlSketchPath,
                             photoPath = piece.photoPath,
                             modelSketchPath = piece.modelSketchPath,
-                            extraChartPath = piece.extraChartPath
+                            extraChartPath = piece.extraChartPath,
+                            workPhotoPath = piece.workPhotoPath
                         )
                     } else {
                         base.copy(
@@ -1043,6 +1138,53 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
             )
             updateAbayaItem(idx) { it.copy(photoPath = path, modelSketchPath = sketchPath) }
             emitToast("Photo & PNG sketch loaded!")
+        }
+    }
+
+    fun uploadAbayaWorkPhoto(idx: Int, uri: Uri) {
+        viewModelScope.launch {
+            val bmp = SketchAndImageUtils.decodeUriCompressed(getApplication(), uri, 720) ?: return@launch
+            val ts = System.currentTimeMillis()
+            val path = SketchAndImageUtils.saveBitmap(
+                getApplication(),
+                bmp,
+                "draft_work_${ts}.jpg",
+                asPng = false
+            )
+            updateAbayaItem(idx) { it.copy(workPhotoPath = path) }
+            emitToast("Work piece photo added!")
+        }
+    }
+
+    fun clearAbayaWorkPhoto(idx: Int) {
+        updateAbayaItem(idx) { it.copy(workPhotoPath = "") }
+    }
+
+    fun addAbayaAdditionalPhoto(idx: Int, uri: Uri) {
+        viewModelScope.launch {
+            val bmp = SketchAndImageUtils.decodeUriCompressed(getApplication(), uri, 720) ?: return@launch
+            val ts = System.currentTimeMillis()
+            val path = SketchAndImageUtils.saveBitmap(
+                getApplication(),
+                bmp,
+                "draft_addon_${ts}_${Random.nextInt(100, 999)}.jpg",
+                asPng = false
+            )
+            updateAbayaItem(idx) { cur ->
+                if (cur.workPhotoPath.isBlank()) {
+                    cur.copy(workPhotoPath = path)
+                } else {
+                    cur.copy(additionalPhotoPaths = cur.additionalPhotoPaths + path)
+                }
+            }
+            emitToast("Add-on photo added!")
+        }
+    }
+
+    fun removeAbayaAdditionalPhoto(idx: Int, photoIndex: Int) {
+        updateAbayaItem(idx) { cur ->
+            if (photoIndex !in cur.additionalPhotoPaths.indices) cur
+            else cur.copy(additionalPhotoPaths = cur.additionalPhotoPaths.toMutableList().apply { removeAt(photoIndex) })
         }
     }
 
@@ -1150,7 +1292,9 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
                     photoPath = "",
                     modelSketchPath = "",
                     extraChartPath = "",
-                    shawlSketchPath = ""
+                    shawlSketchPath = "",
+                    workPhotoPath = "",
+                    additionalPhotoPaths = emptyList()
                 )
             } else {
                 BespokeAbayaItem(
@@ -1190,6 +1334,7 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
                             m = src.m,
                             sheilaLength = src.sheilaLength,
                             sheilaWidth = src.sheilaWidth,
+                            sheilaCustom = src.sheilaCustom,
                             shawlSadaWork = src.shawlSadaWork,
                             shawlWorkSide = src.shawlWorkSide,
                             workTags = src.workTags,
@@ -1288,6 +1433,8 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
                 createdAtMillis = System.currentTimeMillis(),
                 abayasJson = repo.serializeAbayas(finalizedItems)
             )
+
+            OrderAdvancePaymentStore.setMode(context, finalInvoiceNo, draft.advancePaymentMode)
 
             val tailorCount = tailors.value.size.coerceAtLeast(1)
             val nextPtr = (shopSettings.value.tailorPointer + finalizedItems.size) % tailorCount
@@ -1476,6 +1623,16 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
                     lastSyncedAt = timeLabel,
                     isError = outcome.pushFailures > 0
                 )
+
+                if (outcome.mergedCallLogs.isNotEmpty() || _customerCallLogs.value.isNotEmpty()) {
+                    _customerCallLogs.value = outcome.mergedCallLogs
+                }
+                if (outcome.mergedAppAccessLogs.isNotEmpty() || _appAccessLogs.value.isNotEmpty()) {
+                    _appAccessLogs.value = outcome.mergedAppAccessLogs
+                }
+                if (outcome.mergedCashSessions.isNotEmpty() || _cashSessions.value.isNotEmpty()) {
+                    _cashSessions.value = outcome.mergedCashSessions
+                }
 
                 if (ordersToAlert.isNotEmpty()) {
                     BackgroundAlertEngine.markKotNotified(getApplication(), ordersToAlert.map { it.invoiceNo })
@@ -1968,6 +2125,10 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
             emitToast("Enter staff name & 4-digit PIN")
             return
         }
+        if (staffList.value.any { it.pin == cleanPin }) {
+            emitToast("PIN $cleanPin is already used by another staff member")
+            return
+        }
         val roleLabel = when (role) {
             "admin" -> "Owner / Admin"
             "cutting_master" -> "Cutting Master"
@@ -2042,6 +2203,8 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
             _weeklyReminders.value = WeeklyReminderStore.getMap(getApplication())
             _workTickOptions.value = WorkTickStore.getAllOptions(getApplication())
             _customerCallLogs.value = CustomerCallLogStore.getAllCalls(getApplication())
+            _appAccessLogs.value = AppAccessLogStore.getAllLogs(getApplication())
+            _cashSessions.value = CashDrawerStore.getAllSessions(getApplication())
             resetBespokeDraft()
             emitToast(
                 "Backup restored: ${summary.ordersCount} orders, ${summary.productsCount} catalog items, ${summary.retailSalesCount} POS bills!"

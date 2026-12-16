@@ -500,7 +500,7 @@ object PdfShareGenerator {
         cursor.y += drawMultilineText(
             totCanvas,
             "Order Total (Incl. 5% VAT): ${AtelierPrintManager.formatMoney(order.grossTotal)}\n" +
-                "Less Included 5% UAE VAT: -${AtelierPrintManager.formatMoney(order.vat)}\n" +
+                "Included 5% UAE VAT: ${AtelierPrintManager.formatMoney(order.vat)}\n" +
                 "Taxable Net (Excl. VAT): ${AtelierPrintManager.formatMoney(order.netTotal)}",
             rightColX,
             cursor.y,
@@ -665,6 +665,7 @@ object PdfShareGenerator {
             ).joinToString(" • ")
             val infoLine = buildString {
                 append("Sheila: ${ab.sheilaLength} × ${ab.sheilaWidth}")
+                if (ab.sheilaCustom.isNotBlank()) append(" • Custom: ${ab.sheilaCustom}")
                 if (shawlFlags.isNotBlank()) append(" ($shawlFlags)")
                 if (ab.workTags.isNotEmpty()) append("\nWork Ticks: ${ab.workTags.joinToString(", ")}")
                 if (ab.drawingNotes.isNotBlank()) append("\nDrawing Notes: ${ab.drawingNotes}")
@@ -672,24 +673,26 @@ object PdfShareGenerator {
             }
             val notesH = measureTextHeight(infoLine, innerW, notesPaint)
 
-            val imgs = listOf(
+            val additionalImgs = ab.additionalPhotoPaths.mapIndexedNotNull { pIdx, ap ->
+                val bmp = loadBitmapSafely(ap)
+                if (bmp != null) "Add-On Photo ${pIdx + 1}" to bmp else null
+            }
+            val imgs = (listOf(
                 "1. Model Photo" to loadBitmapSafely(ab.photoPath),
                 "2. PNG Sketch" to loadBitmapSafely(ab.modelSketchPath),
                 "3. Extra Chart" to loadBitmapSafely(ab.extraChartPath),
-                "4. Shawl" to loadBitmapSafely(ab.shawlSketchPath)
-            ).filter { it.second != null }
+                "4. Shawl Drawing" to loadBitmapSafely(ab.shawlSketchPath),
+                "5. Work Photo" to loadBitmapSafely(ab.workPhotoPath)
+            ).filter { it.second != null }) + additionalImgs
 
-            val boxSize = if (imgs.size >= 4) 84f else 92f
-            val imgsHeight = if (imgs.isNotEmpty()) boxSize + 20f else 0f
-            val cardHeight = 24f + 8f + 40f + 8f + notesH + 10f + imgsHeight + 16f
-
-            cursor.ensureSpace(cardHeight) { drawKotHeader() }
+            val headerBlockH = 24f + 8f + 40f + 8f + notesH + 14f
+            cursor.ensureSpace(headerBlockH) { drawKotHeader() }
 
             val c = cursor.canvas
             val top = cursor.y
-            val cardRect = RectF(MARGIN, top, PAGE_W - MARGIN, top + cardHeight)
-            c.drawRoundRect(cardRect, 8f, 8f, cardBgPaint)
-            c.drawRoundRect(cardRect, 8f, 8f, cardBorderPaint)
+            val headerRect = RectF(MARGIN, top, PAGE_W - MARGIN, top + headerBlockH)
+            c.drawRoundRect(headerRect, 8f, 8f, cardBgPaint)
+            c.drawRoundRect(headerRect, 8f, 8f, cardBorderPaint)
 
             var cy = top + 8f
             val pillRect = RectF(MARGIN + 8f, cy, PAGE_W - MARGIN - 8f, cy + 22f)
@@ -754,37 +757,47 @@ object PdfShareGenerator {
             }
             cy += 42f
 
-            cy += drawMultilineText(c, infoLine, MARGIN + 10f, cy, innerW, notesPaint) + 8f
+            drawMultilineText(c, infoLine, MARGIN + 10f, cy, innerW, notesPaint)
+            cursor.y = top + headerBlockH + 8f
 
             if (imgs.isNotEmpty()) {
-                val gap = if (imgs.size >= 4) 10f else 14f
-                imgs.forEachIndexed { iIdx, (label, bmp) ->
-                    val bx = MARGIN + 10f + iIdx * (boxSize + gap)
-                    drawMultilineText(
-                        c,
-                        label,
-                        bx,
-                        cy,
-                        boxSize.toInt(),
-                        textPaint(8.5f, Color.parseColor("#334155"), bold = true)
-                    )
-                    val imgTop = cy + 13f
-                    val dstRect = RectF(bx, imgTop, bx + boxSize, imgTop + boxSize)
-                    c.drawRect(dstRect, Paint().apply { color = Color.WHITE })
-                    bmp?.let { b ->
-                        val scale = min(boxSize / b.width.coerceAtLeast(1), boxSize / b.height.coerceAtLeast(1))
-                        val dw = b.width * scale
-                        val dh = b.height * scale
-                        val ox = bx + (boxSize - dw) / 2f
-                        val oy = imgTop + (boxSize - dh) / 2f
-                        c.drawBitmap(b, null, RectF(ox, oy, ox + dw, oy + dh), Paint(Paint.FILTER_BITMAP_FLAG))
-                        b.recycle()
+                val isSingle = imgs.size == 1
+                val boxW = if (isSingle) CONTENT_W else (CONTENT_W - 12f) / 2f
+                val boxH = if (isSingle) 340f else 245f
+                val rowBlockH = boxH + 22f
+                imgs.chunked(2).forEach { rowImgs ->
+                    cursor.ensureSpace(rowBlockH + 8f) { drawKotHeader() }
+                    val rc = cursor.canvas
+                    val ry = cursor.y
+                    rowImgs.forEachIndexed { colIdx, (label, bmp) ->
+                        val bx = if (isSingle) MARGIN else MARGIN + colIdx * (boxW + 12f)
+                        drawMultilineText(
+                            rc,
+                            "Piece #${idx + 1} • $label",
+                            bx + 4f,
+                            ry,
+                            (boxW - 8f).toInt(),
+                            textPaint(10f, Color.parseColor("#1E293B"), bold = true)
+                        )
+                        val imgTop = ry + 15f
+                        val dstRect = RectF(bx, imgTop, bx + boxW, imgTop + boxH)
+                        rc.drawRect(dstRect, Paint().apply { color = Color.WHITE })
+                        bmp?.let { b ->
+                            val scale = min((boxW - 8f) / b.width.coerceAtLeast(1), (boxH - 8f) / b.height.coerceAtLeast(1))
+                            val dw = b.width * scale
+                            val dh = b.height * scale
+                            val ox = bx + (boxW - dw) / 2f
+                            val oy = imgTop + (boxH - dh) / 2f
+                            rc.drawBitmap(b, null, RectF(ox, oy, ox + dw, oy + dh), Paint(Paint.FILTER_BITMAP_FLAG))
+                            b.recycle()
+                        }
+                        rc.drawRect(dstRect, imgBorder)
                     }
-                    c.drawRect(dstRect, imgBorder)
+                    cursor.y = ry + rowBlockH + 8f
                 }
             }
 
-            cursor.y = top + cardHeight + 10f
+            cursor.y += 6f
         }
     }
 
@@ -995,7 +1008,7 @@ object PdfShareGenerator {
             val doc = PdfDocument()
             val cursor = PdfPageCursor(doc)
             val logo = loadLogoBitmap(context.applicationContext, shop.logoPath)
-            renderMonthlyReport(cursor, logo, shop, yearMonth, monthOrders, monthSales, monthExpenses)
+            renderMonthlyReport(cursor, context, logo, shop, yearMonth, monthOrders, monthSales, monthExpenses)
             cursor.finishCurrent()
             context.contentResolver.openOutputStream(outputUri)?.use { out ->
                 doc.writeTo(out)
@@ -1009,6 +1022,7 @@ object PdfShareGenerator {
 
     private fun renderMonthlyReport(
         cursor: PdfPageCursor,
+        context: Context,
         logo: Bitmap?,
         shop: ShopSettingsEntity,
         yearMonth: String,
@@ -1101,7 +1115,7 @@ object PdfShareGenerator {
             "Expenses & Input VAT",
             monthExpenses.size.toString(),
             String.format(Locale.US, "%.2f", expensesNet),
-            "-${String.format(Locale.US, "%.2f", inputVat)}",
+            String.format(Locale.US, "%.2f", inputVat),
             String.format(Locale.US, "%.2f", totalExpenses),
             redBg,
             bold = true,
@@ -1194,6 +1208,52 @@ object PdfShareGenerator {
                     String.format(Locale.US, "%.2f", e.amount - e.vatAmount),
                     String.format(Locale.US, "%.2f", e.vatAmount),
                     String.format(Locale.US, "%.2f", e.amount)
+                )
+            }
+        }
+        cursor.y += 12f
+
+        // Cash vs Card & Bank Transfer Section
+        val payReport = PaymentBreakdownCalculator.forMonth(context, yearMonth, monthOrders, monthSales, monthExpenses)
+        drawSectionTitle("Monthly Cash vs Card & Bank Collections")
+        drawSummaryRow("Payment Mode", "Records", "Inflow", "Expenses", "Net (AED)", headerBg, bold = true)
+        drawSummaryRow(
+            "Cash",
+            "-",
+            String.format(Locale.US, "%.2f", payReport.cashInflow),
+            String.format(Locale.US, "%.2f", payReport.cashExpenses),
+            String.format(Locale.US, "%.2f", payReport.netCashInDrawer)
+        )
+        drawSummaryRow(
+            "Card / POS Machine",
+            "-",
+            String.format(Locale.US, "%.2f", payReport.cardInflow),
+            String.format(Locale.US, "%.2f", payReport.cardExpenses),
+            String.format(Locale.US, "%.2f", payReport.cardInflow - payReport.cardExpenses)
+        )
+        drawSummaryRow(
+            "Bank Transfer",
+            "-",
+            String.format(Locale.US, "%.2f", payReport.bankInflow),
+            String.format(Locale.US, "%.2f", payReport.bankExpenses),
+            String.format(Locale.US, "%.2f", payReport.bankInflow - payReport.bankExpenses)
+        )
+        cursor.y += 12f
+
+        // Cash Register Opening / Closing Shifts Section
+        val monthShifts = CashDrawerStore.getAllSessions(context).filter { it.dateIso.startsWith(yearMonth) }
+        drawSectionTitle("Cash Register Shifts (${monthShifts.size})")
+        drawSummaryRow("Date • Staff", "Status", "Opening", "Expected", "Closing", headerBg, bold = true)
+        if (monthShifts.isEmpty()) {
+            drawSummaryRow("No cash register shifts recorded in this month", "-", "-", "-", "-")
+        } else {
+            monthShifts.forEach { cs ->
+                drawSummaryRow(
+                    "${cs.dateIso} • ${cs.staffName}",
+                    cs.status,
+                    String.format(Locale.US, "%.2f", cs.openingCash),
+                    String.format(Locale.US, "%.2f", cs.expectedCash),
+                    cs.closingCash?.let { String.format(Locale.US, "%.2f", it) } ?: "-"
                 )
             }
         }

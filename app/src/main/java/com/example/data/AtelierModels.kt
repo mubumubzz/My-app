@@ -35,7 +35,8 @@ data class BespokeAbayaItem(
     val assignedTailor: String = "Master Raheem (معلم رحيم)",
     val tailorPieceRate: Double = 45.0,
     val sheilaLength: String = "2.5m",
-    val sheilaWidth: String = "28\"",
+    val sheilaWidth: String = "24\"",
+    val sheilaCustom: String = "",
     val notes: String = "",
     val drawingNotes: String = "",
     val workTags: List<String> = emptyList(),
@@ -44,6 +45,8 @@ data class BespokeAbayaItem(
     val shawlWorkSide: Boolean = false,
     val m: UaeMeasurements = UaeMeasurements(),
     val photoPath: String = "",
+    val workPhotoPath: String = "",
+    val additionalPhotoPaths: List<String> = emptyList(),
     val modelSketchPath: String = "",
     val extraChartPath: String = ""
 )
@@ -67,6 +70,47 @@ data class CustomerCallRecord(
     val calledAtMillis: Long = System.currentTimeMillis(),
     val dateTimeDisplay: String = ""
 )
+
+data class AppAccessRecord(
+    val id: String,
+    val staffName: String,
+    val roleLabel: String = "",
+    val deviceName: String = "",
+    val openedAtMillis: Long = System.currentTimeMillis(),
+    val dateTimeDisplay: String = ""
+)
+
+data class CashSessionRecord(
+    val id: String,
+    val dateIso: String,
+    val staffName: String,
+    val deviceName: String = "",
+    val openedAtMillis: Long,
+    val closedAtMillis: Long = 0L,
+    val openingCash: Double = 0.0,
+    val closingCash: Double? = null,
+    val expectedCash: Double = 0.0,
+    val difference: Double = 0.0,
+    val notes: String = "",
+    val status: String = "OPEN"
+)
+
+data class PaymentModeReport(
+    val periodLabel: String,
+    val cashInflow: Double = 0.0,
+    val cardInflow: Double = 0.0,
+    val bankInflow: Double = 0.0,
+    val cashExpenses: Double = 0.0,
+    val cardExpenses: Double = 0.0,
+    val bankExpenses: Double = 0.0,
+    val refundsTotal: Double = 0.0,
+    val bespokeCount: Int = 0,
+    val posCount: Int = 0,
+    val expenseCount: Int = 0
+) {
+    val totalSalesInflow: Double get() = cashInflow + cardInflow + bankInflow
+    val netCashInDrawer: Double get() = cashInflow - cashExpenses
+}
 
 data class CustomerProfile(
     val name: String,

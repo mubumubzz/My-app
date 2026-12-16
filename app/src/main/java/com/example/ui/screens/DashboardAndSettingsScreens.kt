@@ -35,10 +35,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Checkroom
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.CloudSync
@@ -46,8 +49,11 @@ import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.Payments
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Save
@@ -68,11 +74,13 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -96,8 +104,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.R
+import com.example.data.AppAccessRecord
 import com.example.data.BespokeAbayaItem
+import com.example.data.CashSessionRecord
 import com.example.data.CategoryEntity
+import com.example.data.CustomerCallRecord
 import com.example.data.ExpenseEntity
 import com.example.data.OrderEntity
 import com.example.data.OrderStatus
@@ -125,9 +136,12 @@ import com.example.ui.theme.GoldLight
 import com.example.ui.theme.LocalKifafColors
 import com.example.ui.theme.NavyObsidian
 import com.example.ui.theme.PureWhite
+import com.example.util.AppAccessLogStore
 import com.example.util.AtelierPrintManager
 import com.example.util.BackupSummary
+import com.example.util.CashDrawerStore
 import com.example.util.DueDateUtils
+import com.example.util.PaymentBreakdownCalculator
 import com.example.util.WeeklyPendingOrderInfo
 import com.example.util.WeeklyReminderRecord
 import java.io.File
@@ -160,6 +174,11 @@ fun DashboardScreen(
     expenses: List<ExpenseEntity>,
     products: List<ProductEntity>,
     weeklyReminders: Map<String, WeeklyReminderRecord> = emptyMap(),
+    callLogs: List<CustomerCallRecord> = emptyList(),
+    appAccessLogs: List<AppAccessRecord> = emptyList(),
+    cashSessions: List<CashSessionRecord> = emptyList(),
+    openCashSession: CashSessionRecord? = null,
+    expectedCashForOpenSession: Double = 0.0,
     parseAbayas: (OrderEntity) -> List<BespokeAbayaItem>,
     parseSaleItems: (RetailSaleEntity) -> List<RetailCartItem>,
     onAddModel: () -> Unit,
@@ -167,7 +186,10 @@ fun DashboardScreen(
     onBarcodeModel: (String) -> Unit,
     onAddExpense: (title: String, category: String, amountInput: String, includesVat: Boolean, paymentMode: String, notes: String) -> Unit,
     onDeleteExpense: (String) -> Unit,
+    onOpenCashRegister: (openingCashInput: String, notes: String) -> Unit = { _, _ -> },
+    onCloseCashRegister: (closingCashInput: String, notes: String) -> Unit = { _, _ -> },
     onRecordWeeklyReminder: (String) -> Unit = {},
+    onCallCustomer: (String, String, String) -> Unit = { _, _, _ -> },
     onOpenOrder: (OrderEntity) -> Unit = {},
     onToast: (String) -> Unit
 ) {
@@ -177,7 +199,9 @@ fun DashboardScreen(
     var selectedSection by remember { mutableStateOf(0) } // 0 = Sales, 1 = VAT & Expenses, 2 = Inventory, 3 = 7+ Days Overdue
     var inventoryFilter by remember { mutableStateOf("all") } // all | readymade | bespoke
     var selectedYearMonth by remember { mutableStateOf(currentYearMonthString()) }
+    var selectedDailyReportIso by remember { mutableStateOf(CashDrawerStore.todayDateIso()) }
     var showAddExpenseDialog by remember { mutableStateOf(false) }
+    var showCashDrawerDialog by remember { mutableStateOf(false) }
 
     val orderProgressStats = remember(orders) { DueDateUtils.computeOrderProgressStats(orders) }
     val weeklyPendingOrders = remember(orders, weeklyReminders) {
@@ -576,6 +600,246 @@ fun DashboardScreen(
                 }
             }
 
+            // Cash Register (Opening Cash / Closing Cash)
+            item {
+                val activeOpen = openCashSession
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = kc.cardBg,
+                    border = BorderStroke(1.5.dp, if (activeOpen != null) kc.emerald else BurnishedGold)
+                ) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    Icons.Default.Payments,
+                                    contentDescription = "Cash Register",
+                                    tint = if (activeOpen != null) kc.emerald else GoldDark
+                                )
+                                Column {
+                                    Text(
+                                        text = "Shop Cash Register (Opening / Closing)",
+                                        fontWeight = FontWeight.Black,
+                                        fontSize = 13.5.sp,
+                                        color = kc.textPrimary
+                                    )
+                                    Text(
+                                        text = if (activeOpen != null) {
+                                            "OPEN by ${activeOpen.staffName} • Opening: ${AtelierPrintManager.formatMoney(activeOpen.openingCash)}"
+                                        } else {
+                                            "No open shift right now — enter Opening Cash when opening shop"
+                                        },
+                                        fontSize = 11.sp,
+                                        color = kc.textMuted
+                                    )
+                                }
+                            }
+                            Button(
+                                onClick = { showCashDrawerDialog = true },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = if (activeOpen != null) kc.crimson else EmeraldSuccess,
+                                    contentColor = PureWhite
+                                ),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.testTag("dash_cash_drawer_action_btn")
+                            ) {
+                                Text(
+                                    text = if (activeOpen != null) "Close Cash" else "Open Cash",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Black,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+
+                        if (activeOpen != null) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                KpiCard(
+                                    label = "Opening Cash",
+                                    value = AtelierPrintManager.formatMoney(activeOpen.openingCash),
+                                    sub = AppAccessLogStore.formatDateTime(activeOpen.openedAtMillis),
+                                    valueColor = kc.textPrimary,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                KpiCard(
+                                    label = "Expected Drawer Cash",
+                                    value = AtelierPrintManager.formatMoney(expectedCashForOpenSession),
+                                    sub = "Opening + Net Cash Today",
+                                    valueColor = kc.emerald,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+
+                        if (cashSessions.isNotEmpty()) {
+                            HorizontalDivider(color = kc.sandBorder)
+                            Text(
+                                text = "Recent Cash Drawer Logs",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 11.5.sp,
+                                color = kc.textMuted
+                            )
+                            cashSessions.take(4).forEach { cs ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "${cs.dateIso} • ${cs.staffName} (${cs.status})",
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 11.5.sp,
+                                            color = kc.textPrimary
+                                        )
+                                        Text(
+                                            text = "Open: ${AtelierPrintManager.formatMoney(cs.openingCash)}" +
+                                                (cs.closingCash?.let { " → Close: ${AtelierPrintManager.formatMoney(it)}" } ?: " (Active)"),
+                                            fontSize = 10.5.sp,
+                                            color = kc.textMuted
+                                        )
+                                    }
+                                    if (cs.status == "CLOSED") {
+                                        val diff = cs.difference
+                                        val diffColor = when {
+                                            kotlin.math.abs(diff) < 0.01 -> kc.emerald
+                                            diff > 0 -> kc.blue
+                                            else -> kc.crimson
+                                        }
+                                        Text(
+                                            text = when {
+                                                kotlin.math.abs(diff) < 0.01 -> "Balanced"
+                                                diff > 0 -> "+${AtelierPrintManager.formatMoney(diff)}"
+                                                else -> "-${AtelierPrintManager.formatMoney(-diff)}"
+                                            },
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Black,
+                                            color = diffColor
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Daily Cash vs Card & Bank Transfer Report
+            item {
+                val dailyReport = remember(orders, retailSales, expenses, selectedDailyReportIso) {
+                    PaymentBreakdownCalculator.forDay(
+                        context = context,
+                        dayIso = selectedDailyReportIso,
+                        orders = orders,
+                        retailSales = retailSales,
+                        expenses = expenses
+                    )
+                }
+                val isTodaySelected = selectedDailyReportIso == CashDrawerStore.todayDateIso()
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = kc.cardBg,
+                    border = BorderStroke(1.2.dp, kc.blue.copy(alpha = 0.45f))
+                ) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Daily Cash vs Card & Bank Report",
+                                    fontWeight = FontWeight.Black,
+                                    fontSize = 13.5.sp,
+                                    color = kc.textPrimary
+                                )
+                                Text(
+                                    text = "${dailyReport.bespokeCount} Bespoke • ${dailyReport.posCount} POS • ${dailyReport.expenseCount} Expense(s)",
+                                    fontSize = 11.sp,
+                                    color = kc.textMuted
+                                )
+                            }
+                            Text(
+                                text = AtelierPrintManager.formatMoney(dailyReport.totalSalesInflow),
+                                fontWeight = FontWeight.Black,
+                                fontSize = 14.sp,
+                                color = kc.goldText
+                            )
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = kc.subtleBg,
+                            border = BorderStroke(1.dp, kc.sandBorder)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                IconButton(
+                                    onClick = { selectedDailyReportIso = shiftDayIso(selectedDailyReportIso, -1) },
+                                    modifier = Modifier.minimumInteractiveComponentSize().testTag("daily_report_prev_btn")
+                                ) {
+                                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Previous Day", tint = kc.textPrimary)
+                                }
+                                Text(
+                                    text = if (isTodaySelected) "$selectedDailyReportIso (Today)" else selectedDailyReportIso,
+                                    fontWeight = FontWeight.Black,
+                                    fontSize = 12.5.sp,
+                                    color = kc.textPrimary
+                                )
+                                IconButton(
+                                    onClick = { selectedDailyReportIso = shiftDayIso(selectedDailyReportIso, 1) },
+                                    modifier = Modifier.minimumInteractiveComponentSize().testTag("daily_report_next_btn")
+                                ) {
+                                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Next Day", tint = kc.textPrimary)
+                                }
+                            }
+                        }
+
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            KpiCard(
+                                label = "Cash Inflow",
+                                value = AtelierPrintManager.formatMoney(dailyReport.cashInflow),
+                                sub = "Exp: ${AtelierPrintManager.formatMoney(dailyReport.cashExpenses)}",
+                                valueColor = kc.emerald,
+                                modifier = Modifier.weight(1f)
+                            )
+                            KpiCard(
+                                label = "Card / POS",
+                                value = AtelierPrintManager.formatMoney(dailyReport.cardInflow),
+                                sub = "Exp: ${AtelierPrintManager.formatMoney(dailyReport.cardExpenses)}",
+                                valueColor = kc.blue,
+                                modifier = Modifier.weight(1f)
+                            )
+                            KpiCard(
+                                label = "Bank Transfer",
+                                value = AtelierPrintManager.formatMoney(dailyReport.bankInflow),
+                                sub = "Net Cash: ${AtelierPrintManager.formatMoney(dailyReport.netCashInDrawer)}",
+                                valueColor = kc.goldText,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+            }
+
             // Order Progress (Total / Completed / Pending) + 2-Day Due Alert + 7+ Days Overdue Callout
             item {
                 OrderProgressSummaryRow(stats = orderProgressStats)
@@ -637,6 +901,195 @@ fun DashboardScreen(
                     stats = orderProgressStats,
                     onOrderClick = onOpenOrder
                 )
+            }
+
+            // Who Last Opened App (Synced Across All Devices)
+            item {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = kc.cardBg,
+                    border = BorderStroke(1.5.dp, BurnishedGold),
+                    modifier = Modifier.testTag("admin_last_opened_card")
+                ) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Icon(Icons.Default.Person, contentDescription = null, tint = kc.goldText)
+                                Text(
+                                    "Who Last Opened App (All Devices)",
+                                    fontWeight = FontWeight.Black,
+                                    fontSize = 14.sp,
+                                    color = kc.textPrimary
+                                )
+                            }
+                            Text(
+                                "${appAccessLogs.size} logs",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = kc.textMuted
+                            )
+                        }
+                        if (appAccessLogs.isEmpty()) {
+                            Text(
+                                "Unlock PIN logs from phones & PC will sync here automatically.",
+                                fontSize = 12.sp,
+                                color = kc.textMuted
+                            )
+                        } else {
+                            val latestOpen = appAccessLogs.first()
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = kc.amberSoft,
+                                border = BorderStroke(1.dp, BurnishedGold)
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(10.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            "Latest: ${latestOpen.staffName} (${latestOpen.roleLabel})",
+                                            fontWeight = FontWeight.Black,
+                                            fontSize = 13.sp,
+                                            color = kc.amberOnSoft
+                                        )
+                                        Text(
+                                            "${latestOpen.dateTimeDisplay} • ${latestOpen.deviceName}",
+                                            fontSize = 11.sp,
+                                            color = kc.textPrimary,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+                                }
+                            }
+                            appAccessLogs.drop(1).take(4).forEach { rec ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        "${rec.staffName} (${rec.roleLabel})",
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 11.5.sp,
+                                        color = kc.textPrimary,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Text(
+                                        "${rec.dateTimeDisplay} • ${rec.deviceName}",
+                                        fontSize = 10.5.sp,
+                                        color = kc.textMuted
+                                    )
+                                }
+                                HorizontalDivider(color = kc.sandBorder)
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Global Customer Call History (Synced Across All Devices)
+            item {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = kc.cardBg,
+                    border = BorderStroke(1.5.dp, kc.emerald),
+                    modifier = Modifier.testTag("admin_global_call_history_card")
+                ) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Icon(Icons.Default.History, contentDescription = null, tint = kc.emerald)
+                                Column {
+                                    Text(
+                                        "All Devices Customer Call History",
+                                        fontWeight = FontWeight.Black,
+                                        fontSize = 14.sp,
+                                        color = kc.textPrimary
+                                    )
+                                    Text(
+                                        "Every call made from any phone or web links here",
+                                        fontSize = 10.5.sp,
+                                        color = kc.textMuted
+                                    )
+                                }
+                            }
+                            Surface(shape = RoundedCornerShape(999.dp), color = kc.emeraldSoft) {
+                                Text(
+                                    "${callLogs.size} calls",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Black,
+                                    color = kc.emerald,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
+                        if (callLogs.isEmpty()) {
+                            Text(
+                                "No customer calls logged yet across devices.",
+                                fontSize = 12.sp,
+                                color = kc.textMuted,
+                                modifier = Modifier.padding(vertical = 4.dp)
+                            )
+                        } else {
+                            callLogs.take(15).forEachIndexed { idx, log ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "${log.customerName.ifBlank { "Customer" }} (${log.mobile})" +
+                                                if (log.invoiceNo.isNotBlank()) " • #${log.invoiceNo}" else "",
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 12.sp,
+                                            color = kc.textPrimary
+                                        )
+                                        Text(
+                                            text = "Called by ${log.calledBy} • ${log.dateTimeDisplay}",
+                                            fontSize = 10.5.sp,
+                                            color = kc.emerald,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+                                    if (log.mobile.isNotBlank()) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                dialAndLogCustomerCall(
+                                                    context = context,
+                                                    customerName = log.customerName,
+                                                    mobile = log.mobile,
+                                                    invoiceNo = log.invoiceNo,
+                                                    onCallCustomer = onCallCustomer
+                                                )
+                                            },
+                                            border = BorderStroke(1.dp, kc.emerald),
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                            modifier = Modifier.height(34.dp)
+                                        ) {
+                                            Icon(Icons.Default.Call, contentDescription = "Call ${log.customerName}", tint = kc.emerald, modifier = Modifier.size(14.dp))
+                                            Spacer(modifier = Modifier.width(3.dp))
+                                            Text("Call", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = kc.emerald)
+                                        }
+                                    }
+                                }
+                                if (idx < callLogs.take(15).lastIndex) HorizontalDivider(color = kc.sandBorder)
+                            }
+                        }
+                    }
+                }
             }
 
             // Weekly / Monthly Sales & Orders Bar Chart
@@ -848,6 +1301,7 @@ fun DashboardScreen(
                 orders = orders,
                 retailSales = retailSales,
                 expenses = expenses,
+                cashSessions = cashSessions,
                 selectedYearMonth = selectedYearMonth,
                 onChangeYearMonth = { selectedYearMonth = it },
                 onOpenAddExpense = { showAddExpenseDialog = true },
@@ -1139,6 +1593,148 @@ fun DashboardScreen(
             onSave = onAddExpense
         )
     }
+    if (showCashDrawerDialog) {
+        CashDrawerActionDialog(
+            openSession = openCashSession,
+            expectedCash = expectedCashForOpenSession,
+            onDismiss = { showCashDrawerDialog = false },
+            onOpenShift = { amt, notes ->
+                onOpenCashRegister(amt, notes)
+                showCashDrawerDialog = false
+            },
+            onCloseShift = { amt, notes ->
+                onCloseCashRegister(amt, notes)
+                showCashDrawerDialog = false
+            }
+        )
+    }
+}
+
+private fun shiftDayIso(dayIso: String, deltaDays: Int): String {
+    return runCatching {
+        val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        val cal = Calendar.getInstance()
+        cal.time = fmt.parse(dayIso) ?: cal.time
+        cal.add(Calendar.DAY_OF_YEAR, deltaDays)
+        fmt.format(cal.time)
+    }.getOrDefault(dayIso)
+}
+
+@Composable
+fun CashDrawerActionDialog(
+    openSession: CashSessionRecord?,
+    expectedCash: Double,
+    onDismiss: () -> Unit,
+    onOpenShift: (openingCashInput: String, notes: String) -> Unit,
+    onCloseShift: (closingCashInput: String, notes: String) -> Unit
+) {
+    val kc = LocalKifafColors.current
+    val isClosing = openSession != null
+    var amountInput by remember(isClosing, expectedCash) {
+        mutableStateOf(
+            if (isClosing) String.format(Locale.US, "%.2f", expectedCash) else ""
+        )
+    }
+    var notesInput by remember(isClosing) { mutableStateOf("") }
+    val countedVal = amountInput.toDoubleOrNull()
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = if (isClosing) "Close Cash Register & Count Drawer" else "Open Shop & Enter Opening Cash",
+                fontWeight = FontWeight.Black
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (isClosing && openSession != null) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = kc.subtleBg,
+                        border = BorderStroke(1.dp, kc.sandBorder)
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = "Opened by ${openSession.staffName} on ${openSession.dateIso}",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = kc.textPrimary
+                            )
+                            Text(
+                                text = "Opening Cash: ${AtelierPrintManager.formatMoney(openSession.openingCash)}",
+                                fontSize = 11.5.sp,
+                                color = kc.textMuted
+                            )
+                            Text(
+                                text = "Expected Cash in Drawer: ${AtelierPrintManager.formatMoney(expectedCash)}",
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Black,
+                                color = kc.emerald
+                            )
+                        }
+                    }
+                }
+                OutlinedTextField(
+                    value = amountInput,
+                    onValueChange = { amountInput = it },
+                    label = {
+                        Text(if (isClosing) "Actual Counted Closing Cash (AED)" else "Opening Cash in Drawer (AED)")
+                    },
+                    placeholder = { Text("0.00") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("cash_drawer_amount_input")
+                )
+                if (isClosing && countedVal != null) {
+                    val diff = kotlin.math.round((countedVal - expectedCash) * 100.0) / 100.0
+                    Text(
+                        text = when {
+                            kotlin.math.abs(diff) < 0.01 -> "Difference: 0.00 AED (Balanced)"
+                            diff > 0 -> "Difference: +${AtelierPrintManager.formatMoney(diff)} Over"
+                            else -> "Difference: -${AtelierPrintManager.formatMoney(-diff)} Short"
+                        },
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Black,
+                        color = when {
+                            kotlin.math.abs(diff) < 0.01 -> kc.emerald
+                            diff > 0 -> kc.blue
+                            else -> kc.crimson
+                        }
+                    )
+                }
+                OutlinedTextField(
+                    value = notesInput,
+                    onValueChange = { notesInput = it },
+                    label = { Text("Shift Notes (Optional)") },
+                    placeholder = { Text("Drawer float, handover details...") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("cash_drawer_notes_input")
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    if (isClosing) onCloseShift(amountInput, notesInput)
+                    else onOpenShift(amountInput, notesInput)
+                },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (isClosing) CrimsonError else EmeraldSuccess,
+                    contentColor = PureWhite
+                ),
+                modifier = Modifier.testTag("cash_drawer_confirm_btn")
+            ) {
+                Text(if (isClosing) "Save Closing Cash" else "Save Opening Cash", fontWeight = FontWeight.Black)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
 }
 
 @Composable
@@ -1292,6 +1888,7 @@ fun SettingsScreen(
     staffList: List<StaffEntity>,
     categories: List<CategoryEntity> = emptyList(),
     tailors: List<TailorEntity> = emptyList(),
+    appAccessLogs: List<AppAccessRecord> = emptyList(),
     cloudSyncStatus: CloudSyncStatus,
     isDarkTheme: Boolean = false,
     bgMonitorEnabled: Boolean = true,
@@ -1323,14 +1920,14 @@ fun SettingsScreen(
     var webhook by remember(shop.webhookUrl) { mutableStateOf(shop.webhookUrl) }
     var nextOrderNumInput by remember(shop.nextOrderNumber) { mutableStateOf(shop.nextOrderNumber.toString()) }
 
-    var newStaffName by remember { mutableStateOf("") }
-    var newStaffPin by remember { mutableStateOf("") }
-    var newStaffRole by remember { mutableStateOf("front_desk") }
+    var newStaffName by rememberSaveable { mutableStateOf("") }
+    var newStaffPin by rememberSaveable { mutableStateOf("") }
+    var newStaffRole by rememberSaveable { mutableStateOf("front_desk") }
     var roleMenuOpen by remember { mutableStateOf(false) }
 
-    var newCategoryName by remember { mutableStateOf("") }
-    var newTailorName by remember { mutableStateOf("") }
-    var newTailorRate by remember { mutableStateOf("45") }
+    var newCategoryName by rememberSaveable { mutableStateOf("") }
+    var newTailorName by rememberSaveable { mutableStateOf("") }
+    var newTailorRate by rememberSaveable { mutableStateOf("45") }
 
     var staffToDelete by remember { mutableStateOf<StaffEntity?>(null) }
     var isExportingHtml by remember { mutableStateOf(false) }
@@ -1680,20 +2277,22 @@ fun SettingsScreen(
                         modifier = Modifier
                             .size(46.dp)
                             .clip(RoundedCornerShape(10.dp))
+                            .background(PureWhite)
                             .border(1.5.dp, BurnishedGold, RoundedCornerShape(10.dp))
+                            .padding(2.dp)
                     ) {
                         if (customLogoFile != null) {
                             AsyncImage(
                                 model = customLogoFile,
                                 contentDescription = shop.name,
-                                contentScale = ContentScale.Crop,
+                                contentScale = ContentScale.Fit,
                                 modifier = Modifier.fillMaxSize()
                             )
                         } else {
                             Image(
                                 painter = painterResource(id = R.drawable.kifaf_brand_logo),
                                 contentDescription = shop.name,
-                                contentScale = ContentScale.Crop,
+                                contentScale = ContentScale.Fit,
                                 modifier = Modifier.fillMaxSize()
                             )
                         }
@@ -1731,14 +2330,20 @@ fun SettingsScreen(
                 Text("Staff & 4-Digit PINs", fontWeight = FontWeight.Black, fontSize = 15.sp, color = kc.textPrimary)
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = newStaffName, onValueChange = { newStaffName = it }, label = { Text("Name") }, singleLine = true, modifier = Modifier.weight(1.2f))
+                    OutlinedTextField(
+                        value = newStaffName,
+                        onValueChange = { newStaffName = it },
+                        label = { Text("Name") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1.2f).testTag("settings_new_staff_name")
+                    )
                     OutlinedTextField(
                         value = newStaffPin,
                         onValueChange = { v -> newStaffPin = v.filter { it.isDigit() }.take(4) },
                         label = { Text("4-Digit PIN") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                         singleLine = true,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f).testTag("settings_new_staff_pin")
                     )
                 }
 
@@ -1768,11 +2373,17 @@ fun SettingsScreen(
 
                     Button(
                         onClick = {
-                            onAddStaff(newStaffName, newStaffPin, newStaffRole)
-                            newStaffName = ""
-                            newStaffPin = ""
+                            val cleanName = newStaffName.trim()
+                            val cleanPin = newStaffPin.filter { it.isDigit() }
+                            val isUniquePin = staffList.none { it.pin == cleanPin }
+                            onAddStaff(cleanName, cleanPin, newStaffRole)
+                            if (cleanName.isNotEmpty() && cleanPin.length == 4 && isUniquePin) {
+                                newStaffName = ""
+                                newStaffPin = ""
+                            }
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = GoldDark, contentColor = PureWhite)
+                        colors = ButtonDefaults.buttonColors(containerColor = GoldDark, contentColor = PureWhite),
+                        modifier = Modifier.testTag("settings_add_staff_btn")
                     ) {
                         Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
@@ -2105,6 +2716,30 @@ fun SettingsScreen(
                 }
             }
         }
+
+        if (appAccessLogs.isNotEmpty()) {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = kc.cardBg,
+                border = BorderStroke(1.dp, kc.sandBorder)
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Recent App Opens (All Devices)", fontWeight = FontWeight.Black, fontSize = 14.5.sp, color = kc.textPrimary)
+                    appAccessLogs.take(8).forEachIndexed { idx, rec ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("${rec.staffName} (${rec.roleLabel})", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = kc.textPrimary, modifier = Modifier.weight(1f))
+                            Text("${rec.dateTimeDisplay} • ${rec.deviceName}", fontSize = 10.5.sp, color = kc.textMuted)
+                        }
+                        if (idx < appAccessLogs.take(8).lastIndex) HorizontalDivider(color = kc.sandBorder)
+                    }
+                }
+            }
+        }
+
         Spacer(modifier = Modifier.height(24.dp))
     }
 

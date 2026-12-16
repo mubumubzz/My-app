@@ -67,6 +67,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import android.net.Uri
 import kotlinx.coroutines.launch
+import com.example.data.CashSessionRecord
 import com.example.data.ExpenseEntity
 import com.example.data.OrderEntity
 import com.example.data.OrderStatus
@@ -79,6 +80,7 @@ import com.example.ui.theme.GoldDark
 import com.example.ui.theme.LocalKifafColors
 import com.example.ui.theme.PureWhite
 import com.example.util.AtelierPrintManager
+import com.example.util.PaymentBreakdownCalculator
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
@@ -102,6 +104,7 @@ fun LazyListScope.vatAndExpensesItems(
     orders: List<OrderEntity>,
     retailSales: List<RetailSaleEntity>,
     expenses: List<ExpenseEntity>,
+    cashSessions: List<CashSessionRecord> = emptyList(),
     selectedYearMonth: String,
     onChangeYearMonth: (String) -> Unit,
     onOpenAddExpense: () -> Unit,
@@ -139,6 +142,12 @@ fun LazyListScope.vatAndExpensesItems(
         val monthExpenses = remember(expenses, selectedYearMonth) {
             expenses.filter { AtelierPrintManager.matchesYearMonth(it.dateIso, it.createdAtMillis, selectedYearMonth) }
         }
+        val monthPaymentReport = remember(orders, retailSales, expenses, selectedYearMonth) {
+            PaymentBreakdownCalculator.forMonth(context, selectedYearMonth, orders, retailSales, expenses)
+        }
+        val monthCashShifts = remember(cashSessions, selectedYearMonth) {
+            cashSessions.filter { it.dateIso.startsWith(selectedYearMonth) }
+        }
 
         val csvLauncher = rememberLauncherForActivityResult(
             contract = ActivityResultContracts.CreateDocument("text/csv")
@@ -149,7 +158,9 @@ fun LazyListScope.vatAndExpensesItems(
                     yearMonth = selectedYearMonth,
                     monthOrders = monthOrders,
                     monthSales = monthSales,
-                    monthExpenses = monthExpenses
+                    monthExpenses = monthExpenses,
+                    paymentReport = monthPaymentReport,
+                    monthCashSessions = monthCashShifts
                 )
                 val ok = AtelierPrintManager.writeTextToUri(context, uri, csvText)
                 onToast(
@@ -269,8 +280,8 @@ fun LazyListScope.vatAndExpensesItems(
                         VatSummaryRow("Bespoke Sales (${monthOrders.size})", "Net ${AtelierPrintManager.formatMoney(bespokeNet)}", "VAT ${AtelierPrintManager.formatMoney(bespokeVat)}", kc.textPrimary)
                         VatSummaryRow("POS Retail Sales (${monthSales.size})", "Net ${AtelierPrintManager.formatMoney(posNet)}", "VAT ${AtelierPrintManager.formatMoney(posVat)}", kc.textPrimary)
                         HorizontalDivider(color = kc.sandBorder)
-                        VatSummaryRow("Total Output VAT (Sales)", AtelierPrintManager.formatMoney(totalSalesGross), "+ ${AtelierPrintManager.formatMoney(totalOutputVat)}", kc.emerald)
-                        VatSummaryRow("Expenses Input VAT (${monthExpenses.size})", AtelierPrintManager.formatMoney(totalExpenses), "- ${AtelierPrintManager.formatMoney(totalInputVat)}", kc.crimson)
+                        VatSummaryRow("Total Output VAT (Sales)", AtelierPrintManager.formatMoney(totalSalesGross), "Output VAT ${AtelierPrintManager.formatMoney(totalOutputVat)}", kc.emerald)
+                        VatSummaryRow("Expenses Input VAT (${monthExpenses.size})", AtelierPrintManager.formatMoney(totalExpenses), "Input VAT ${AtelierPrintManager.formatMoney(totalInputVat)}", kc.crimson)
                         HorizontalDivider(color = BurnishedGold)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -304,6 +315,66 @@ fun LazyListScope.vatAndExpensesItems(
                                 fontSize = 10.5.sp,
                                 color = kc.textMuted,
                                 fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+
+                // Monthly Cash vs Card & Bank Breakdown
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = kc.subtleBg,
+                    border = BorderStroke(1.dp, kc.blue.copy(alpha = 0.4f))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "Monthly Cash vs Card & Bank (${AtelierPrintManager.formatMonthLabel(selectedYearMonth)})",
+                            fontWeight = FontWeight.Black,
+                            fontSize = 13.sp,
+                            color = kc.textPrimary
+                        )
+                        VatSummaryRow(
+                            "Cash Collected / Drawer Net",
+                            "In ${AtelierPrintManager.formatMoney(monthPaymentReport.cashInflow)} • Exp ${AtelierPrintManager.formatMoney(monthPaymentReport.cashExpenses)}",
+                            "Net ${AtelierPrintManager.formatMoney(monthPaymentReport.netCashInDrawer)}",
+                            kc.emerald
+                        )
+                        VatSummaryRow(
+                            "Card / POS Machine",
+                            "Exp ${AtelierPrintManager.formatMoney(monthPaymentReport.cardExpenses)}",
+                            AtelierPrintManager.formatMoney(monthPaymentReport.cardInflow),
+                            kc.blue
+                        )
+                        VatSummaryRow(
+                            "Bank Transfer",
+                            "Exp ${AtelierPrintManager.formatMoney(monthPaymentReport.bankExpenses)}",
+                            AtelierPrintManager.formatMoney(monthPaymentReport.bankInflow),
+                            kc.goldText
+                        )
+                        HorizontalDivider(color = kc.sandBorder)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Total Collected (${monthPaymentReport.bespokeCount} Bespoke • ${monthPaymentReport.posCount} POS)", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = kc.textMuted)
+                            Text(
+                                text = AtelierPrintManager.formatMoney(monthPaymentReport.totalSalesInflow),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Black,
+                                color = kc.textPrimary
+                            )
+                        }
+                        if (monthCashShifts.isNotEmpty()) {
+                            val totalShiftsDiff = monthCashShifts.filter { it.status == "CLOSED" }.sumOf { it.difference }
+                            Text(
+                                text = "Cash Register Shifts Logged: ${monthCashShifts.size} • Net Drawer Variance: ${AtelierPrintManager.formatMoney(totalShiftsDiff)}",
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (kotlin.math.abs(totalShiftsDiff) < 0.01) kc.emerald else kc.amberOnSoft
                             )
                         }
                     }

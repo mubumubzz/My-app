@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.R
+import com.example.data.AppAccessRecord
 import com.example.data.ShopSettingsEntity
 import com.example.data.StaffEntity
 import com.example.ui.theme.BurnishedGold
@@ -76,6 +77,7 @@ fun PinLoginScreen(
     pinBuffer: String,
     pinError: String?,
     keepUnlocked: Boolean,
+    lastOpenedRecord: AppAccessRecord? = null,
     onSelectStaff: (String) -> Unit,
     onDigit: (Char) -> Unit,
     onBackspace: () -> Unit,
@@ -136,8 +138,9 @@ fun PinLoginScreen(
                             modifier = Modifier
                                 .size(54.dp)
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(NavyObsidian)
-                                .border(1.5.dp, BurnishedGold, RoundedCornerShape(12.dp)),
+                                .background(PureWhite)
+                                .border(1.5.dp, BurnishedGold, RoundedCornerShape(12.dp))
+                                .padding(3.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             val logoFile = shop.logoPath.takeIf { it.isNotBlank() }?.let { File(it) }?.takeIf { it.exists() }
@@ -148,14 +151,14 @@ fun PinLoginScreen(
                                     contentDescription = shop.name,
                                     placeholder = fallbackPainter,
                                     error = fallbackPainter,
-                                    contentScale = ContentScale.Crop,
+                                    contentScale = ContentScale.Fit,
                                     modifier = Modifier.fillMaxSize()
                                 )
                             } else {
                                 Image(
                                     painter = fallbackPainter,
                                     contentDescription = shop.name,
-                                    contentScale = ContentScale.Crop,
+                                    contentScale = ContentScale.Fit,
                                     modifier = Modifier.fillMaxSize()
                                 )
                             }
@@ -174,6 +177,28 @@ fun PinLoginScreen(
                                 fontWeight = FontWeight.Bold
                             )
                         }
+                    }
+                }
+
+                if (lastOpenedRecord != null) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("pin_last_opened_banner"),
+                        shape = RoundedCornerShape(10.dp),
+                        color = kc.blueSoft,
+                        border = BorderStroke(1.dp, kc.blue.copy(alpha = 0.35f))
+                    ) {
+                        Text(
+                            text = "Last opened by ${lastOpenedRecord.staffName} (${lastOpenedRecord.roleLabel}) • ${lastOpenedRecord.dateTimeDisplay} • ${lastOpenedRecord.deviceName}",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = kc.blue,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
 

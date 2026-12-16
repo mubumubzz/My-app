@@ -91,6 +91,7 @@ object HtmlReplicaExporter {
             put("weeklyReminders", WeeklyReminderStore.exportJsonObject(context))
             put("workTickOptions", WorkTickStore.exportJsonArray(context))
             put("callLogs", CustomerCallLogStore.exportJsonArray(context))
+            put("appAccessLogs", AppAccessLogStore.exportJsonArray(context))
             put(
                 "staff",
                 JSONArray().apply {
@@ -183,6 +184,7 @@ object HtmlReplicaExporter {
                                 put("advancePaid", o.advancePaid)
                                 put("balanceDue", o.balanceDue)
                                 put("paymentMode", o.deliveredPaymentMethod ?: "Cash")
+                                put("advancePaymentMode", OrderAdvancePaymentStore.getMode(context, o.invoiceNo))
                                 put("deliveredDateIso", o.deliveredDateIso ?: "")
                                 put("deliveredPaymentMethod", o.deliveredPaymentMethod ?: "")
                                 put("refundAmount", o.refundAmount)
@@ -204,6 +206,7 @@ object HtmlReplicaExporter {
                                                     put("tailorPieceRate", a.tailorPieceRate)
                                                     put("sheilaLength", a.sheilaLength)
                                                     put("sheilaWidth", a.sheilaWidth)
+                                                    put("sheilaCustom", a.sheilaCustom)
                                                     put("notes", a.notes)
                                                     put("drawingNotes", a.drawingNotes)
                                                     put("workTags", JSONArray(a.workTags))
@@ -224,6 +227,16 @@ object HtmlReplicaExporter {
                                                     put("modelFlatDataUri", compactDataUri(a.modelSketchPath, maxDim = 240, jpegQuality = 72))
                                                     put("extraFlatDataUri", compactDataUri(a.extraChartPath, maxDim = 240, jpegQuality = 72))
                                                     put("shawlFlatDataUri", compactDataUri(a.shawlSketchPath, maxDim = 220, jpegQuality = 70))
+                                                    put("workPhotoDataUri", compactDataUri(a.workPhotoPath, maxDim = 240, jpegQuality = 72))
+                                                    put(
+                                                        "additionalPhotosDataUris",
+                                                        JSONArray().apply {
+                                                            a.additionalPhotoPaths.forEach { ap ->
+                                                                val uriStr = compactDataUri(ap, maxDim = 220, jpegQuality = 70)
+                                                                if (uriStr.isNotEmpty()) put(uriStr)
+                                                            }
+                                                        }
+                                                    )
                                                     put("sketchBaseDataUri", "")
                                                     put("modelPenDataUri", "")
                                                     put("extraPenDataUri", "")
@@ -299,6 +312,7 @@ object HtmlReplicaExporter {
                     }
                 }
             )
+            put("cashSessions", CashDrawerStore.exportJsonArray(context))
             put(
                 "deletedBills",
                 JSONArray().apply {

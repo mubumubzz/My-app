@@ -1538,6 +1538,7 @@ fun CuttingKotScreen(
                                     ).joinToString(" • ")
                                     Text(
                                         text = "Sheila: ${ab.sheilaLength} × ${ab.sheilaWidth}" +
+                                            (if (ab.sheilaCustom.isNotBlank()) " • Custom: ${ab.sheilaCustom}" else "") +
                                             (if (shawlFlags.isNotBlank()) " ($shawlFlags)" else "") +
                                             (if (ab.notes.isNotBlank()) " | Notes: ${ab.notes}" else ""),
                                         fontSize = 11.sp,
@@ -1570,12 +1571,15 @@ fun CuttingKotScreen(
                                             color = kc.blue
                                         )
                                     }
-                                    val imgs = listOf(
+                                    val imgs = (listOf(
                                         "Photo" to ab.photoPath,
                                         "Model Sketch" to ab.modelSketchPath,
                                         "Extra Chart" to ab.extraChartPath,
-                                        "Shawl" to ab.shawlSketchPath
-                                    ).filter { (_, p) -> p.isNotBlank() && File(p).exists() }
+                                        "Shawl" to ab.shawlSketchPath,
+                                        "Work Photo" to ab.workPhotoPath
+                                    ) + ab.additionalPhotoPaths.mapIndexed { pIdx, p ->
+                                        "Add-On ${pIdx + 1}" to p
+                                    }).filter { (_, p) -> p.isNotBlank() && File(p).exists() }
                                     if (imgs.isNotEmpty()) {
                                         Row(
                                             modifier = Modifier

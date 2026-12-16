@@ -103,6 +103,9 @@ object FullBackupManager {
             put("weeklyReminders", WeeklyReminderStore.exportJsonObject(context))
             put("workTickOptions", WorkTickStore.exportJsonArray(context))
             put("callLogs", CustomerCallLogStore.exportJsonArray(context))
+            put("appAccessLogs", AppAccessLogStore.exportJsonArray(context))
+            put("cashSessions", CashDrawerStore.exportJsonArray(context))
+            put("orderAdvanceModes", OrderAdvancePaymentStore.exportJsonObject(context))
             put(
                 "staff",
                 JSONArray().apply {
@@ -198,6 +201,7 @@ object FullBackupManager {
                                 put("balanceDue", o.balanceDue)
                                 put("status", o.status)
                                 put("paymentMode", o.deliveredPaymentMethod ?: "Cash")
+                                put("advancePaymentMode", OrderAdvancePaymentStore.getMode(context, o.invoiceNo))
                                 put("dateIso", o.dateIso)
                                 put("createdAtMillis", o.createdAtMillis)
                                 put("deliveredDateIso", o.deliveredDateIso ?: "")
@@ -222,6 +226,7 @@ object FullBackupManager {
                                                     put("tailorPieceRate", a.tailorPieceRate)
                                                     put("sheilaLength", a.sheilaLength)
                                                     put("sheilaWidth", a.sheilaWidth)
+                                                    put("sheilaCustom", a.sheilaCustom)
                                                     put("notes", a.notes)
                                                     put("drawingNotes", a.drawingNotes)
                                                     put("workTags", JSONArray(a.workTags))
@@ -242,6 +247,16 @@ object FullBackupManager {
                                                     put("modelFlatDataUri", SketchAndImageUtils.fileToDataUri(a.modelSketchPath))
                                                     put("extraFlatDataUri", SketchAndImageUtils.fileToDataUri(a.extraChartPath))
                                                     put("shawlFlatDataUri", SketchAndImageUtils.fileToDataUri(a.shawlSketchPath))
+                                                    put("workPhotoDataUri", SketchAndImageUtils.fileToDataUri(a.workPhotoPath))
+                                                    put(
+                                                        "additionalPhotosDataUris",
+                                                        JSONArray().apply {
+                                                            a.additionalPhotoPaths.forEach { ap ->
+                                                                val uriStr = SketchAndImageUtils.fileToDataUri(ap)
+                                                                if (uriStr.isNotEmpty()) put(uriStr)
+                                                            }
+                                                        }
+                                                    )
                                                 }
                                             )
                                         }
@@ -509,6 +524,20 @@ object FullBackupManager {
                             val mPath = saveDataUriToMediaFile(context, a.optString("modelFlatDataUri"), "ord_${inv}_p${j}_model")
                             val ePath = saveDataUriToMediaFile(context, a.optString("extraFlatDataUri"), "ord_${inv}_p${j}_extra")
                             val shPath = saveDataUriToMediaFile(context, a.optString("shawlFlatDataUri"), "ord_${inv}_p${j}_shawl")
+                            val wpPath = saveDataUriToMediaFile(context, a.optString("workPhotoDataUri"), "ord_${inv}_p${j}_workphoto")
+                            val extraPhotoArr = a.optJSONArray("additionalPhotosDataUris")
+                            val addPaths = buildList {
+                                if (extraPhotoArr != null) {
+                                    for (epIdx in 0 until extraPhotoArr.length()) {
+                                        val saved = saveDataUriToMediaFile(
+                                            context,
+                                            extraPhotoArr.optString(epIdx),
+                                            "ord_${inv}_p${j}_add_$epIdx"
+                                        )
+                                        if (saved.isNotBlank()) add(saved)
+                                    }
+                                }
+                            }
                             val price = a.optDouble("price", 0.0).let { if (it.isNaN()) 0.0 else it }
                             val tRate = a.optDouble("tailorPieceRate", 45.0).let { if (it.isNaN()) 45.0 else it }
                             abayaList.add(
@@ -521,7 +550,8 @@ object FullBackupManager {
                                     assignedTailor = a.optString("assignedTailor"),
                                     tailorPieceRate = tRate,
                                     sheilaLength = a.optString("sheilaLength").ifBlank { "2.5m" },
-                                    sheilaWidth = a.optString("sheilaWidth").ifBlank { "28\"" },
+                                    sheilaWidth = a.optString("sheilaWidth").ifBlank { "24\"" },
+                                    sheilaCustom = a.optString("sheilaCustom"),
                                     notes = a.optString("notes"),
                                     drawingNotes = a.optString("drawingNotes"),
                                     workTags = parsedTags,
@@ -531,7 +561,9 @@ object FullBackupManager {
                                     m = m,
                                     photoPath = pPath,
                                     modelSketchPath = mPath,
-                                    extraChartPath = ePath
+                                    extraChartPath = ePath,
+                                    workPhotoPath = wpPath,
+                                    additionalPhotoPaths = addPaths
                                 )
                             )
                         }
@@ -694,6 +726,18 @@ object FullBackupManager {
             WeeklyReminderStore.importJsonObject(context, root.optJSONObject("weeklyReminders"))
             WorkTickStore.importJsonArray(context, root.optJSONArray("workTickOptions"))
             CustomerCallLogStore.importJsonArray(context, root.optJSONArray("callLogs"))
+            AppAccessLogStore.importJsonArray(context, root.optJSONArray("appAccessLogs"))
+            CashDrawerStore.importJsonArray(context, root.optJSONArray("cashSessions"))
+            OrderAdvancePaymentStore.importJsonObject(context, root.optJSONObject("orderAdvanceModes"))
+            val ordAdvArr = root.optJSONArray("orders")
+            for (i in 0 until (ordAdvArr?.length() ?: 0)) {
+                val o = ordAdvArr?.optJSONObject(i) ?: continue
+                val inv = o.optString("invoiceNo").trim()
+                val advMode = o.optString("advancePaymentMode").trim()
+                if (inv.isNotEmpty() && advMode.isNotEmpty()) {
+                    OrderAdvancePaymentStore.setMode(context, inv, advMode)
+                }
+            }
             repo.ensureSeeded()
             summary
         }

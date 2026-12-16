@@ -45,6 +45,7 @@ import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.PhoneInTalk
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PointOfSale
@@ -199,6 +200,9 @@ fun KifafAtelierApp(vm: AtelierViewModel, isDarkTheme: Boolean) {
     val primaryTabs by vm.primaryNavTabs.collectAsStateWithLifecycle()
     val workTickOptions by vm.workTickOptions.collectAsStateWithLifecycle()
     val customerCallLogs by vm.customerCallLogs.collectAsStateWithLifecycle()
+    val appAccessLogs by vm.appAccessLogs.collectAsStateWithLifecycle()
+    val cashSessions by vm.cashSessions.collectAsStateWithLifecycle()
+    val openCashSession by vm.openCashSession.collectAsStateWithLifecycle()
     val bgMonitorEnabled by vm.bgMonitorEnabled.collectAsStateWithLifecycle()
     val role = activeStaff?.role
     val isAdmin = role == "admin"
@@ -258,6 +262,7 @@ fun KifafAtelierApp(vm: AtelierViewModel, isDarkTheme: Boolean) {
             pinBuffer = pinBuffer,
             pinError = pinError,
             keepUnlocked = keepUnlocked,
+            lastOpenedRecord = appAccessLogs.firstOrNull(),
             onSelectStaff = vm::selectPinStaff,
             onDigit = vm::onPinDigit,
             onBackspace = vm::onPinBackspace,
@@ -270,6 +275,7 @@ fun KifafAtelierApp(vm: AtelierViewModel, isDarkTheme: Boolean) {
 
     var showCustomerDirectoryPopup by remember { mutableStateOf(false) }
     var selectedGlobalCustomerKey by remember { mutableStateOf<String?>(null) }
+    var showGlobalCashDrawerDialog by remember { mutableStateOf(false) }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val isExpanded = maxWidth >= 840.dp
@@ -293,10 +299,13 @@ fun KifafAtelierApp(vm: AtelierViewModel, isDarkTheme: Boolean) {
                     canManageCatalog = isAdmin,
                     canViewDashboard = isAdmin,
                     canOpenSettings = isAdmin,
+                    canManageCashDrawer = !isWorkshopRestricted,
+                    isCashDrawerOpen = openCashSession != null,
                     unreadIntercomCount = unreadIntercomCount,
                     onToggleTheme = vm::toggleTheme,
                     onOpenClients = { showCustomerDirectoryPopup = true },
                     onOpenIntercom = vm::openIntercom,
+                    onOpenCashDrawer = { showGlobalCashDrawerDialog = true },
                     onOpenAddModel = { vm.openProductEditor(null) },
                     onOpenBarcodes = { vm.openBarcodePrinter(null) },
                     onOpenDashboard = { vm.navigateTo(AtelierWorkspace.DASHBOARD) },
@@ -498,6 +507,9 @@ fun KifafAtelierApp(vm: AtelierViewModel, isDarkTheme: Boolean) {
                             onUpdateAbaya = vm::updateAbayaItem,
                             onApplyModel = vm::applyModelToAbaya,
                             onUploadRefPhoto = vm::uploadAbayaRefPhoto,
+                            onUploadWorkPhoto = vm::uploadAbayaWorkPhoto,
+                            onAddAdditionalPhoto = vm::addAbayaAdditionalPhoto,
+                            onRemoveAdditionalPhoto = vm::removeAbayaAdditionalPhoto,
                             onAddModelStroke = vm::addModelSketchStroke,
                             onUndoModelStroke = vm::undoModelSketchStroke,
                             onClearModelStrokes = vm::clearModelSketchStrokes,
@@ -560,6 +572,11 @@ fun KifafAtelierApp(vm: AtelierViewModel, isDarkTheme: Boolean) {
                                 expenses = expenses,
                                 products = products,
                                 weeklyReminders = weeklyReminders,
+                                callLogs = customerCallLogs,
+                                appAccessLogs = appAccessLogs,
+                                cashSessions = cashSessions,
+                                openCashSession = openCashSession,
+                                expectedCashForOpenSession = vm.computeExpectedCashForSession(openCashSession),
                                 parseAbayas = vm::parseOrderAbayas,
                                 parseSaleItems = vm::parseSaleItems,
                                 onAddModel = { vm.openProductEditor(null) },
@@ -567,7 +584,10 @@ fun KifafAtelierApp(vm: AtelierViewModel, isDarkTheme: Boolean) {
                                 onBarcodeModel = { id -> vm.openBarcodePrinter(id) },
                                 onAddExpense = vm::addExpense,
                                 onDeleteExpense = vm::deleteExpense,
+                                onOpenCashRegister = vm::openCashRegister,
+                                onCloseCashRegister = vm::closeCashRegister,
                                 onRecordWeeklyReminder = vm::markWeeklyReminderSent,
+                                onCallCustomer = vm::recordCustomerCall,
                                 onOpenOrder = { o -> vm.openDocPrintModal(o, DocPrintTab.ALL) },
                                 onToast = vm::emitToast
                             )
@@ -578,6 +598,7 @@ fun KifafAtelierApp(vm: AtelierViewModel, isDarkTheme: Boolean) {
                                 staffList = staffList,
                                 categories = categories,
                                 tailors = tailors,
+                                appAccessLogs = appAccessLogs,
                                 cloudSyncStatus = cloudSyncStatus,
                                 isDarkTheme = isDarkTheme,
                                 bgMonitorEnabled = bgMonitorEnabled,
@@ -736,6 +757,22 @@ fun KifafAtelierApp(vm: AtelierViewModel, isDarkTheme: Boolean) {
                 onOpenSettlement = vm::openSettlementModal
             )
         }
+
+        if (showGlobalCashDrawerDialog) {
+            com.example.ui.screens.CashDrawerActionDialog(
+                openSession = openCashSession,
+                expectedCash = vm.computeExpectedCashForSession(openCashSession),
+                onDismiss = { showGlobalCashDrawerDialog = false },
+                onOpenShift = { amt, notes ->
+                    vm.openCashRegister(amt, notes)
+                    showGlobalCashDrawerDialog = false
+                },
+                onCloseShift = { amt, notes ->
+                    vm.closeCashRegister(amt, notes)
+                    showGlobalCashDrawerDialog = false
+                }
+            )
+        }
     }
 }
 
@@ -771,10 +808,13 @@ private fun AtelierTopHeader(
     canManageCatalog: Boolean,
     canViewDashboard: Boolean,
     canOpenSettings: Boolean,
+    canManageCashDrawer: Boolean,
+    isCashDrawerOpen: Boolean,
     unreadIntercomCount: Int,
     onToggleTheme: () -> Unit,
     onOpenClients: () -> Unit,
     onOpenIntercom: () -> Unit,
+    onOpenCashDrawer: () -> Unit,
     onOpenAddModel: () -> Unit,
     onOpenBarcodes: () -> Unit,
     onOpenDashboard: () -> Unit,
@@ -805,8 +845,9 @@ private fun AtelierTopHeader(
                         modifier = Modifier
                             .size(42.dp)
                             .clip(RoundedCornerShape(10.dp))
-                            .background(NavySlate)
-                            .border(1.5.dp, BurnishedGold, RoundedCornerShape(10.dp)),
+                            .background(PureWhite)
+                            .border(1.5.dp, BurnishedGold, RoundedCornerShape(10.dp))
+                            .padding(2.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         val logoFile = logoPath.takeIf { it.isNotBlank() }?.let { File(it) }?.takeIf { it.exists() }
@@ -817,14 +858,14 @@ private fun AtelierTopHeader(
                                 contentDescription = shopName,
                                 placeholder = fallbackPainter,
                                 error = fallbackPainter,
-                                contentScale = ContentScale.Crop,
+                                contentScale = ContentScale.Fit,
                                 modifier = Modifier.fillMaxSize()
                             )
                         } else {
                             Image(
                                 painter = fallbackPainter,
                                 contentDescription = shopName,
-                                contentScale = ContentScale.Crop,
+                                contentScale = ContentScale.Fit,
                                 modifier = Modifier.fillMaxSize()
                             )
                         }
@@ -916,6 +957,18 @@ private fun AtelierTopHeader(
                             Icon(Icons.Default.MoreVert, contentDescription = "More tools", tint = PureWhite)
                         }
                         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            if (canManageCashDrawer) {
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            if (isCashDrawerOpen) "Cash Register (Close Shift)"
+                                            else "Cash Register (Opening Cash)"
+                                        )
+                                    },
+                                    leadingIcon = { Icon(Icons.Default.Payments, contentDescription = null) },
+                                    onClick = { menuOpen = false; onOpenCashDrawer() }
+                                )
+                            }
                             if (canViewClients) {
                                 DropdownMenuItem(
                                     text = { Text("Customer Details & Lookup") },
@@ -990,14 +1043,15 @@ private fun BrandStartupLoadingScreen(
                 modifier = Modifier
                     .size(124.dp)
                     .clip(RoundedCornerShape(24.dp))
-                    .background(NavyObsidian)
-                    .border(2.dp, BurnishedGold, RoundedCornerShape(24.dp)),
+                    .background(PureWhite)
+                    .border(2.dp, BurnishedGold, RoundedCornerShape(24.dp))
+                    .padding(6.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Image(
                     painter = painterResource(id = R.drawable.kifaf_brand_logo),
                     contentDescription = shopName,
-                    contentScale = ContentScale.Crop,
+                    contentScale = ContentScale.Fit,
                     modifier = Modifier.fillMaxSize()
                 )
             }

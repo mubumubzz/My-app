@@ -1,10 +1,15 @@
 package com.example.data
 
 import android.content.Context
+import com.example.util.AppAccessLogStore
+import com.example.util.AtelierPrintManager
 import com.example.util.BackupSummary
+import com.example.util.CashDrawerStore
+import com.example.util.CustomerCallLogStore
 import com.example.util.FullBackupManager
 import com.example.util.HtmlReplicaExporter
 import com.example.util.IntercomCallDto
+import com.example.util.OrderAdvancePaymentStore
 import com.example.util.SketchAndImageUtils
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.Types
@@ -23,7 +28,10 @@ data class CloudSyncOutcome(
     val pulledNewCount: Int = 0,
     val pushFailures: Int = 0,
     val lastPushError: String? = null,
-    val intercomCalls: List<IntercomCallDto> = emptyList()
+    val intercomCalls: List<IntercomCallDto> = emptyList(),
+    val mergedCallLogs: List<CustomerCallRecord> = emptyList(),
+    val mergedAppAccessLogs: List<AppAccessRecord> = emptyList(),
+    val mergedCashSessions: List<CashSessionRecord> = emptyList()
 )
 
 class AtelierRepository(
@@ -332,12 +340,13 @@ class AtelierRepository(
         order: OrderEntity,
         abayas: List<BespokeAbayaItem>
     ): Map<String, Any?> {
-        // Stay comfortably below Google Sheets 50k char cell limit while prioritizing bespoke drawings
+        // Stay comfortably below Google Sheets 50k char cell limit while prioritizing bespoke drawings & work photos
         val perPieceBudget = (38000 / abayas.size.coerceAtLeast(1)).coerceIn(3200, 32000)
-        val sketchBudget = (perPieceBudget * 0.30f).toInt().coerceIn(2400, 11000)
-        val extraBudget = (perPieceBudget * 0.30f).toInt().coerceIn(2400, 11000)
-        val shawlBudget = (perPieceBudget * 0.22f).toInt().coerceIn(1800, 8000)
-        val photoBudget = (perPieceBudget * 0.18f).toInt().coerceIn(1500, 7500)
+        val sketchBudget = (perPieceBudget * 0.25f).toInt().coerceIn(2200, 9500)
+        val extraBudget = (perPieceBudget * 0.25f).toInt().coerceIn(2200, 9500)
+        val shawlBudget = (perPieceBudget * 0.18f).toInt().coerceIn(1600, 7200)
+        val photoBudget = (perPieceBudget * 0.16f).toInt().coerceIn(1400, 6500)
+        val workPhotoBudget = (perPieceBudget * 0.16f).toInt().coerceIn(1400, 6500)
 
         val abayasArray = JSONArray()
         abayas.forEach { ab ->
@@ -365,6 +374,22 @@ class AtelierRepository(
                 jpegQuality = 56,
                 maxBase64Chars = photoBudget
             )
+            val workPhotoB64 = SketchAndImageUtils.encodeForCloudSync(
+                path = ab.workPhotoPath,
+                maxDim = 190,
+                jpegQuality = 60,
+                maxBase64Chars = workPhotoBudget
+            )
+            val extraPhotosArray = JSONArray()
+            ab.additionalPhotoPaths.take(4).forEach { addPath ->
+                val b64 = SketchAndImageUtils.encodeForCloudSync(
+                    path = addPath,
+                    maxDim = 160,
+                    jpegQuality = 54,
+                    maxBase64Chars = (workPhotoBudget * 0.7f).toInt().coerceIn(1100, 3800)
+                )
+                if (b64.isNotEmpty()) extraPhotosArray.put(b64)
+            }
             val mJson = JSONObject().apply {
                 put("length", ab.m.length)
                 put("sleeve", ab.m.sleeve)
@@ -388,6 +413,7 @@ class AtelierRepository(
                     put("tailorPieceRate", ab.tailorPieceRate)
                     put("sheilaLength", ab.sheilaLength)
                     put("sheilaWidth", ab.sheilaWidth)
+                    put("sheilaCustom", ab.sheilaCustom)
                     put("notes", ab.notes)
                     put("drawingNotes", ab.drawingNotes)
                     put("workTags", JSONArray(ab.workTags))
@@ -396,8 +422,13 @@ class AtelierRepository(
                     put("m", mJson)
                     if (sketchB64.isNotEmpty()) put("sketchB64", sketchB64)
                     if (extraB64.isNotEmpty()) put("extraB64", extraB64)
-                    if (shawlSketchB64.isNotEmpty()) put("shawlSketchB64", shawlSketchB64)
+                    if (shawlSketchB64.isNotEmpty()) {
+                        put("shawlSketchB64", shawlSketchB64)
+                        put("shawlB64", shawlSketchB64)
+                    }
                     if (photoB64.isNotEmpty()) put("photoB64", photoB64)
+                    if (workPhotoB64.isNotEmpty()) put("workPhotoB64", workPhotoB64)
+                    if (extraPhotosArray.length() > 0) put("additionalPhotosB64", extraPhotosArray)
                 }
             )
         }
@@ -419,6 +450,7 @@ class AtelierRepository(
             "status" to order.status,
             "deliveredDate" to (order.deliveredDateIso ?: ""),
             "deliveredPaymentMethod" to (order.deliveredPaymentMethod ?: ""),
+            "advancePaymentMode" to OrderAdvancePaymentStore.getMode(context, order.invoiceNo),
             "refundAmount" to String.format(Locale.US, "%.2f", order.refundAmount),
             "refundReason" to (order.refundReason ?: ""),
             "refundedDate" to (order.refundedDateIso ?: ""),
@@ -566,6 +598,12 @@ class AtelierRepository(
                     "cloud_${safeInv}_p_$idx.jpg",
                     overwrite = true
                 )
+                val workPhotoPath = SketchAndImageUtils.saveCloudBase64Image(
+                    context,
+                    ab.workPhotoB64,
+                    "cloud_${safeInv}_wp_$idx.jpg",
+                    overwrite = true
+                )
                 val sketchPath = SketchAndImageUtils.saveCloudBase64Image(
                     context,
                     ab.sketchB64,
@@ -584,6 +622,14 @@ class AtelierRepository(
                     "cloud_${safeInv}_sh_$idx.jpg",
                     overwrite = true
                 )
+                val additionalPaths = ab.additionalPhotosB64.mapIndexedNotNull { pIdx, b64 ->
+                    SketchAndImageUtils.saveCloudBase64Image(
+                        context,
+                        b64,
+                        "cloud_${safeInv}_add_${idx}_$pIdx.jpg",
+                        overwrite = true
+                    ).takeIf { it.isNotBlank() }
+                }
                 BespokeAbayaItem(
                     modelNumber = ab.modelNumber,
                     barcode = ab.barcode,
@@ -594,6 +640,7 @@ class AtelierRepository(
                     tailorPieceRate = ab.tailorPieceRate,
                     sheilaLength = ab.sheilaLength,
                     sheilaWidth = ab.sheilaWidth,
+                    sheilaCustom = ab.sheilaCustom,
                     notes = ab.notes,
                     drawingNotes = ab.drawingNotes,
                     workTags = ab.workTags,
@@ -613,6 +660,8 @@ class AtelierRepository(
                         waist = ab.waist
                     ),
                     photoPath = photoPath,
+                    workPhotoPath = workPhotoPath,
+                    additionalPhotoPaths = additionalPaths,
                     modelSketchPath = sketchPath,
                     extraChartPath = chartPath
                 )
@@ -649,6 +698,22 @@ class AtelierRepository(
                     .also { if (it.isNotBlank()) changed = true }
             } else local.photoPath
 
+            val nextWorkPhoto = if (!fileExistsNonEmpty(local.workPhotoPath) && cloudAb.workPhotoB64.isNotBlank()) {
+                SketchAndImageUtils.saveCloudBase64Image(context, cloudAb.workPhotoB64, "cloud_${safeInv}_wp_$idx.jpg", overwrite = true)
+                    .also { if (it.isNotBlank()) changed = true }
+            } else local.workPhotoPath
+
+            val nextAdditionalPhotos = if (local.additionalPhotoPaths.none { fileExistsNonEmpty(it) } && cloudAb.additionalPhotosB64.isNotEmpty()) {
+                cloudAb.additionalPhotosB64.mapIndexedNotNull { pIdx, b64 ->
+                    SketchAndImageUtils.saveCloudBase64Image(
+                        context,
+                        b64,
+                        "cloud_${safeInv}_add_${idx}_$pIdx.jpg",
+                        overwrite = true
+                    ).takeIf { it.isNotBlank() }
+                }.also { if (it.isNotEmpty()) changed = true }
+            } else local.additionalPhotoPaths
+
             val nextSketch = if (!fileExistsNonEmpty(local.modelSketchPath) && cloudAb.sketchB64.isNotBlank()) {
                 SketchAndImageUtils.saveCloudBase64Image(context, cloudAb.sketchB64, "cloud_${safeInv}_s_$idx.jpg", overwrite = true)
                     .also { if (it.isNotBlank()) changed = true }
@@ -664,8 +729,14 @@ class AtelierRepository(
                     .also { if (it.isNotBlank()) changed = true }
             } else local.shawlSketchPath
 
+            val nextSheilaCustom = local.sheilaCustom.ifBlank { cloudAb.sheilaCustom }
+                .also { if (it != local.sheilaCustom) changed = true }
+
             local.copy(
+                sheilaCustom = nextSheilaCustom,
                 photoPath = nextPhoto,
+                workPhotoPath = nextWorkPhoto,
+                additionalPhotoPaths = nextAdditionalPhotos,
                 modelSketchPath = nextSketch,
                 extraChartPath = nextChart,
                 shawlSketchPath = nextShawl
@@ -750,6 +821,9 @@ class AtelierRepository(
                     existingOrders.remove(key)
                     dao.deleteOrderByInvoiceNo(c.invoiceNo)
                     continue
+                }
+                if (c.advancePaymentMode.isNotBlank()) {
+                    OrderAdvancePaymentStore.setMode(context, c.invoiceNo, c.advancePaymentMode)
                 }
                 val ex = existingOrders[key]
                 val createdMillis = c.createdAtMillis.takeIf { it > 0L } ?: parseIsoMillis(c.dateIso)
@@ -896,11 +970,19 @@ class AtelierRepository(
                     val localAbayas = parseAbayas(localOrder.abayasJson)
                     val localHasAnyImages = localAbayas.any {
                         fileExistsNonEmpty(it.photoPath) ||
+                            fileExistsNonEmpty(it.workPhotoPath) ||
+                            it.additionalPhotoPaths.any { ap -> fileExistsNonEmpty(ap) } ||
                             fileExistsNonEmpty(it.modelSketchPath) ||
-                            fileExistsNonEmpty(it.extraChartPath)
+                            fileExistsNonEmpty(it.extraChartPath) ||
+                            fileExistsNonEmpty(it.shawlSketchPath)
                     }
                     val cloudHasAnyImages = cloudOrder?.abayas?.any {
-                        it.photoB64.isNotBlank() || it.sketchB64.isNotBlank() || it.extraB64.isNotBlank()
+                        it.photoB64.isNotBlank() ||
+                            it.workPhotoB64.isNotBlank() ||
+                            it.additionalPhotosB64.isNotEmpty() ||
+                            it.sketchB64.isNotBlank() ||
+                            it.extraB64.isNotBlank() ||
+                            it.shawlSketchB64.isNotBlank()
                     } == true
 
                     if (cloudOrder == null || (localHasAnyImages && !cloudHasAnyImages)) {
@@ -1000,6 +1082,35 @@ class AtelierRepository(
                 }
             }
 
+            // 7. Merge & sync Customer Call History, Last App Opened logs, and Cash Drawer sessions globally across devices
+            val mergedCallLogs = CustomerCallLogStore.mergeRemoteCalls(context, snapshot.callLogs)
+            val mergedAppAccessLogs = AppAccessLogStore.mergeRemoteLogs(context, snapshot.appAccessLogs)
+            val mergedCashSessions = CashDrawerStore.mergeRemoteSessions(context, snapshot.cashSessions)
+
+            if (pushLocalBackup) {
+                val remoteCallIds = snapshot.callLogs.map { it.id }.toSet()
+                val weekAgo = System.currentTimeMillis() - 7L * 86_400_000L
+                mergedCallLogs.filter { it.id !in remoteCallIds && it.calledAtMillis >= weekAgo }
+                    .take(8)
+                    .forEach { call ->
+                        pushCustomerCall(webhookUrl, call)
+                    }
+
+                val remoteAccessIds = snapshot.appAccessLogs.map { it.id }.toSet()
+                mergedAppAccessLogs.firstOrNull { it.id !in remoteAccessIds && it.openedAtMillis >= weekAgo }
+                    ?.let { access ->
+                        pushAppOpened(webhookUrl, access)
+                    }
+
+                val remoteSessionMap = snapshot.cashSessions.associateBy { it.id }
+                mergedCashSessions.filter { sess ->
+                    val rem = remoteSessionMap[sess.id]
+                    rem == null || (sess.status == "CLOSED" && rem.status != "CLOSED")
+                }.take(8).forEach { sess ->
+                    pushCashSession(webhookUrl, sess)
+                }
+            }
+
             CloudSyncOutcome(
                 totalOrders = existingOrders.size,
                 newActiveOrders = newActiveOrders,
@@ -1007,9 +1118,62 @@ class AtelierRepository(
                 pulledNewCount = pulledNewCount,
                 pushFailures = pushFailures,
                 lastPushError = lastPushError,
-                intercomCalls = snapshot.intercomCalls
+                intercomCalls = snapshot.intercomCalls,
+                mergedCallLogs = mergedCallLogs,
+                mergedAppAccessLogs = mergedAppAccessLogs,
+                mergedCashSessions = mergedCashSessions
             )
         }
+    }
+
+    suspend fun pushCashSession(webhookUrl: String, session: CashSessionRecord): Result<Unit> {
+        val payload = mapOf(
+            "type" to "CASH_SESSION",
+            "id" to session.id,
+            "dateIso" to session.dateIso,
+            "staffName" to session.staffName,
+            "deviceName" to session.deviceName,
+            "openedAtMillis" to session.openedAtMillis,
+            "closedAtMillis" to session.closedAtMillis,
+            "openingCash" to session.openingCash,
+            "closingCash" to session.closingCash,
+            "expectedCash" to session.expectedCash,
+            "difference" to session.difference,
+            "notes" to session.notes,
+            "status" to session.status,
+            "date" to AtelierPrintManager.currentIsoTimestamp()
+        )
+        return cloudSync.pushPayloadDetailed(webhookUrl, payload)
+    }
+
+    suspend fun pushCustomerCall(webhookUrl: String, call: CustomerCallRecord): Result<Unit> {
+        val payload = mapOf(
+            "type" to "CUSTOMER_CALL_LOG",
+            "id" to call.id,
+            "customerName" to call.customerName,
+            "mobile" to call.mobile,
+            "normalizedDigits" to call.normalizedDigits,
+            "invoiceNo" to call.invoiceNo,
+            "calledBy" to call.calledBy,
+            "calledAtMillis" to call.calledAtMillis,
+            "dateTimeDisplay" to call.dateTimeDisplay,
+            "date" to AtelierPrintManager.currentIsoTimestamp()
+        )
+        return cloudSync.pushPayloadDetailed(webhookUrl, payload)
+    }
+
+    suspend fun pushAppOpened(webhookUrl: String, access: AppAccessRecord): Result<Unit> {
+        val payload = mapOf(
+            "type" to "APP_OPENED",
+            "id" to access.id,
+            "staffName" to access.staffName,
+            "roleLabel" to access.roleLabel,
+            "deviceName" to access.deviceName,
+            "openedAtMillis" to access.openedAtMillis,
+            "dateTimeDisplay" to access.dateTimeDisplay,
+            "date" to AtelierPrintManager.currentIsoTimestamp()
+        )
+        return cloudSync.pushPayloadDetailed(webhookUrl, payload)
     }
 
     suspend fun pushIntercomCall(webhookUrl: String, call: IntercomCallDto): Result<Unit> {

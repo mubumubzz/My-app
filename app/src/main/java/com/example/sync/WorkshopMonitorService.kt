@@ -82,12 +82,24 @@ class WorkshopMonitorService : Service() {
 
     override fun onTimeout(startId: Int, fgsType: Int) {
         pollJob?.cancel()
-        WorkshopAlarmScheduler.scheduleNextCheck(applicationContext, 60_000L)
+        WorkshopAlarmScheduler.scheduleNextCheck(applicationContext, 15_000L)
+        WorkshopSyncWorker.enqueueImmediate(applicationContext)
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf(startId)
     }
 
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        if (BackgroundAlertEngine.isMonitorEnabled(applicationContext)) {
+            WorkshopAlarmScheduler.scheduleNextCheck(applicationContext, 10_000L)
+            WorkshopSyncWorker.enqueueImmediate(applicationContext)
+        }
+        super.onTaskRemoved(rootIntent)
+    }
+
     override fun onDestroy() {
+        if (BackgroundAlertEngine.isMonitorEnabled(applicationContext)) {
+            WorkshopAlarmScheduler.scheduleNextCheck(applicationContext, 15_000L)
+        }
         pollJob?.cancel()
         serviceScope.cancel()
         super.onDestroy()

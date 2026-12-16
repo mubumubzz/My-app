@@ -14,7 +14,7 @@ import kotlinx.coroutines.launch
 
 object WorkshopAlarmScheduler {
     private const val REQUEST_CODE = 8841
-    const val DEFAULT_INTERVAL_MS = 60_000L
+    const val DEFAULT_INTERVAL_MS = 45_000L
 
     private fun buildPendingIntent(context: Context): PendingIntent {
         val intent = Intent(context.applicationContext, WorkshopAlarmReceiver::class.java)
@@ -29,7 +29,7 @@ object WorkshopAlarmScheduler {
     fun scheduleNextCheck(context: Context, delayMs: Long = DEFAULT_INTERVAL_MS) {
         if (!BackgroundAlertEngine.isMonitorEnabled(context)) return
         val mgr = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
-        val triggerAt = System.currentTimeMillis() + delayMs.coerceAtLeast(30_000L)
+        val triggerAt = System.currentTimeMillis() + delayMs.coerceAtLeast(10_000L)
         val pi = buildPendingIntent(context)
         runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {

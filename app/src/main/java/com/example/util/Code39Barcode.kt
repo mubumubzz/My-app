@@ -51,6 +51,34 @@ object Code39Barcode {
         }
         return "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 $totalW $height\" width=\"100%\" height=\"$height\" preserveAspectRatio=\"none\">$rects</svg>"
     }
+
+    fun drawOnCanvas(
+        canvas: android.graphics.Canvas,
+        raw: String,
+        left: Float,
+        top: Float,
+        width: Float,
+        height: Float,
+        barColor: Int = android.graphics.Color.BLACK
+    ) {
+        val (totalW, bars) = computeBars(raw)
+        val bgPaint = android.graphics.Paint().apply {
+            color = android.graphics.Color.WHITE
+            style = android.graphics.Paint.Style.FILL
+        }
+        canvas.drawRect(left, top, left + width, top + height, bgPaint)
+        val paint = android.graphics.Paint().apply {
+            color = barColor
+            style = android.graphics.Paint.Style.FILL
+            isAntiAlias = false
+        }
+        val unitW = width / totalW.toFloat().coerceAtLeast(1f)
+        for ((x, w) in bars) {
+            val l = left + x * unitW
+            val r = left + (x + w) * unitW
+            canvas.drawRect(l, top, r, top + height, paint)
+        }
+    }
 }
 
 @Composable

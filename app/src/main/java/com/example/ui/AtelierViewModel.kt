@@ -42,12 +42,18 @@ import com.example.util.IntercomManager
 import com.example.util.KotNotificationHelper
 import com.example.util.OrderAdvancePaymentStore
 import com.example.util.PaymentBreakdownCalculator
+import com.example.util.QrCodeGenerator
+import com.example.util.ScannedBillPdfData
 import com.example.util.SketchAndImageUtils
 import com.example.util.SketchGuideType
 import com.example.util.SoundAlertHelper
 import com.example.util.WeeklyReminderRecord
 import com.example.util.WeeklyReminderStore
 import com.example.util.WorkTickStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -56,11 +62,13 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.random.Random
 
 data class AbayaCardDraft(
@@ -145,6 +153,7 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
 
     val orders: StateFlow<List<OrderEntity>> = repo.orders
         .map { it.sortedWith(DueDateUtils.orderNewestFirstComparator) }
+        .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val retailSales: StateFlow<List<RetailSaleEntity>> = repo.retailSales
@@ -174,6 +183,7 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
 
     val customerSummaries: StateFlow<List<CustomerSummary>> = orders
         .map { list -> buildCustomerSummaries(list) }
+        .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val allowedWorkspaces: StateFlow<List<AtelierWorkspace>> = activeStaff
@@ -218,6 +228,9 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
 
     private val _receiptModalSale = MutableStateFlow<Pair<RetailSaleEntity, List<RetailCartItem>>?>(null)
     val receiptModalSale: StateFlow<Pair<RetailSaleEntity, List<RetailCartItem>>?> = _receiptModalSale.asStateFlow()
+
+    private val _scannedQrBill = MutableStateFlow<ScannedBillPdfData?>(null)
+    val scannedQrBill: StateFlow<ScannedBillPdfData?> = _scannedQrBill.asStateFlow()
 
     // Bespoke Draft State
     private val _bespokeDraft = MutableStateFlow(BespokeDraftState())
@@ -402,7 +415,8 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
             resetBespokeDraft()
             syncCloudOrdersInternal(isManual = false)
             while (isActive) {
-                delay(5_000L)
+                val intervalMs = if (_cloudSyncStatus.value.isError) 30_000L else 15_000L
+                delay(intervalMs)
                 syncCloudOrdersInternal(isManual = false)
             }
         }
@@ -706,6 +720,50 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
                 )
             }
         }
+    }
+
+    fun closeScannedQrBill() {
+        _scannedQrBill.value = null
+    }
+
+    fun lookupAndOpenBill(rawCode: String): Boolean {
+        val clean = rawCode.trim()
+        if (clean.isEmpty()) return false
+        val scanResult = QrCodeGenerator.parseBillScan(clean)
+        val candidateRefs = buildList {
+            scanResult.billNumber?.takeIf { it.isNotBlank() }?.let { add(it.trim().removePrefix("#")) }
+            add(clean.removePrefix("#").trim())
+        }.distinctBy { it.uppercase() }
+
+        for (ref in candidateRefs) {
+            val matchedSale = retailSales.value.firstOrNull {
+                it.receiptNo.removePrefix("#").equals(ref, ignoreCase = true)
+            }
+            if (matchedSale != null) {
+                openPosSaleReceipt(matchedSale)
+                SoundAlertHelper.playScanBeep()
+                emitToast("Opened POS Bill ${matchedSale.receiptNo}")
+                return true
+            }
+            val matchedOrder = orders.value.firstOrNull {
+                it.invoiceNo.removePrefix("#").equals(ref, ignoreCase = true)
+            }
+            if (matchedOrder != null) {
+                openDocPrintModal(matchedOrder, DocPrintTab.CUSTOMER)
+                SoundAlertHelper.playScanBeep()
+                emitToast("Opened Order #${matchedOrder.invoiceNo}")
+                return true
+            }
+        }
+
+        val qrData = scanResult.qrBillData
+        if (qrData != null) {
+            _scannedQrBill.value = qrData
+            SoundAlertHelper.playScanBeep()
+            emitToast("Opened Digital Bill ${qrData.billNo}")
+            return true
+        }
+        return false
     }
 
     fun scanBarcodeToCart(rawCode: String): ProductEntity? {
@@ -1369,51 +1427,55 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
 
         viewModelScope.launch {
             val context = getApplication<Application>()
-            val finalizedItems = draft.abayas.mapIndexed { idx, card ->
-                val sketchFile = if (card.modelSketchStrokes.isNotEmpty() || card.item.modelSketchPath.isNotBlank()) {
-                    if (card.modelSketchStrokes.isNotEmpty()) {
-                        runCatching {
-                            SketchAndImageUtils.renderCanvasToFile(
-                                context = context,
-                                baseImagePath = card.item.modelSketchPath,
-                                strokes = card.modelSketchStrokes,
-                                drawAbayaOutlineGuide = false,
-                                filename = "order_${draft.invoiceNo}_m_${idx}_${System.currentTimeMillis()}.png"
+            val finalizedItems = withContext(Dispatchers.Default) {
+                coroutineScope {
+                    draft.abayas.mapIndexed { idx, card ->
+                        async {
+                            val sketchFile = if (card.modelSketchStrokes.isNotEmpty()) {
+                                runCatching {
+                                    SketchAndImageUtils.renderCanvasToFile(
+                                        context = context,
+                                        baseImagePath = card.item.modelSketchPath,
+                                        strokes = card.modelSketchStrokes,
+                                        drawAbayaOutlineGuide = false,
+                                        filename = "order_${draft.invoiceNo}_m_${idx}_${System.currentTimeMillis()}.png"
+                                    )
+                                }.getOrElse { card.item.modelSketchPath }
+                            } else card.item.modelSketchPath
+
+                            val chartFile = if (card.extraChartStrokes.isNotEmpty()) {
+                                runCatching {
+                                    SketchAndImageUtils.renderCanvasToFile(
+                                        context = context,
+                                        baseImagePath = null,
+                                        strokes = card.extraChartStrokes,
+                                        drawAbayaOutlineGuide = true,
+                                        filename = "order_${draft.invoiceNo}_c_${idx}_${System.currentTimeMillis()}.png"
+                                    )
+                                }.getOrElse { card.item.extraChartPath }
+                            } else card.item.extraChartPath
+
+                            val shawlFile = if (card.shawlChartStrokes.isNotEmpty()) {
+                                runCatching {
+                                    SketchAndImageUtils.renderCanvasToFile(
+                                        context = context,
+                                        baseImagePath = null,
+                                        strokes = card.shawlChartStrokes,
+                                        drawAbayaOutlineGuide = false,
+                                        guideType = SketchGuideType.SHAWL_PLAIN,
+                                        filename = "order_${draft.invoiceNo}_sh_${idx}_${System.currentTimeMillis()}.png"
+                                    )
+                                }.getOrElse { card.item.shawlSketchPath }
+                            } else card.item.shawlSketchPath
+
+                            card.item.copy(
+                                modelSketchPath = sketchFile,
+                                extraChartPath = chartFile,
+                                shawlSketchPath = shawlFile
                             )
-                        }.getOrElse { card.item.modelSketchPath }
-                    } else card.item.modelSketchPath
-                } else ""
-
-                val chartFile = if (card.extraChartStrokes.isNotEmpty()) {
-                    runCatching {
-                        SketchAndImageUtils.renderCanvasToFile(
-                            context = context,
-                            baseImagePath = null,
-                            strokes = card.extraChartStrokes,
-                            drawAbayaOutlineGuide = true,
-                            filename = "order_${draft.invoiceNo}_c_${idx}_${System.currentTimeMillis()}.png"
-                        )
-                    }.getOrElse { card.item.extraChartPath }
-                } else card.item.extraChartPath
-
-                val shawlFile = if (card.shawlChartStrokes.isNotEmpty()) {
-                    runCatching {
-                        SketchAndImageUtils.renderCanvasToFile(
-                            context = context,
-                            baseImagePath = null,
-                            strokes = card.shawlChartStrokes,
-                            drawAbayaOutlineGuide = false,
-                            guideType = SketchGuideType.SHAWL_PLAIN,
-                            filename = "order_${draft.invoiceNo}_sh_${idx}_${System.currentTimeMillis()}.png"
-                        )
-                    }.getOrElse { card.item.shawlSketchPath }
-                } else card.item.shawlSketchPath
-
-                card.item.copy(
-                    modelSketchPath = sketchFile,
-                    extraChartPath = chartFile,
-                    shawlSketchPath = shawlFile
-                )
+                        }
+                    }.awaitAll()
+                }
             }
 
             val gross = kotlin.math.round(finalizedItems.sumOf { it.price } * 100.0) / 100.0
@@ -1636,13 +1698,19 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
                     isError = outcome.pushFailures > 0
                 )
 
-                if (outcome.mergedCallLogs.isNotEmpty() || _customerCallLogs.value.isNotEmpty()) {
+                if (outcome.mergedCallLogs != _customerCallLogs.value &&
+                    (outcome.mergedCallLogs.isNotEmpty() || _customerCallLogs.value.isNotEmpty())
+                ) {
                     _customerCallLogs.value = outcome.mergedCallLogs
                 }
-                if (outcome.mergedAppAccessLogs.isNotEmpty() || _appAccessLogs.value.isNotEmpty()) {
+                if (outcome.mergedAppAccessLogs != _appAccessLogs.value &&
+                    (outcome.mergedAppAccessLogs.isNotEmpty() || _appAccessLogs.value.isNotEmpty())
+                ) {
                     _appAccessLogs.value = outcome.mergedAppAccessLogs
                 }
-                if (outcome.mergedCashSessions.isNotEmpty() || _cashSessions.value.isNotEmpty()) {
+                if (outcome.mergedCashSessions != _cashSessions.value &&
+                    (outcome.mergedCashSessions.isNotEmpty() || _cashSessions.value.isNotEmpty())
+                ) {
                     _cashSessions.value = outcome.mergedCashSessions
                 }
 
@@ -1947,10 +2015,10 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
         if (_productEditor.value.categoryId != "cat_abayas") return
         _productEditor.update { it.copy(detailLevel = newLevel) }
         val st = _productEditor.value
-        val srcBmp = st.photoBitmap ?: run {
-            if (st.photoPath.isNotBlank()) android.graphics.BitmapFactory.decodeFile(st.photoPath) else null
-        } ?: return
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.Default) {
+            val srcBmp = st.photoBitmap ?: run {
+                if (st.photoPath.isNotBlank()) android.graphics.BitmapFactory.decodeFile(st.photoPath) else null
+            } ?: return@launch
             val sketchBmp = SketchAndImageUtils.convertPhotoToTransparentPngSketch(srcBmp, newLevel)
             val sketchPath = SketchAndImageUtils.saveBitmap(
                 getApplication(),

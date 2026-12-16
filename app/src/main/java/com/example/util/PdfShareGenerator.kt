@@ -199,6 +199,66 @@ object PdfShareGenerator {
         }
     }
 
+    private fun buildBespokePdfFile(
+        appContext: Context,
+        shop: ShopSettingsEntity,
+        order: OrderEntity,
+        abayas: List<BespokeAbayaItem>,
+        tab: DocPrintTab
+    ): File {
+        val doc = PdfDocument()
+        val cursor = PdfPageCursor(doc)
+        val logo = loadLogoBitmap(appContext, shop.logoPath)
+
+        when (tab) {
+            DocPrintTab.ALL -> {
+                renderCustomerCopy(cursor, logo, shop, order, abayas)
+                renderCuttingGatePass(cursor, logo, shop, order, abayas)
+                renderDeliverySlip(cursor, logo, shop, order, abayas)
+            }
+            DocPrintTab.CUSTOMER -> renderCustomerCopy(cursor, logo, shop, order, abayas)
+            DocPrintTab.KOT -> renderCuttingGatePass(cursor, logo, shop, order, abayas)
+            DocPrintTab.DELIVERY -> renderDeliverySlip(cursor, logo, shop, order, abayas)
+        }
+        cursor.finishCurrent()
+
+        val safeInv = safeFilePart(order.invoiceNo)
+        val prefix = when (tab) {
+            DocPrintTab.CUSTOMER -> "KIFAF_Invoice"
+            DocPrintTab.KOT -> "KIFAF_CuttingMaster"
+            DocPrintTab.DELIVERY -> "KIFAF_DeliverySlip"
+            DocPrintTab.ALL -> "KIFAF_OrderPack"
+        }
+        val file = File(sharedPdfDir(appContext), "${prefix}_$safeInv.pdf")
+        FileOutputStream(file).use { out ->
+            doc.writeTo(out)
+        }
+        doc.close()
+        logo?.recycle()
+        return file
+    }
+
+    private fun buildPosPdfFile(
+        appContext: Context,
+        shop: ShopSettingsEntity,
+        sale: RetailSaleEntity,
+        items: List<RetailCartItem>
+    ): File {
+        val doc = PdfDocument()
+        val cursor = PdfPageCursor(doc)
+        val logo = loadLogoBitmap(appContext, shop.logoPath)
+        renderPosReceipt(cursor, logo, shop, sale, items)
+        cursor.finishCurrent()
+
+        val file = File(sharedPdfDir(appContext), "KIFAF_Receipt_${safeFilePart(sale.receiptNo)}.pdf")
+        FileOutputStream(file).use { out ->
+            doc.writeTo(out)
+        }
+        doc.close()
+        logo?.recycle()
+        return file
+    }
+
     fun shareBespokePdfToWhatsApp(
         context: Context,
         shop: ShopSettingsEntity,
@@ -208,39 +268,7 @@ object PdfShareGenerator {
     ) {
         val appContext = context.applicationContext
         CoroutineScope(Dispatchers.IO).launch {
-            val result = runCatching {
-                val doc = PdfDocument()
-                val cursor = PdfPageCursor(doc)
-                val logo = loadLogoBitmap(appContext, shop.logoPath)
-
-                when (tab) {
-                    DocPrintTab.ALL -> {
-                        renderCustomerCopy(cursor, logo, shop, order, abayas)
-                        renderCuttingGatePass(cursor, logo, shop, order, abayas)
-                        renderDeliverySlip(cursor, logo, shop, order)
-                    }
-                    DocPrintTab.CUSTOMER -> renderCustomerCopy(cursor, logo, shop, order, abayas)
-                    DocPrintTab.KOT -> renderCuttingGatePass(cursor, logo, shop, order, abayas)
-                    DocPrintTab.DELIVERY -> renderDeliverySlip(cursor, logo, shop, order)
-                }
-                cursor.finishCurrent()
-
-                val safeInv = safeFilePart(order.invoiceNo)
-                val prefix = when (tab) {
-                    DocPrintTab.CUSTOMER -> "KIFAF_Invoice"
-                    DocPrintTab.KOT -> "KIFAF_CuttingMaster"
-                    DocPrintTab.DELIVERY -> "KIFAF_DeliverySlip"
-                    DocPrintTab.ALL -> "KIFAF_OrderPack"
-                }
-                val file = File(sharedPdfDir(appContext), "${prefix}_$safeInv.pdf")
-                FileOutputStream(file).use { out ->
-                    doc.writeTo(out)
-                }
-                doc.close()
-                logo?.recycle()
-                file
-            }
-
+            val result = runCatching { buildBespokePdfFile(appContext, shop, order, abayas, tab) }
             withContext(Dispatchers.Main) {
                 result.onSuccess { pdfFile ->
                     val caption = if (tab == DocPrintTab.KOT) {
@@ -264,6 +292,30 @@ object PdfShareGenerator {
         }
     }
 
+    fun viewBespokePdf(
+        context: Context,
+        shop: ShopSettingsEntity,
+        order: OrderEntity,
+        abayas: List<BespokeAbayaItem>,
+        tab: DocPrintTab
+    ) {
+        val appContext = context.applicationContext
+        CoroutineScope(Dispatchers.IO).launch {
+            val result = runCatching { buildBespokePdfFile(appContext, shop, order, abayas, tab) }
+            withContext(Dispatchers.Main) {
+                result.onSuccess { pdfFile ->
+                    launchPdfViewer(context, pdfFile, "Open Invoice #${order.invoiceNo} PDF")
+                }.onFailure { err ->
+                    Toast.makeText(
+                        context,
+                        "Could not generate PDF: ${err.message ?: "Error"}",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+        }
+    }
+
     fun sharePosReceiptPdfToWhatsApp(
         context: Context,
         shop: ShopSettingsEntity,
@@ -272,22 +324,7 @@ object PdfShareGenerator {
     ) {
         val appContext = context.applicationContext
         CoroutineScope(Dispatchers.IO).launch {
-            val result = runCatching {
-                val doc = PdfDocument()
-                val cursor = PdfPageCursor(doc)
-                val logo = loadLogoBitmap(appContext, shop.logoPath)
-                renderPosReceipt(cursor, logo, shop, sale, items)
-                cursor.finishCurrent()
-
-                val file = File(sharedPdfDir(appContext), "KIFAF_Receipt_${safeFilePart(sale.receiptNo)}.pdf")
-                FileOutputStream(file).use { out ->
-                    doc.writeTo(out)
-                }
-                doc.close()
-                logo?.recycle()
-                file
-            }
-
+            val result = runCatching { buildPosPdfFile(appContext, shop, sale, items) }
             withContext(Dispatchers.Main) {
                 result.onSuccess { pdfFile ->
                     launchWhatsAppPdfShare(
@@ -303,6 +340,56 @@ object PdfShareGenerator {
                     ).show()
                 }
             }
+        }
+    }
+
+    fun viewPosReceiptPdf(
+        context: Context,
+        shop: ShopSettingsEntity,
+        sale: RetailSaleEntity,
+        items: List<RetailCartItem>
+    ) {
+        val appContext = context.applicationContext
+        CoroutineScope(Dispatchers.IO).launch {
+            val result = runCatching { buildPosPdfFile(appContext, shop, sale, items) }
+            withContext(Dispatchers.Main) {
+                result.onSuccess { pdfFile ->
+                    launchPdfViewer(context, pdfFile, "Open Receipt ${sale.receiptNo} PDF")
+                }.onFailure { err ->
+                    Toast.makeText(
+                        context,
+                        "Could not generate Receipt PDF: ${err.message ?: "Error"}",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+        }
+    }
+
+    private fun launchPdfViewer(context: Context, pdfFile: File, title: String) {
+        val uri: Uri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            pdfFile
+        )
+        val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/pdf")
+            clipData = ClipData.newRawUri(pdfFile.name, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            if (context !is android.app.Activity) {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+        }
+        runCatching {
+            val chooser = Intent.createChooser(viewIntent, title).apply {
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                if (context !is android.app.Activity) {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            }
+            context.startActivity(chooser)
+        }.onFailure {
+            Toast.makeText(context, "No PDF viewer app found to open this file.", Toast.LENGTH_LONG).show()
         }
     }
 
@@ -437,17 +524,17 @@ object PdfShareGenerator {
 
         val c = cursor.canvas
         val leftText = "Customer: ${order.customerName}\nMobile: ${order.mobile}\nStylist: ${order.staff}"
-        val rightText = "Invoice: #${order.invoiceNo}\nDue Date: ${order.deliveryDate}" +
+        val rightText = "Invoice: #${order.invoiceNo}\nBill Date: ${AtelierPrintManager.formatDateTime(order.dateIso, order.createdAtMillis)}\nDue Date: ${order.deliveryDate}" +
             if (!order.deliveredDateIso.isNullOrBlank()) "\nDelivered: ${AtelierPrintManager.formatDateTime(order.deliveredDateIso)}" else ""
 
-        val hL = drawMultilineText(c, leftText, MARGIN, cursor.y, (CONTENT_W * 0.54f).toInt(), textPaint(11f, bold = false))
+        val hL = drawMultilineText(c, leftText, MARGIN, cursor.y, (CONTENT_W * 0.50f).toInt(), textPaint(11f, bold = false))
         val hR = drawMultilineText(
             c,
             rightText,
-            MARGIN + CONTENT_W * 0.54f,
+            MARGIN + CONTENT_W * 0.50f,
             cursor.y,
-            (CONTENT_W * 0.46f).toInt(),
-            textPaint(11f, bold = true),
+            (CONTENT_W * 0.50f).toInt(),
+            textPaint(10.5f, bold = true),
             Layout.Alignment.ALIGN_OPPOSITE
         )
         cursor.y += maxOf(hL, hR) + 12f
@@ -548,7 +635,7 @@ object PdfShareGenerator {
         if (isRefunded) {
             drawPaidSeal(
                 totCanvas,
-                AtelierPrintManager.formatDateTime(order.refundedDateIso ?: order.dateIso),
+                AtelierPrintManager.formatDateTime(order.refundedDateIso ?: order.dateIso, order.createdAtMillis),
                 MARGIN + 100f,
                 cursor.y - 45f,
                 titleEn = "REFUNDED",
@@ -557,11 +644,54 @@ object PdfShareGenerator {
         } else if (isPaid) {
             drawPaidSeal(
                 totCanvas,
-                AtelierPrintManager.formatDateTime(order.deliveredDateIso ?: order.dateIso),
+                AtelierPrintManager.formatDateTime(order.deliveredDateIso ?: order.dateIso, order.createdAtMillis),
                 MARGIN + 100f,
                 cursor.y - 45f
             )
         }
+
+        cursor.y += 10f
+        cursor.ensureSpace(120f)
+        val fc = cursor.canvas
+        val dashPaint = Paint().apply {
+            color = Color.parseColor("#94A3B8")
+            strokeWidth = 1f
+            pathEffect = DashPathEffect(floatArrayOf(5f, 5f), 0f)
+        }
+        fc.drawLine(MARGIN, cursor.y, PAGE_W - MARGIN, cursor.y, dashPaint)
+        cursor.y += 12f
+        val footerTop = cursor.y
+        Code39Barcode.drawOnCanvas(
+            canvas = fc,
+            rawCode = order.invoiceNo,
+            left = MARGIN,
+            top = footerTop + 8f,
+            width = 200f,
+            height = 36f
+        )
+        drawMultilineText(
+            fc,
+            order.invoiceNo,
+            MARGIN,
+            footerTop + 48f,
+            200,
+            textPaint(10f, Color.parseColor("#0F172A"), bold = true),
+            Layout.Alignment.ALIGN_CENTER
+        )
+        val qrSize = 84f
+        val qrLeft = PAGE_W - MARGIN - qrSize
+        val bespokeQrUrl = QrCodeGenerator.buildBespokeBillQrUrl(shop, order, abayas)
+        QrCodeGenerator.drawOnCanvas(fc, bespokeQrUrl, qrLeft, footerTop, qrSize)
+        drawMultilineText(
+            fc,
+            "Scan QR for Bill PDF",
+            qrLeft - 12f,
+            footerTop + qrSize + 4f,
+            (qrSize + 24f).toInt(),
+            textPaint(8.5f, Color.parseColor("#475569"), bold = true),
+            Layout.Alignment.ALIGN_CENTER
+        )
+        cursor.y = footerTop + qrSize + 20f
     }
 
     private fun renderCuttingGatePass(
@@ -596,14 +726,14 @@ object PdfShareGenerator {
             )
             drawMultilineText(
                 c,
-                "Invoice: #${order.invoiceNo}\nDue: ${order.deliveryDate}\nStylist: ${order.staff}",
-                PAGE_W - MARGIN - 165f,
+                "Invoice: #${order.invoiceNo}\nOrdered: ${AtelierPrintManager.formatDateTime(order.dateIso, order.createdAtMillis)}\nDue: ${order.deliveryDate}\nStylist: ${order.staff}",
+                PAGE_W - MARGIN - 195f,
                 cursor.y,
-                165,
-                textPaint(10f, Color.parseColor("#0F172A"), bold = true),
+                195,
+                textPaint(9.5f, Color.parseColor("#0F172A"), bold = true),
                 Layout.Alignment.ALIGN_OPPOSITE
             )
-            cursor.y += 46f
+            cursor.y += 56f
             c.drawLine(MARGIN, cursor.y, PAGE_W - MARGIN, cursor.y, Paint().apply {
                 color = Color.parseColor("#0F172A")
                 strokeWidth = 1.6f
@@ -805,7 +935,8 @@ object PdfShareGenerator {
         cursor: PdfPageCursor,
         logo: Bitmap?,
         shop: ShopSettingsEntity,
-        order: OrderEntity
+        order: OrderEntity,
+        abayas: List<BespokeAbayaItem> = emptyList()
     ) {
         cursor.startNewPage()
         drawShopHeader(cursor, logo, shop, "DELIVERY TIME SLIP • إيصال التسليم")
@@ -815,7 +946,7 @@ object PdfShareGenerator {
 
         val hL = drawMultilineText(
             c,
-            "Invoice: #${order.invoiceNo}\nCustomer: ${order.customerName}\nMobile: ${order.mobile}",
+            "Invoice: #${order.invoiceNo}\nBill Date: ${AtelierPrintManager.formatDateTime(order.dateIso, order.createdAtMillis)}\nCustomer: ${order.customerName}\nMobile: ${order.mobile}",
             MARGIN,
             cursor.y,
             (CONTENT_W * 0.54f).toInt(),
@@ -888,7 +1019,7 @@ object PdfShareGenerator {
         if (isRefunded) {
             drawPaidSeal(
                 c,
-                AtelierPrintManager.formatDateTime(order.refundedDateIso ?: order.dateIso),
+                AtelierPrintManager.formatDateTime(order.refundedDateIso ?: order.dateIso, order.createdAtMillis),
                 PAGE_W - MARGIN - 95f,
                 cursor.y - 60f,
                 titleEn = "REFUNDED",
@@ -897,11 +1028,49 @@ object PdfShareGenerator {
         } else if (isPaid) {
             drawPaidSeal(
                 c,
-                AtelierPrintManager.formatDateTime(order.deliveredDateIso ?: order.dateIso),
+                AtelierPrintManager.formatDateTime(order.deliveredDateIso ?: order.dateIso, order.createdAtMillis),
                 PAGE_W - MARGIN - 95f,
                 cursor.y - 60f
             )
         }
+
+        cursor.y += 32f
+        cursor.ensureSpace(120f)
+        val fc = cursor.canvas
+        fc.drawLine(MARGIN, cursor.y, PAGE_W - MARGIN, cursor.y, dash)
+        cursor.y += 12f
+        val footerTop = cursor.y
+        Code39Barcode.drawOnCanvas(
+            canvas = fc,
+            rawCode = order.invoiceNo,
+            left = MARGIN,
+            top = footerTop + 8f,
+            width = 200f,
+            height = 36f
+        )
+        drawMultilineText(
+            fc,
+            order.invoiceNo,
+            MARGIN,
+            footerTop + 48f,
+            200,
+            textPaint(10f, Color.parseColor("#0F172A"), bold = true),
+            Layout.Alignment.ALIGN_CENTER
+        )
+        val qrSize = 84f
+        val qrLeft = PAGE_W - MARGIN - qrSize
+        val bespokeQrUrl = QrCodeGenerator.buildBespokeBillQrUrl(shop, order, abayas)
+        QrCodeGenerator.drawOnCanvas(fc, bespokeQrUrl, qrLeft, footerTop, qrSize)
+        drawMultilineText(
+            fc,
+            "Scan QR for Bill PDF",
+            qrLeft - 12f,
+            footerTop + qrSize + 4f,
+            (qrSize + 24f).toInt(),
+            textPaint(8.5f, Color.parseColor("#475569"), bold = true),
+            Layout.Alignment.ALIGN_CENTER
+        )
+        cursor.y = footerTop + qrSize + 20f
     }
 
     private fun renderPosReceipt(
@@ -917,7 +1086,7 @@ object PdfShareGenerator {
         val infoPaint = textPaint(11f, Color.parseColor("#0F172A"))
         cursor.y += drawMultilineText(
             c,
-            "Receipt: ${sale.receiptNo}   |   Date: ${AtelierPrintManager.formatDateTime(sale.dateIso)}\n" +
+            "Receipt: ${sale.receiptNo}   |   Bill Date: ${AtelierPrintManager.formatDateTime(sale.dateIso, sale.createdAtMillis)}\n" +
                 "Cashier: ${sale.staff}   |   Payment: ${sale.paymentMode}",
             MARGIN,
             cursor.y,
@@ -959,7 +1128,7 @@ object PdfShareGenerator {
         }
 
         cursor.y += 14f
-        cursor.ensureSpace(110f)
+        cursor.ensureSpace(190f)
         val rc = cursor.canvas
         val rightColX = MARGIN + CONTENT_W * 0.45f
         val rightColW = (CONTENT_W * 0.55f).toInt()
@@ -983,14 +1152,56 @@ object PdfShareGenerator {
             rightColW,
             textPaint(14f, Color.parseColor(if (isSaleRefunded) "#DC2626" else "#047857"), bold = true),
             Layout.Alignment.ALIGN_OPPOSITE
-        ) + 16f
-        drawMultilineText(
+        ) + 14f
+        cursor.y += drawMultilineText(
             rc,
             "Thank you for visiting ${shop.name}!",
             MARGIN,
             cursor.y,
             CONTENT_W.toInt(),
             textPaint(10f, Color.parseColor("#64748B"), bold = true),
+            Layout.Alignment.ALIGN_CENTER
+        ) + 12f
+
+        val dash = Paint().apply {
+            color = Color.parseColor("#94A3B8")
+            strokeWidth = 1f
+            pathEffect = DashPathEffect(floatArrayOf(5f, 5f), 0f)
+        }
+        rc.drawLine(MARGIN, cursor.y, PAGE_W - MARGIN, cursor.y, dash)
+        cursor.y += 12f
+        val barcodeW = 210f
+        val barcodeLeft = (PAGE_W - barcodeW) / 2f
+        Code39Barcode.drawOnCanvas(
+            canvas = rc,
+            rawCode = sale.receiptNo,
+            left = barcodeLeft,
+            top = cursor.y,
+            width = barcodeW,
+            height = 36f
+        )
+        cursor.y += 40f
+        cursor.y += drawMultilineText(
+            rc,
+            sale.receiptNo,
+            MARGIN,
+            cursor.y,
+            CONTENT_W.toInt(),
+            textPaint(10f, Color.parseColor("#0F172A"), bold = true),
+            Layout.Alignment.ALIGN_CENTER
+        ) + 10f
+        val qrSize = 84f
+        val qrLeft = (PAGE_W - qrSize) / 2f
+        val posQrUrl = QrCodeGenerator.buildPosBillQrUrl(shop, sale, items)
+        QrCodeGenerator.drawOnCanvas(rc, posQrUrl, qrLeft, cursor.y, qrSize)
+        cursor.y += qrSize + 4f
+        drawMultilineText(
+            rc,
+            "Scan QR for Digital Bill PDF",
+            MARGIN,
+            cursor.y,
+            CONTENT_W.toInt(),
+            textPaint(8.5f, Color.parseColor("#475569"), bold = true),
             Layout.Alignment.ALIGN_CENTER
         )
     }

@@ -40,14 +40,61 @@ object AtelierPrintManager {
 
     fun formatMoney(v: Double): String = String.format(Locale.US, "%.2f AED", v)
 
-    fun formatDateTime(iso: String?): String {
-        if (iso.isNullOrBlank()) return "--"
-        return runCatching {
-            val clean = iso.replace("Z", "")
-            val parser = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US)
-            val date = parser.parse(clean.take(19)) ?: return iso
-            SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.US).format(date)
-        }.getOrDefault(iso)
+    fun formatDateTime(iso: String?, fallbackMillis: Long = 0L): String {
+        val raw = iso?.trim().orEmpty()
+        var parsedMillis = 0L
+        var dateOnly = false
+        if (raw.isNotEmpty()) {
+            val utcTz = java.util.TimeZone.getTimeZone("UTC")
+            if (raw.endsWith("Z", ignoreCase = true) || raw.endsWith("+00:00")) {
+                val cleanUtc = raw.removeSuffix("Z").removeSuffix("z").removeSuffix("+00:00")
+                for (pattern in listOf("yyyy-MM-dd'T'HH:mm:ss.SSS", "yyyy-MM-dd'T'HH:mm:ss")) {
+                    val ms = runCatching {
+                        SimpleDateFormat(pattern, Locale.US).apply {
+                            timeZone = utcTz
+                            isLenient = false
+                        }.parse(cleanUtc.take(pattern.replace("'", "").length))?.time
+                    }.getOrNull()
+                    if (ms != null) {
+                        parsedMillis = ms
+                        break
+                    }
+                }
+            }
+            if (parsedMillis == 0L) {
+                for (pattern in listOf("yyyy-MM-dd'T'HH:mm:ss.SSS", "yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd HH:mm:ss")) {
+                    val ms = runCatching {
+                        SimpleDateFormat(pattern, Locale.US).apply { isLenient = false }
+                            .parse(raw.take(pattern.replace("'", "").length))?.time
+                    }.getOrNull()
+                    if (ms != null) {
+                        parsedMillis = ms
+                        break
+                    }
+                }
+            }
+            if (parsedMillis == 0L && raw.length >= 10) {
+                val ms = runCatching {
+                    SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { isLenient = false }
+                        .parse(raw.take(10))?.time
+                }.getOrNull()
+                if (ms != null) {
+                    if (fallbackMillis > 0L) {
+                        parsedMillis = fallbackMillis
+                    } else {
+                        parsedMillis = ms
+                        dateOnly = true
+                    }
+                }
+            }
+        }
+        val finalMillis = when {
+            parsedMillis > 0L -> parsedMillis
+            fallbackMillis > 0L -> fallbackMillis
+            else -> return if (raw.isNotEmpty()) raw else "--"
+        }
+        val pattern = if (dateOnly) "dd/MM/yyyy" else "dd/MM/yyyy, hh:mm a"
+        return SimpleDateFormat(pattern, Locale.US).format(Date(finalMillis))
     }
 
     fun sanitizeUaePhone(raw: String): String {
@@ -220,7 +267,7 @@ object AtelierPrintManager {
         return "✨ *${shop.name}* ($shopAr) ✨\n" +
             "Thank you for shopping with us!\n" +
             "• Tax Receipt: ${sale.receiptNo}\n" +
-            "• Date: ${formatDateTime(sale.dateIso)}\n" +
+            "• Date & Time: ${formatDateTime(sale.dateIso, sale.createdAtMillis)}\n" +
             "• Total (Incl. 5% VAT): ${String.format(Locale.US, "%.2f", sale.grossTotal)} AED$statusNoteEn\n\n" +
             "شكراً لتسوقكم من *$shopAr* 🤍\n" +
             "• الفاتورة: ${sale.receiptNo} | الإجمالي مع الضريبة: ${String.format(Locale.US, "%.2f", sale.grossTotal)} درهم$statusNoteAr"
@@ -236,6 +283,16 @@ object AtelierPrintManager {
         PdfShareGenerator.shareBespokePdfToWhatsApp(context, shop, order, abayas, tab)
     }
 
+    fun viewBespokePdf(
+        context: Context,
+        shop: ShopSettingsEntity,
+        order: OrderEntity,
+        abayas: List<BespokeAbayaItem>,
+        tab: DocPrintTab
+    ) {
+        PdfShareGenerator.viewBespokePdf(context, shop, order, abayas, tab)
+    }
+
     fun sharePosReceiptPdfToWhatsApp(
         context: Context,
         shop: ShopSettingsEntity,
@@ -243,6 +300,15 @@ object AtelierPrintManager {
         items: List<RetailCartItem>
     ) {
         PdfShareGenerator.sharePosReceiptPdfToWhatsApp(context, shop, sale, items)
+    }
+
+    fun viewPosReceiptPdf(
+        context: Context,
+        shop: ShopSettingsEntity,
+        sale: RetailSaleEntity,
+        items: List<RetailCartItem>
+    ) {
+        PdfShareGenerator.viewPosReceiptPdf(context, shop, sale, items)
     }
 
     suspend fun exportMonthlyVatPdfToUri(
@@ -295,6 +361,9 @@ object AtelierPrintManager {
         } else {
             "<b>PAID (${escapeHtml(sale.paymentMode)})</b>"
         }
+        val posBarcodeSvg = Code39Barcode.generateSvg(sale.receiptNo, 34)
+        val posQrUrl = QrCodeGenerator.buildPosBillQrUrl(shop, sale, items)
+        val posQrSvg = QrCodeGenerator.generateSvg(posQrUrl, 90)
         val html = wrapPrintHtml(
             title = "${shop.name} - 80mm Receipt",
             pageCss = "@page { size: 80mm auto; margin: 3mm; }",
@@ -308,7 +377,8 @@ object AtelierPrintManager {
                     <div style="font-size:10px; font-weight:900; margin-top:3px;">SIMPLIFIED TAX INVOICE</div>
                   </div>
                   <div style="font-size:10.5px; margin-bottom:6px;">
-                    <div><b>Receipt:</b> ${escapeHtml(sale.receiptNo)} | <b>Date:</b> ${formatDateTime(sale.dateIso)}</div>
+                    <div><b>Receipt:</b> ${escapeHtml(sale.receiptNo)}</div>
+                    <div><b>Bill Date:</b> ${escapeHtml(formatDateTime(sale.dateIso, sale.createdAtMillis))}</div>
                     <div><b>Cashier:</b> ${escapeHtml(sale.staff)} | <b>Pay:</b> ${escapeHtml(sale.paymentMode)}</div>
                   </div>
                   <table style="width:100%; border-collapse:collapse; font-size:10.5px; border-bottom:1px dashed #000; margin-bottom:6px;">
@@ -322,6 +392,12 @@ object AtelierPrintManager {
                   </div>
                   <div style="text-align:center; margin-top:8px; border-top:1px dashed #000; padding-top:6px; font-size:9.5px;">
                     $statusFooter<br>Thank you for visiting ${escapeHtml(shop.name)}!
+                    <div style="margin-top:8px; padding-top:6px; border-top:1px dashed #cbd5e1;">
+                      <div style="width:58mm; margin:0 auto;">$posBarcodeSvg</div>
+                      <div style="font-family:monospace; font-size:9.5px; font-weight:800; letter-spacing:1.2px; margin-top:2px;">${escapeHtml(sale.receiptNo)}</div>
+                      <div style="margin-top:6px; display:inline-block; padding:3px; border:1px solid #cbd5e1; background:#fff;">$posQrSvg</div>
+                      <div style="font-size:8.5px; font-weight:800; color:#334155; margin-top:2px;">Scan QR for Digital Bill PDF</div>
+                    </div>
                   </div>
                 </div>
             """.trimIndent()
@@ -339,10 +415,10 @@ object AtelierPrintManager {
         val body = when (tab) {
             DocPrintTab.ALL -> "<div class=\"page-break\">${buildCustomerCopy(context, shop, order, abayas)}</div>" +
                 "<div class=\"page-break\">${buildCuttingGatePass(shop, order, abayas)}</div>" +
-                "<div class=\"page-break\">${buildDeliverySlip(shop, order)}</div>"
+                "<div class=\"page-break\">${buildDeliverySlip(shop, order, abayas)}</div>"
             DocPrintTab.CUSTOMER -> buildCustomerCopy(context, shop, order, abayas)
             DocPrintTab.KOT -> buildCuttingGatePass(shop, order, abayas)
-            DocPrintTab.DELIVERY -> buildDeliverySlip(shop, order)
+            DocPrintTab.DELIVERY -> buildDeliverySlip(shop, order, abayas)
         }
         val html = wrapPrintHtml(
             title = "${shop.name} - #${order.invoiceNo}",
@@ -434,6 +510,11 @@ object AtelierPrintManager {
                 "<td style=\"padding:6px; text-align:right;\">${String.format(Locale.US, "%.2f", ab.price)}</td>" +
                 "</tr>"
         }.joinToString("")
+        val invBarcodeSvg = Code39Barcode.generateSvg(order.invoiceNo, 34)
+        val billQrSvg = QrCodeGenerator.generateSvg(
+            QrCodeGenerator.buildBespokeBillQrUrl(shop, order, abayas),
+            88
+        )
         return """
             <div style="position:relative; padding:4px;">
               ${buildPaidSeal(order)}
@@ -444,8 +525,8 @@ object AtelierPrintManager {
                 <div style="font-size:12px; font-weight:900; margin-top:4px; background:#000; color:#fff; display:inline-block; padding:2px 10px; border-radius:4px;">CUSTOMER COPY — UAE 5% TAX INVOICE</div>
               </div>
               <div style="display:flex; justify-content:space-between; font-size:12px; margin-bottom:10px;">
-                <div><b>Customer:</b> ${escapeHtml(order.customerName)}<br><b>Mobile:</b> ${escapeHtml(order.mobile)}</div>
-                <div style="text-align:right;"><b>Invoice:</b> #${escapeHtml(order.invoiceNo)}<br><b>Due Date:</b> ${escapeHtml(order.deliveryDate)}<br>${if (!order.deliveredDateIso.isNullOrBlank()) "<b style=\"color:#047857;\">Delivered: ${formatDateTime(order.deliveredDateIso)}</b>" else ""}</div>
+                <div><b>Customer:</b> ${escapeHtml(order.customerName)}<br><b>Mobile:</b> ${escapeHtml(order.mobile)}<br><b>Stylist:</b> ${escapeHtml(order.staff)}</div>
+                <div style="text-align:right;"><b>Invoice:</b> #${escapeHtml(order.invoiceNo)}<br><b>Bill Date:</b> ${escapeHtml(formatDateTime(order.dateIso, order.createdAtMillis))}<br><b>Due Date:</b> ${escapeHtml(order.deliveryDate)}<br>${if (!order.deliveredDateIso.isNullOrBlank()) "<b style=\"color:#047857;\">Delivered: ${formatDateTime(order.deliveredDateIso)}</b>" else ""}</div>
               </div>
               <table style="width:100%; border-collapse:collapse; font-size:12px; margin-bottom:10px; border:1px solid #cbd5e1;">
                 <thead><tr style="background:#f1f5f9;"><th style="padding:6px; text-align:left;">Model &amp; Description</th><th style="padding:6px; text-align:center;">Qty</th><th style="padding:6px; text-align:right;">Price (AED)</th></tr></thead>
@@ -462,6 +543,16 @@ object AtelierPrintManager {
                     isPaid -> "0.00 AED (FULLY PAID)"
                     else -> formatMoney(order.balanceDue)
                 }}</div>
+              </div>
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-top:14px; padding-top:10px; border-top:1px dashed #94a3b8;">
+                <div style="width:220px; text-align:center;">
+                  $invBarcodeSvg
+                  <div style="font-family:monospace; font-size:10px; font-weight:800; letter-spacing:1.2px; margin-top:2px;">${escapeHtml(order.invoiceNo)}</div>
+                </div>
+                <div style="text-align:center;">
+                  <div style="display:inline-block; padding:3px; border:1px solid #cbd5e1; background:#fff;">$billQrSvg</div>
+                  <div style="font-size:9px; font-weight:800; color:#475569;">Scan QR for Bill PDF</div>
+                </div>
               </div>
             </div>
         """.trimIndent()
@@ -544,6 +635,7 @@ object AtelierPrintManager {
                 </div>
                 <div style="text-align:right; font-size:12px;">
                   <div><b>Invoice:</b> #${escapeHtml(order.invoiceNo)}</div>
+                  <div><b>Ordered:</b> ${escapeHtml(formatDateTime(order.dateIso, order.createdAtMillis))}</div>
                   <div><b>Due Date:</b> ${escapeHtml(order.deliveryDate)}</div>
                   <div><b>Stylist:</b> ${escapeHtml(order.staff)}</div>
                 </div>
@@ -556,9 +648,18 @@ object AtelierPrintManager {
         """.trimIndent()
     }
 
-    private fun buildDeliverySlip(shop: ShopSettingsEntity, order: OrderEntity): String {
+    private fun buildDeliverySlip(
+        shop: ShopSettingsEntity,
+        order: OrderEntity,
+        abayas: List<BespokeAbayaItem> = emptyList()
+    ): String {
         val isRefunded = order.status == OrderStatus.REFUNDED
         val isPaid = !isRefunded && (order.balanceDue <= 0.0 || order.status == OrderStatus.DELIVERED)
+        val invBarcodeSvg = Code39Barcode.generateSvg(order.invoiceNo, 32)
+        val billQrSvg = QrCodeGenerator.generateSvg(
+            QrCodeGenerator.buildBespokeBillQrUrl(shop, order, abayas),
+            84
+        )
         return """
             <div style="position:relative; padding:4px;">
               ${buildPaidSeal(order)}
@@ -567,7 +668,7 @@ object AtelierPrintManager {
                 <div style="font-size:11px; color:#333;">إيصال التسليم وتحصيل المتبقي</div>
               </div>
               <div style="display:flex; justify-content:space-between; font-size:12px; margin-bottom:12px;">
-                <div><b>Invoice:</b> #${escapeHtml(order.invoiceNo)}<br><b>Customer:</b> ${escapeHtml(order.customerName)}<br><b>Mobile:</b> ${escapeHtml(order.mobile)}</div>
+                <div><b>Invoice:</b> #${escapeHtml(order.invoiceNo)}<br><b>Bill Date:</b> ${escapeHtml(formatDateTime(order.dateIso, order.createdAtMillis))}<br><b>Customer:</b> ${escapeHtml(order.customerName)}<br><b>Mobile:</b> ${escapeHtml(order.mobile)}</div>
                 <div style="text-align:right;"><b>Scheduled Due:</b> ${escapeHtml(order.deliveryDate)}<br><b>Status:</b> ${escapeHtml(order.status)}<br>${if (!order.deliveredDateIso.isNullOrBlank()) "<b style=\"color:#047857;\">Delivered On: ${formatDateTime(order.deliveredDateIso)}</b>" else ""}</div>
               </div>
               <div style="border:2px solid ${if (isPaid) "#059669" else "#dc2626"}; border-radius:10px; padding:12px; background:${if (isPaid) "#ecfdf5" else "#fef2f2"}; margin-bottom:16px;">
@@ -582,9 +683,19 @@ object AtelierPrintManager {
                 </div>
                 ${if (!order.deliveredPaymentMethod.isNullOrBlank()) "<div style=\"font-size:11px; margin-top:4px;\">Payment Mode: <b>${escapeHtml(order.deliveredPaymentMethod)}</b></div>" else ""}
               </div>
-              <div style="display:flex; justify-content:space-between; margin-top:28px; font-size:11px;">
+              <div style="display:flex; justify-content:space-between; margin-top:24px; font-size:11px;">
                 <div style="width:44%; border-top:1px solid #000; padding-top:4px; text-align:center;">Customer Signature / توقيع العميل</div>
                 <div style="width:44%; border-top:1px solid #000; padding-top:4px; text-align:center;">Staff Signature / توقيع الموظف</div>
+              </div>
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-top:14px; padding-top:10px; border-top:1px dashed #94a3b8;">
+                <div style="width:220px; text-align:center;">
+                  $invBarcodeSvg
+                  <div style="font-family:monospace; font-size:10px; font-weight:800; letter-spacing:1.2px; margin-top:2px;">${escapeHtml(order.invoiceNo)}</div>
+                </div>
+                <div style="text-align:center;">
+                  <div style="display:inline-block; padding:3px; border:1px solid #cbd5e1; background:#fff;">$billQrSvg</div>
+                  <div style="font-size:9px; font-weight:800; color:#475569;">Scan QR for Bill PDF</div>
+                </div>
               </div>
             </div>
         """.trimIndent()
@@ -769,19 +880,19 @@ object AtelierPrintManager {
             appendLine("${csv("BESPOKE ORDERS")}")
             appendLine("Invoice #,Date,Customer,Mobile,Net (AED),VAT 5% (AED),Gross (AED),Status")
             monthOrders.forEach { o ->
-                appendLine("${csv(o.invoiceNo)},${csv(formatDateTime(o.dateIso))},${csv(o.customerName)},${csv(o.mobile)},${num(o.netTotal)},${num(o.vat)},${num(o.grossTotal)},${csv(o.status)}")
+                appendLine("${csv(o.invoiceNo)},${csv(formatDateTime(o.dateIso, o.createdAtMillis))},${csv(o.customerName)},${csv(o.mobile)},${num(o.netTotal)},${num(o.vat)},${num(o.grossTotal)},${csv(o.status)}")
             }
             appendLine()
             appendLine("${csv("POS RETAIL SALES")}")
             appendLine("Receipt #,Date,Cashier,Payment Mode,Net (AED),VAT 5% (AED),Gross (AED)")
             monthSales.forEach { r ->
-                appendLine("${csv(r.receiptNo)},${csv(formatDateTime(r.dateIso))},${csv(r.staff)},${csv(r.paymentMode)},${num(r.subtotal)},${num(r.vat)},${num(r.grossTotal)}")
+                appendLine("${csv(r.receiptNo)},${csv(formatDateTime(r.dateIso, r.createdAtMillis))},${csv(r.staff)},${csv(r.paymentMode)},${num(r.subtotal)},${num(r.vat)},${num(r.grossTotal)}")
             }
             appendLine()
             appendLine("${csv("EXPENSES")}")
             appendLine("Date,Title,Category,Payment Mode,Net (AED),Input VAT 5% (AED),Total (AED),Notes")
             monthExpenses.forEach { e ->
-                appendLine("${csv(formatDateTime(e.dateIso))},${csv(e.title)},${csv(e.category)},${csv(e.paymentMode)},${num(e.amount - e.vatAmount)},${num(e.vatAmount)},${num(e.amount)},${csv(e.notes)}")
+                appendLine("${csv(formatDateTime(e.dateIso, e.createdAtMillis))},${csv(e.title)},${csv(e.category)},${csv(e.paymentMode)},${num(e.amount - e.vatAmount)},${num(e.vatAmount)},${num(e.amount)},${csv(e.notes)}")
             }
         }
     }
@@ -823,7 +934,7 @@ object AtelierPrintManager {
             "<tr><td colspan=\"6\" style=\"padding:6px; text-align:center; color:#64748b;\">No bespoke orders in this month</td></tr>"
         } else {
             monthOrders.joinToString("") { o ->
-                "<tr style=\"border-top:1px solid #cbd5e1;\"><td style=\"padding:5px;\">#${escapeHtml(o.invoiceNo)}</td><td style=\"padding:5px;\">${escapeHtml(o.customerName)}</td><td style=\"padding:5px;\">${formatDateTime(o.dateIso)}</td><td style=\"padding:5px; text-align:right;\">${String.format(Locale.US, "%.2f", o.netTotal)}</td><td style=\"padding:5px; text-align:right;\">${String.format(Locale.US, "%.2f", o.vat)}</td><td style=\"padding:5px; text-align:right;\"><b>${String.format(Locale.US, "%.2f", o.grossTotal)}</b></td></tr>"
+                "<tr style=\"border-top:1px solid #cbd5e1;\"><td style=\"padding:5px;\">#${escapeHtml(o.invoiceNo)}</td><td style=\"padding:5px;\">${escapeHtml(o.customerName)}</td><td style=\"padding:5px;\">${formatDateTime(o.dateIso, o.createdAtMillis)}</td><td style=\"padding:5px; text-align:right;\">${String.format(Locale.US, "%.2f", o.netTotal)}</td><td style=\"padding:5px; text-align:right;\">${String.format(Locale.US, "%.2f", o.vat)}</td><td style=\"padding:5px; text-align:right;\"><b>${String.format(Locale.US, "%.2f", o.grossTotal)}</b></td></tr>"
             }
         }
 
@@ -831,7 +942,7 @@ object AtelierPrintManager {
             "<tr><td colspan=\"6\" style=\"padding:6px; text-align:center; color:#64748b;\">No POS sales in this month</td></tr>"
         } else {
             monthSales.joinToString("") { r ->
-                "<tr style=\"border-top:1px solid #cbd5e1;\"><td style=\"padding:5px;\">${escapeHtml(r.receiptNo)}</td><td style=\"padding:5px;\">${escapeHtml(r.paymentMode)}</td><td style=\"padding:5px;\">${formatDateTime(r.dateIso)}</td><td style=\"padding:5px; text-align:right;\">${String.format(Locale.US, "%.2f", r.subtotal)}</td><td style=\"padding:5px; text-align:right;\">${String.format(Locale.US, "%.2f", r.vat)}</td><td style=\"padding:5px; text-align:right;\"><b>${String.format(Locale.US, "%.2f", r.grossTotal)}</b></td></tr>"
+                "<tr style=\"border-top:1px solid #cbd5e1;\"><td style=\"padding:5px;\">${escapeHtml(r.receiptNo)}</td><td style=\"padding:5px;\">${escapeHtml(r.paymentMode)}</td><td style=\"padding:5px;\">${formatDateTime(r.dateIso, r.createdAtMillis)}</td><td style=\"padding:5px; text-align:right;\">${String.format(Locale.US, "%.2f", r.subtotal)}</td><td style=\"padding:5px; text-align:right;\">${String.format(Locale.US, "%.2f", r.vat)}</td><td style=\"padding:5px; text-align:right;\"><b>${String.format(Locale.US, "%.2f", r.grossTotal)}</b></td></tr>"
             }
         }
 
@@ -839,7 +950,7 @@ object AtelierPrintManager {
             "<tr><td colspan=\"5\" style=\"padding:6px; text-align:center; color:#64748b;\">No expenses recorded in this month</td></tr>"
         } else {
             monthExpenses.joinToString("") { e ->
-                "<tr style=\"border-top:1px solid #cbd5e1;\"><td style=\"padding:5px;\">${escapeHtml(e.title)}</td><td style=\"padding:5px;\">${escapeHtml(e.category)}</td><td style=\"padding:5px;\">${formatDateTime(e.dateIso)}</td><td style=\"padding:5px; text-align:right;\">${String.format(Locale.US, "%.2f", e.vatAmount)}</td><td style=\"padding:5px; text-align:right;\"><b>${String.format(Locale.US, "%.2f", e.amount)}</b></td></tr>"
+                "<tr style=\"border-top:1px solid #cbd5e1;\"><td style=\"padding:5px;\">${escapeHtml(e.title)}</td><td style=\"padding:5px;\">${escapeHtml(e.category)}</td><td style=\"padding:5px;\">${formatDateTime(e.dateIso, e.createdAtMillis)}</td><td style=\"padding:5px; text-align:right;\">${String.format(Locale.US, "%.2f", e.vatAmount)}</td><td style=\"padding:5px; text-align:right;\"><b>${String.format(Locale.US, "%.2f", e.amount)}</b></td></tr>"
             }
         }
 

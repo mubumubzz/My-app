@@ -1,6 +1,7 @@
 package com.example.data
 
 import android.content.Context
+import android.util.LruCache
 import com.example.util.AppAccessLogStore
 import com.example.util.AtelierPrintManager
 import com.example.util.BackupSummary
@@ -15,7 +16,9 @@ import com.example.util.SketchAndImageUtils
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.Types
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -59,23 +62,50 @@ class AtelierRepository(
     val retailSales: Flow<List<RetailSaleEntity>> = dao.observeRetailSales()
     val expenses: Flow<List<ExpenseEntity>> = dao.observeExpenses()
 
+    private val abayaParseCache = object : LruCache<String, List<BespokeAbayaItem>>(256) {}
+    private val cartParseCache = object : LruCache<String, List<RetailCartItem>>(256) {}
+
     fun parseAbayas(json: String): List<BespokeAbayaItem> {
-        return runCatching { abayaListAdapter.fromJson(json).orEmpty() }.getOrDefault(emptyList())
+        if (json.isBlank() || json == "[]") return emptyList()
+        synchronized(abayaParseCache) {
+            abayaParseCache.get(json)?.let { return it }
+        }
+        val parsed = runCatching { abayaListAdapter.fromJson(json).orEmpty() }.getOrDefault(emptyList())
+        synchronized(abayaParseCache) {
+            abayaParseCache.put(json, parsed)
+        }
+        return parsed
     }
 
     fun serializeAbayas(list: List<BespokeAbayaItem>): String {
-        return abayaListAdapter.toJson(list)
+        val json = abayaListAdapter.toJson(list)
+        synchronized(abayaParseCache) {
+            abayaParseCache.put(json, list)
+        }
+        return json
     }
 
     fun parseCartItems(json: String): List<RetailCartItem> {
-        return runCatching { cartListAdapter.fromJson(json).orEmpty() }.getOrDefault(emptyList())
+        if (json.isBlank() || json == "[]") return emptyList()
+        synchronized(cartParseCache) {
+            cartParseCache.get(json)?.let { return it }
+        }
+        val parsed = runCatching { cartListAdapter.fromJson(json).orEmpty() }.getOrDefault(emptyList())
+        synchronized(cartParseCache) {
+            cartParseCache.put(json, parsed)
+        }
+        return parsed
     }
 
     fun serializeCartItems(list: List<RetailCartItem>): String {
-        return cartListAdapter.toJson(list)
+        val json = cartListAdapter.toJson(list)
+        synchronized(cartParseCache) {
+            cartParseCache.put(json, list)
+        }
+        return json
     }
 
-    suspend fun ensureSeeded() {
+    suspend fun ensureSeeded() = withContext(Dispatchers.IO) {
         if (dao.getShopSettings() == null) {
             dao.upsertShopSettings(ShopSettingsEntity())
         }
@@ -143,45 +173,49 @@ class AtelierRepository(
         }
     }
 
-    suspend fun saveShopSettings(settings: ShopSettingsEntity) {
+    suspend fun saveShopSettings(settings: ShopSettingsEntity) = withContext(Dispatchers.IO) {
         dao.upsertShopSettings(settings)
     }
 
-    suspend fun setActiveStaff(staffId: String) {
+    suspend fun setActiveStaff(staffId: String) = withContext(Dispatchers.IO) {
         val current = dao.getShopSettings() ?: ShopSettingsEntity()
         dao.upsertShopSettings(current.copy(activeStaffId = staffId))
     }
 
-    suspend fun saveStaff(staff: StaffEntity) = dao.upsertStaff(staff)
+    suspend fun saveStaff(staff: StaffEntity) = withContext(Dispatchers.IO) { dao.upsertStaff(staff) }
 
-    suspend fun deleteStaff(id: String) = dao.deleteStaffById(id)
+    suspend fun deleteStaff(id: String) = withContext(Dispatchers.IO) { dao.deleteStaffById(id) }
 
-    suspend fun saveTailor(tailor: TailorEntity) = dao.upsertTailor(tailor)
+    suspend fun saveTailor(tailor: TailorEntity) = withContext(Dispatchers.IO) { dao.upsertTailor(tailor) }
 
-    suspend fun deleteTailor(id: String) = dao.deleteTailorById(id)
+    suspend fun deleteTailor(id: String) = withContext(Dispatchers.IO) { dao.deleteTailorById(id) }
 
-    suspend fun saveCategory(category: CategoryEntity) = dao.upsertCategory(category)
+    suspend fun saveCategory(category: CategoryEntity) = withContext(Dispatchers.IO) { dao.upsertCategory(category) }
 
-    suspend fun deleteCategory(id: String) = dao.deleteCategoryById(id)
+    suspend fun deleteCategory(id: String) = withContext(Dispatchers.IO) { dao.deleteCategoryById(id) }
 
-    suspend fun saveProduct(product: ProductEntity) = dao.upsertProduct(product)
+    suspend fun saveProduct(product: ProductEntity) = withContext(Dispatchers.IO) { dao.upsertProduct(product) }
 
-    suspend fun buildExportHtml(): String = HtmlReplicaExporter.buildExportHtml(context, dao, this)
+    suspend fun buildExportHtml(): String = withContext(Dispatchers.IO) {
+        HtmlReplicaExporter.buildExportHtml(context, dao, this@AtelierRepository)
+    }
 
-    suspend fun exportFullBackupJson(): String =
-        FullBackupManager.exportFullBackupJson(context, dao, this)
+    suspend fun exportFullBackupJson(): String = withContext(Dispatchers.IO) {
+        FullBackupManager.exportFullBackupJson(context, dao, this@AtelierRepository)
+    }
 
     fun inspectBackupJson(rawJson: String): Result<BackupSummary> =
         FullBackupManager.inspectBackupJson(rawJson)
 
-    suspend fun restoreFullBackupJson(rawJson: String): Result<BackupSummary> =
+    suspend fun restoreFullBackupJson(rawJson: String): Result<BackupSummary> = withContext(Dispatchers.IO) {
         FullBackupManager.restoreFromBackupJson(
             context = context,
             db = AppDatabase.getInstance(context),
             dao = dao,
-            repo = this,
+            repo = this@AtelierRepository,
             rawJson = rawJson
         )
+    }
 
     private fun buildExpensePayload(expense: ExpenseEntity): Map<String, Any?> = mapOf(
         "type" to "EXPENSE",
@@ -196,12 +230,12 @@ class AtelierRepository(
         "staff" to expense.staff
     )
 
-    suspend fun addExpense(expense: ExpenseEntity, webhookUrl: String): Result<Unit> {
+    suspend fun addExpense(expense: ExpenseEntity, webhookUrl: String): Result<Unit> = withContext(Dispatchers.IO) {
         dao.upsertExpense(expense)
-        return cloudSync.pushPayloadDetailed(webhookUrl, buildExpensePayload(expense))
+        cloudSync.pushPayloadDetailed(webhookUrl, buildExpensePayload(expense))
     }
 
-    suspend fun deleteExpense(id: String, webhookUrl: String) {
+    suspend fun deleteExpense(id: String, webhookUrl: String) = withContext(Dispatchers.IO) {
         dao.deleteExpenseById(id)
         val entry = DeletedBillEntity(
             billId = id.uppercase(),
@@ -260,14 +294,14 @@ class AtelierRepository(
         sale: RetailSaleEntity,
         cartItems: List<RetailCartItem>,
         webhookUrl: String
-    ): Result<Unit> {
+    ): Result<Unit> = withContext(Dispatchers.IO) {
         dao.upsertRetailSale(sale)
         val products = dao.getProductsOnce()
         for (item in cartItems) {
             val prod = products.firstOrNull { it.id == item.productId } ?: continue
             dao.upsertProduct(prod.copy(stock = (prod.stock - item.qty).coerceAtLeast(0)))
         }
-        return cloudSync.pushPayloadDetailed(webhookUrl, buildPosSalePayload(sale, cartItems))
+        cloudSync.pushPayloadDetailed(webhookUrl, buildPosSalePayload(sale, cartItems))
     }
 
     suspend fun refundRetailSale(
@@ -275,7 +309,7 @@ class AtelierRepository(
         reason: String,
         refundedDateIso: String,
         webhookUrl: String
-    ): RetailSaleEntity {
+    ): RetailSaleEntity = withContext(Dispatchers.IO) {
         val alreadyRefunded = sale.status == "Refunded"
         val updated = sale.copy(
             status = "Refunded",
@@ -303,10 +337,10 @@ class AtelierRepository(
                 "refundedDate" to refundedDateIso
             )
         )
-        return updated
+        updated
     }
 
-    suspend fun deleteRetailSale(sale: RetailSaleEntity, webhookUrl: String) {
+    suspend fun deleteRetailSale(sale: RetailSaleEntity, webhookUrl: String) = withContext(Dispatchers.IO) {
         if (sale.status != "Refunded") {
             val cartItems = parseCartItems(sale.itemsJson)
             val products = dao.getProductsOnce()
@@ -467,7 +501,7 @@ class AtelierRepository(
         nextTailorPointer: Int,
         webhookUrl: String,
         nextOrderNumber: Int? = null
-    ): Result<Unit> {
+    ): Result<Unit> = withContext(Dispatchers.IO) {
         val currentSettings = dao.getShopSettings() ?: ShopSettingsEntity()
         dao.upsertShopSettings(
             currentSettings.copy(
@@ -478,10 +512,10 @@ class AtelierRepository(
         dao.deleteDeletedBillById(order.invoiceNo)
         ResurrectedBillStore.markCreated(context, order.invoiceNo, order.createdAtMillis)
         dao.upsertOrder(order)
-        return cloudSync.pushPayloadDetailed(webhookUrl, buildBespokeOrderPayload(order, abayas))
+        cloudSync.pushPayloadDetailed(webhookUrl, buildBespokeOrderPayload(order, abayas))
     }
 
-    suspend fun updateOrderStatus(order: OrderEntity, newStatus: String, webhookUrl: String) {
+    suspend fun updateOrderStatus(order: OrderEntity, newStatus: String, webhookUrl: String) = withContext(Dispatchers.IO) {
         val updated = order.copy(status = newStatus)
         dao.upsertOrder(updated)
         cloudSync.pushPayloadDetailed(
@@ -500,7 +534,7 @@ class AtelierRepository(
         paymentMode: String,
         deliveredDateIso: String,
         webhookUrl: String
-    ): OrderEntity {
+    ): OrderEntity = withContext(Dispatchers.IO) {
         val updated = order.copy(
             status = OrderStatus.DELIVERED,
             deliveredDateIso = deliveredDateIso,
@@ -521,7 +555,7 @@ class AtelierRepository(
                 "paymentMode" to paymentMode
             )
         )
-        return updated
+        updated
     }
 
     suspend fun refundBespokeOrder(
@@ -530,7 +564,7 @@ class AtelierRepository(
         reason: String,
         refundedDateIso: String,
         webhookUrl: String
-    ): OrderEntity {
+    ): OrderEntity = withContext(Dispatchers.IO) {
         val updated = order.copy(
             status = OrderStatus.REFUNDED,
             balanceDue = 0.0,
@@ -550,10 +584,10 @@ class AtelierRepository(
                 "refundedDate" to refundedDateIso
             )
         )
-        return updated
+        updated
     }
 
-    suspend fun deleteBespokeOrder(order: OrderEntity, webhookUrl: String) {
+    suspend fun deleteBespokeOrder(order: OrderEntity, webhookUrl: String) = withContext(Dispatchers.IO) {
         dao.deleteOrderByInvoiceNo(order.invoiceNo)
         ResurrectedBillStore.clear(context, order.invoiceNo)
         val entry = DeletedBillEntity(
@@ -757,9 +791,9 @@ class AtelierRepository(
     suspend fun syncCloudOrders(
         webhookUrl: String,
         pushLocalBackup: Boolean = true
-    ): Result<CloudSyncOutcome> {
+    ): Result<CloudSyncOutcome> = withContext(Dispatchers.IO) {
         val result = cloudSync.pullSnapshot(webhookUrl)
-        return result.map { snapshot ->
+        result.map { snapshot ->
             val deletedEntries = dao.getDeletedBillsOnce().associateBy { it.billId.uppercase() }.toMutableMap()
 
             // 1. Apply remote deletions locally (skipping if local order was created/resurrected more recently)
@@ -831,9 +865,10 @@ class AtelierRepository(
                 }
             }
 
-            // 3. Merge cloud bespoke orders into local DB
+            // 3. Merge cloud bespoke orders into local DB (only upsert actually new/changed rows)
             val currentOrders = dao.getOrdersOnce()
             val existingOrders = currentOrders.associateBy { it.invoiceNo.uppercase() }.toMutableMap()
+            val ordersToUpsert = mutableListOf<OrderEntity>()
             val newActiveOrders = mutableListOf<OrderEntity>()
             var pulledNewCount = 0
 
@@ -881,6 +916,7 @@ class AtelierRepository(
                         refundedDateIso = c.refundedDateIso
                     )
                     existingOrders[key] = newOrder
+                    ordersToUpsert.add(newOrder)
                     pulledNewCount++
                     if (newOrder.status == OrderStatus.IN_CUTTING || newOrder.status == OrderStatus.IN_STITCHING) {
                         newActiveOrders.add(newOrder)
@@ -902,7 +938,7 @@ class AtelierRepository(
                         ex.createdAtMillis > 0L -> ex.createdAtMillis
                         else -> createdMillis
                     }
-                    existingOrders[key] = ex.copy(
+                    val mergedOrder = ex.copy(
                         status = mergedStatus,
                         createdAtMillis = resolvedCreatedMillis,
                         advancePaid = if (isDelivered) ex.grossTotal else ex.advancePaid,
@@ -914,14 +950,19 @@ class AtelierRepository(
                         refundedDateIso = ex.refundedDateIso ?: c.refundedDateIso,
                         abayasJson = mergedAbayasJson
                     )
+                    if (mergedOrder != ex) {
+                        existingOrders[key] = mergedOrder
+                        ordersToUpsert.add(mergedOrder)
+                    }
                 }
             }
-            if (existingOrders.isNotEmpty()) {
-                dao.upsertAllOrders(existingOrders.values.toList())
+            if (ordersToUpsert.isNotEmpty()) {
+                dao.upsertAllOrders(ordersToUpsert)
             }
 
-            // 4. Merge cloud POS sales into local DB
+            // 4. Merge cloud POS sales into local DB (only upsert new/changed rows)
             val existingSales = dao.getRetailSalesOnce().associateBy { it.receiptNo.uppercase() }.toMutableMap()
+            val salesToUpsert = mutableListOf<RetailSaleEntity>()
             val cloudSalesByKey = snapshot.retailSales.associateBy { it.receiptNo.uppercase() }
             for (cs in snapshot.retailSales) {
                 val key = cs.receiptNo.uppercase()
@@ -948,22 +989,26 @@ class AtelierRepository(
                         refundedDateIso = cs.refundedDateIso
                     )
                     existingSales[key] = newSale
+                    salesToUpsert.add(newSale)
                     pulledNewCount++
                 } else if (cs.status == "Refunded" && ex.status != "Refunded") {
-                    existingSales[key] = ex.copy(
+                    val refundedSale = ex.copy(
                         status = "Refunded",
                         refundAmount = if (cs.refundAmount > 0.0) cs.refundAmount else ex.grossTotal,
                         refundReason = cs.refundReason ?: ex.refundReason,
                         refundedDateIso = cs.refundedDateIso ?: ex.refundedDateIso
                     )
+                    existingSales[key] = refundedSale
+                    salesToUpsert.add(refundedSale)
                 }
             }
-            if (existingSales.isNotEmpty()) {
-                dao.upsertAllRetailSales(existingSales.values.toList())
+            if (salesToUpsert.isNotEmpty()) {
+                dao.upsertAllRetailSales(salesToUpsert)
             }
 
-            // 5. Merge cloud Expenses into local DB
+            // 5. Merge cloud Expenses into local DB (only upsert new rows)
             val existingExpenses = dao.getExpensesOnce().associateBy { it.id.uppercase() }.toMutableMap()
+            val expensesToUpsert = mutableListOf<ExpenseEntity>()
             val cloudExpensesByKey = snapshot.expenses.associateBy { it.id.uppercase() }
             for (ce in snapshot.expenses) {
                 val key = ce.id.uppercase()
@@ -973,7 +1018,7 @@ class AtelierRepository(
                     continue
                 }
                 if (existingExpenses[key] == null) {
-                    existingExpenses[key] = ExpenseEntity(
+                    val newExp = ExpenseEntity(
                         id = ce.id,
                         title = ce.title,
                         category = ce.category,
@@ -985,11 +1030,13 @@ class AtelierRepository(
                         dateIso = ce.dateIso.ifEmpty { "2026-01-01T00:00:00" },
                         createdAtMillis = parseIsoMillis(ce.dateIso).takeIf { it > 0L } ?: System.currentTimeMillis()
                     )
+                    existingExpenses[key] = newExp
+                    expensesToUpsert.add(newExp)
                     pulledNewCount++
                 }
             }
-            if (existingExpenses.isNotEmpty()) {
-                dao.upsertAllExpenses(existingExpenses.values.toList())
+            if (expensesToUpsert.isNotEmpty()) {
+                dao.upsertAllExpenses(expensesToUpsert)
             }
 
             // 6. Auto-backup local orders (and drawings), POS sales, and expenses missing from Google Sheets
@@ -1156,7 +1203,7 @@ class AtelierRepository(
         }
     }
 
-    suspend fun pushCashSession(webhookUrl: String, session: CashSessionRecord): Result<Unit> {
+    suspend fun pushCashSession(webhookUrl: String, session: CashSessionRecord): Result<Unit> = withContext(Dispatchers.IO) {
         val payload = mapOf(
             "type" to "CASH_SESSION",
             "id" to session.id,
@@ -1173,10 +1220,10 @@ class AtelierRepository(
             "status" to session.status,
             "date" to AtelierPrintManager.currentIsoTimestamp()
         )
-        return cloudSync.pushPayloadDetailed(webhookUrl, payload)
+        cloudSync.pushPayloadDetailed(webhookUrl, payload)
     }
 
-    suspend fun pushCustomerCall(webhookUrl: String, call: CustomerCallRecord): Result<Unit> {
+    suspend fun pushCustomerCall(webhookUrl: String, call: CustomerCallRecord): Result<Unit> = withContext(Dispatchers.IO) {
         val payload = mapOf(
             "type" to "CUSTOMER_CALL_LOG",
             "id" to call.id,
@@ -1189,10 +1236,10 @@ class AtelierRepository(
             "dateTimeDisplay" to call.dateTimeDisplay,
             "date" to AtelierPrintManager.currentIsoTimestamp()
         )
-        return cloudSync.pushPayloadDetailed(webhookUrl, payload)
+        cloudSync.pushPayloadDetailed(webhookUrl, payload)
     }
 
-    suspend fun pushAppOpened(webhookUrl: String, access: AppAccessRecord): Result<Unit> {
+    suspend fun pushAppOpened(webhookUrl: String, access: AppAccessRecord): Result<Unit> = withContext(Dispatchers.IO) {
         val payload = mapOf(
             "type" to "APP_OPENED",
             "id" to access.id,
@@ -1203,10 +1250,10 @@ class AtelierRepository(
             "dateTimeDisplay" to access.dateTimeDisplay,
             "date" to AtelierPrintManager.currentIsoTimestamp()
         )
-        return cloudSync.pushPayloadDetailed(webhookUrl, payload)
+        cloudSync.pushPayloadDetailed(webhookUrl, payload)
     }
 
-    suspend fun pushIntercomCall(webhookUrl: String, call: IntercomCallDto): Result<Unit> {
+    suspend fun pushIntercomCall(webhookUrl: String, call: IntercomCallDto): Result<Unit> = withContext(Dispatchers.IO) {
         val payload = mapOf(
             "type" to if (call.isReply) "INTERCOM_REPLY" else "INTERCOM_CALL",
             "id" to call.id,
@@ -1221,7 +1268,7 @@ class AtelierRepository(
             "date" to call.dateIso,
             "isReply" to call.isReply
         )
-        return cloudSync.pushPayloadDetailed(webhookUrl, payload)
+        cloudSync.pushPayloadDetailed(webhookUrl, payload)
     }
 
     private fun parseIsoMillis(iso: String): Long {

@@ -754,6 +754,8 @@
       retailSales: [],
       expenses: [],
       deletedBills: [],
+      deletedBillTimes: {},
+      resurrectedBills: {},
       intercomCalls: [],
       intercomPhones: {},
       weeklyReminders: {},
@@ -796,6 +798,13 @@
       });
     }
     if (!state.weeklyReminders || typeof state.weeklyReminders !== 'object') state.weeklyReminders = {};
+    if (!state.deletedBillTimes || typeof state.deletedBillTimes !== 'object') state.deletedBillTimes = {};
+    if (!state.resurrectedBills || typeof state.resurrectedBills !== 'object') state.resurrectedBills = {};
+    if (Array.isArray(state.orders)) {
+      state.orders.forEach(o => {
+        if (o && typeof o === 'object') o.status = normalizeOrderStatus(o.status);
+      });
+    }
     const tickSet = new Set(DEFAULT_WORK_TICKS);
     if (Array.isArray(state.workTickOptions)) {
       state.workTickOptions.forEach(t => {
@@ -816,8 +825,19 @@
     return state;
   }
 
+  function normalizeOrderStatus(st) {
+    const clean = String(st || '').trim();
+    const low = clean.toLowerCase();
+    if (!clean || low === 'in cutting') return 'In Cutting';
+    if (low === 'in stitching') return 'In Stitching';
+    if (low === 'ready pickup' || low === 'ready for dispatch') return 'Ready Pickup';
+    if (low === 'delivered') return 'Delivered';
+    if (low === 'refunded') return 'Refunded';
+    return clean;
+  }
+
   function statusRank(st) {
-    switch (String(st || '').trim()) {
+    switch (normalizeOrderStatus(st)) {
       case 'In Cutting': return 1;
       case 'In Stitching': return 2;
       case 'Ready Pickup': return 3;
@@ -1030,6 +1050,8 @@
           retailSales: Array.isArray(parsed.retailSales) ? parsed.retailSales : [],
           expenses: Array.isArray(parsed.expenses) ? parsed.expenses : [],
           deletedBills: Array.isArray(parsed.deletedBills) ? parsed.deletedBills : [],
+          deletedBillTimes: (parsed.deletedBillTimes && typeof parsed.deletedBillTimes === 'object') ? parsed.deletedBillTimes : {},
+          resurrectedBills: (parsed.resurrectedBills && typeof parsed.resurrectedBills === 'object') ? parsed.resurrectedBills : {},
           intercomCalls: Array.isArray(parsed.intercomCalls) ? parsed.intercomCalls : [],
           intercomPhones: (parsed.intercomPhones && typeof parsed.intercomPhones === 'object') ? parsed.intercomPhones : {},
           weeklyReminders: (parsed.weeklyReminders && typeof parsed.weeklyReminders === 'object') ? parsed.weeklyReminders : {},
@@ -1053,7 +1075,41 @@
   }
 
   function saveState() {
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(db)); } catch (e) {}
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(db));
+    } catch (e) {
+      try {
+        const compact = JSON.parse(JSON.stringify(db));
+        if (Array.isArray(compact.orders)) {
+          for (let pass = 0; pass < 2; pass++) {
+            for (let idx = compact.orders.length - 1; idx >= 0; idx--) {
+              const ord = compact.orders[idx];
+              const isCompleted = ord.status === 'Delivered' || ord.status === 'Refunded';
+              if (pass === 0 && !isCompleted) continue;
+              if (Array.isArray(ord.abayas)) {
+                ord.abayas = ord.abayas.map(ab => ({
+                  ...ab,
+                  additionalPhotosDataUris: [],
+                  workPhotoDataUri: '',
+                  photoDataUri: pass === 0 ? '' : '',
+                  sketchBaseDataUri: '',
+                  modelPenDataUri: '',
+                  extraPenDataUri: '',
+                  shawlPenDataUri: '',
+                  modelFlatDataUri: pass === 1 && idx > 5 ? '' : (ab.modelFlatDataUri || ''),
+                  extraFlatDataUri: pass === 1 && idx > 5 ? '' : (ab.extraFlatDataUri || ''),
+                  shawlFlatDataUri: pass === 1 && idx > 5 ? '' : (ab.shawlFlatDataUri || '')
+                }));
+              }
+            }
+            try {
+              localStorage.setItem(STORAGE_KEY, JSON.stringify(compact));
+              return;
+            } catch (_) {}
+          }
+        }
+      } catch (_) {}
+    }
   }
 
   function esc(str) {
@@ -2760,6 +2816,9 @@
         : (Array.isArray(data?.orders) ? data.orders : (Array.isArray(data?.rows) ? data.rows : (Array.isArray(data?.data) ? data.data : [])));
 
       const deletedSet = new Set((Array.isArray(db.deletedBills) ? db.deletedBills : []).map(normalizeBillKey).filter(Boolean));
+      const deletedTimeMap = { ...(db.deletedBillTimes && typeof db.deletedBillTimes === 'object' ? db.deletedBillTimes : {}) };
+      const resurrectedMap = { ...(db.resurrectedBills && typeof db.resurrectedBills === 'object' ? db.resurrectedBills : {}) };
+      const cloudOrderKeys = new Set();
       const prevOrderKeys = new Set(db.orders.map(o => normalizeBillKey(o.invoiceNo)).filter(Boolean));
       const ordersMap = new Map(db.orders.map(o => [normalizeBillKey(o.invoiceNo), o]));
       const salesMap = new Map(db.retailSales.map(s => [normalizeBillKey(s.receiptNo), s]));
@@ -2768,6 +2827,12 @@
       const callLogsMap = new Map((db.callLogs || []).map(c => [String(c.id || ((c.calledAtMillis || 0) + '_' + c.mobile)), c]));
       const accessLogsMap = new Map((db.appAccessLogs || []).map(a => [String(a.id || ('open_' + a.openedAtMillis)), a]));
       const remoteCashList = [];
+      const parseCloudTs = (raw) => {
+        const n = Number(raw);
+        if (n > 0) return n;
+        const p = Date.parse(String(raw || ''));
+        return isNaN(p) ? 0 : p;
+      };
 
       // Fold oldest -> newest matching CloudSyncService.kt
       for (let i = rows.length - 1; i >= 0; i--) {
@@ -2858,12 +2923,21 @@
           const rawId = String(obj.billId || obj.invoiceNo || obj.receiptNo || obj.id || obj.expenseId || '').replace(/^#/, '').trim();
           const key = rawId.toUpperCase();
           if (!key) continue;
-          deletedSet.add(key);
+          const remoteDelTs = parseCloudTs(obj.deletedAtMillis) || parseCloudTs(obj.deletedAt || obj.date);
           if (billType === 'POS' || (!billType && key.startsWith('POS-'))) {
+            deletedSet.add(key);
             salesMap.delete(key);
           } else if (billType === 'EXPENSE' || (!billType && key.startsWith('EXP_'))) {
+            deletedSet.add(key);
             expMap.delete(key);
           } else {
+            const exOrd = ordersMap.get(key);
+            const localTs = Math.max(Number(exOrd?.createdAtMillis) || 0, Number(resurrectedMap[key]) || 0);
+            if (exOrd && localTs > remoteDelTs && (remoteDelTs > 0 || (Date.now() - localTs) < 3600000)) {
+              continue;
+            }
+            deletedSet.add(key);
+            deletedTimeMap[key] = Math.max(Number(deletedTimeMap[key]) || 0, remoteDelTs || Date.now());
             ordersMap.delete(key);
           }
           continue;
@@ -2937,8 +3011,9 @@
 
         if (type === 'STATUS_UPDATE') {
           const cur = ordersMap.get(key);
-          if (cur && statusRank(obj.status) >= statusRank(cur.status)) {
-            cur.status = obj.status || cur.status;
+          const nextSt = normalizeOrderStatus(obj.status || '');
+          if (cur && nextSt && statusRank(nextSt) >= statusRank(cur.status)) {
+            cur.status = nextSt;
             cur.abayas = (cur.abayas || []).map(a => ({ ...a, status: cur.status }));
           }
           continue;
@@ -2973,7 +3048,17 @@
           continue;
         }
 
-        if (deletedSet.has(key)) continue;
+        cloudOrderKeys.add(key);
+        const cloudCreatedMs = parseCloudTs(obj.createdAtMillis) || parseCloudTs(obj.date || obj.createdAt);
+        if (deletedSet.has(key)) {
+          const knownDelTs = Number(deletedTimeMap[key]) || 0;
+          if (knownDelTs > 0 && cloudCreatedMs > 0 && cloudCreatedMs < knownDelTs) {
+            continue;
+          }
+          deletedSet.delete(key);
+          delete deletedTimeMap[key];
+          if (cloudCreatedMs > 0) resurrectedMap[key] = cloudCreatedMs;
+        }
         const existing = ordersMap.get(key);
         const grossRaw = obj.grossTotal !== undefined ? Number(obj.grossTotal) : (obj.totalAmount !== undefined ? Number(obj.totalAmount) : NaN);
         const rawAbayas = parseJsonArrayField(obj.abayasData).length
@@ -2993,8 +3078,8 @@
           ? round2(Number(obj.vat) || 0)
           : round2(gross - net);
 
-        const cloudStatus = obj.status || existing?.status || 'In Cutting';
-        const mergedStatus = existing && statusRank(existing.status) > statusRank(cloudStatus) ? existing.status : cloudStatus;
+        const cloudStatus = normalizeOrderStatus(obj.status || existing?.status || 'In Cutting');
+        const mergedStatus = existing && statusRank(existing.status) > statusRank(cloudStatus) ? normalizeOrderStatus(existing.status) : cloudStatus;
         const adv = mergedStatus === 'Delivered' ? gross : (mergedStatus === 'Refunded' ? 0 : (obj.advancePaid !== undefined ? (Number(obj.advancePaid) || 0) : (existing?.advancePaid || 0)));
         const bal = (mergedStatus === 'Delivered' || mergedStatus === 'Refunded')
           ? 0
@@ -3088,6 +3173,8 @@
       }
 
       db.deletedBills = [...deletedSet];
+      db.deletedBillTimes = deletedTimeMap;
+      db.resurrectedBills = resurrectedMap;
       db.orders = [...ordersMap.values()].sort(compareOrdersNewestFirst);
       db.retailSales = [...salesMap.values()].sort((a, b) => (b.createdAtMillis || 0) - (a.createdAtMillis || 0));
       db.expenses = [...expMap.values()].sort((a, b) => (b.createdAtMillis || 0) - (a.createdAtMillis || 0));
@@ -3143,6 +3230,19 @@
         toast('New KOT Order: ' + alertMsg);
       }
       hasCompletedInitialCloudSync = true;
+
+      // Retry pushing any local orders missing from Google Sheets
+      const unpushedOrders = db.orders.filter(o => {
+        const k = normalizeBillKey(o.invoiceNo);
+        return k && !deletedSet.has(k) && !cloudOrderKeys.has(k);
+      });
+      if (unpushedOrders.length > 0) {
+        (async () => {
+          for (const uo of unpushedOrders.slice(0, 6)) {
+            await postCloudPayload(orderToCloudPayload(uo));
+          }
+        })();
+      }
 
       db.cloudSync = {
         status: `Synced ${db.orders.length} orders, ${db.retailSales.length} POS bills`,
@@ -3611,6 +3711,7 @@
 
   // ==================== 2. BESPOKE TAILORING ====================
   function renderBespoke(container) {
+    Object.keys(activePadCommitters).forEach(k => delete activePadCommitters[k]);
     const gross = round2(bespokeDraft.abayas.reduce((s, a) => s + (Number(a.price) || 0), 0));
     const net = round2(gross / 1.05);
     const vat = round2(gross - net);
@@ -7164,8 +7265,22 @@
         finalSettlementPaid: 0,
         abayas: bespokeDraft.abayas.map(a => ({ ...a }))
       };
+      const subKey = normalizeBillKey(seqInv);
+      if (Array.isArray(db.deletedBills)) {
+        db.deletedBills = db.deletedBills.filter(k => normalizeBillKey(k) !== subKey);
+      }
+      if (db.deletedBillTimes && typeof db.deletedBillTimes === 'object') {
+        delete db.deletedBillTimes[subKey];
+      }
+      if (!db.resurrectedBills || typeof db.resurrectedBills !== 'object') db.resurrectedBills = {};
+      db.resurrectedBills[subKey] = order.createdAtMillis;
       db.orders.unshift(order);
       db.orders.sort(compareOrdersNewestFirst);
+      ordersSearch = '';
+      ordersFilter = 'All';
+      ordersSubTab = 'orders';
+      kotSearch = '';
+      kotFilter = 'Active';
       const numSubmitted = extractBillSeq(seqInv);
       const nextNum = numSubmitted > 0
         ? Math.max(resolveNextOrderNumber(), numSubmitted + 1)
@@ -7286,11 +7401,26 @@
       if (idx < 0) return;
       const o = db.orders[idx];
       if (!confirm(`Permanently DELETE Order #${o.invoiceNo}?`)) return;
+      const delKey = normalizeBillKey(o.invoiceNo);
+      const delTs = Date.now();
       if (!Array.isArray(db.deletedBills)) db.deletedBills = [];
-      db.deletedBills.push(normalizeBillKey(o.invoiceNo));
+      if (!db.deletedBills.map(normalizeBillKey).includes(delKey)) {
+        db.deletedBills.push(delKey);
+      }
+      if (!db.deletedBillTimes || typeof db.deletedBillTimes !== 'object') db.deletedBillTimes = {};
+      db.deletedBillTimes[delKey] = delTs;
+      if (db.resurrectedBills && typeof db.resurrectedBills === 'object') {
+        delete db.resurrectedBills[delKey];
+      }
       db.orders.splice(idx, 1);
       saveState(); renderApp();
-      postCloudPayload({ type: 'BILL_DELETED', billType: 'BESPOKE', billId: o.invoiceNo, invoiceNo: o.invoiceNo });
+      postCloudPayload({
+        type: 'BILL_DELETED',
+        billType: 'BESPOKE',
+        billId: o.invoiceNo,
+        invoiceNo: o.invoiceNo,
+        deletedAtMillis: delTs
+      });
       toast('Order #' + o.invoiceNo + ' deleted');
     },
     toggleTheme() {

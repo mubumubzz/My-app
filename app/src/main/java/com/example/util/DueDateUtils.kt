@@ -593,6 +593,65 @@ object OrderAdvancePaymentStore {
     }
 }
 
+object ResurrectedBillStore {
+    private const val PREF_NAME = "kifaf_resurrected_bills"
+    private const val KEY_MAP = "resurrected_times_json"
+
+    private fun readMap(context: Context): MutableMap<String, Long> {
+        val raw = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_MAP, null).orEmpty()
+        val out = mutableMapOf<String, Long>()
+        if (raw.isNotBlank()) {
+            runCatching {
+                val obj = JSONObject(raw)
+                obj.keys().forEach { k ->
+                    val v = obj.optLong(k, 0L)
+                    if (v > 0L) out[k.trim().uppercase()] = v
+                }
+            }
+        }
+        return out
+    }
+
+    private fun saveMap(context: Context, map: Map<String, Long>) {
+        val obj = JSONObject()
+        map.entries.sortedByDescending { it.value }.take(300).forEach { (k, v) ->
+            obj.put(k, v)
+        }
+        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_MAP, obj.toString())
+            .apply()
+    }
+
+    fun markCreated(context: Context, invoiceNo: String, createdAtMillis: Long) {
+        val key = invoiceNo.removePrefix("#").trim().uppercase()
+        if (key.isEmpty()) return
+        val ts = if (createdAtMillis > 0L) createdAtMillis else System.currentTimeMillis()
+        val map = readMap(context)
+        val prev = map[key] ?: 0L
+        if (ts >= prev) {
+            map[key] = ts
+            saveMap(context, map)
+        }
+    }
+
+    fun getCreatedAt(context: Context, invoiceNo: String): Long {
+        val key = invoiceNo.removePrefix("#").trim().uppercase()
+        if (key.isEmpty()) return 0L
+        return readMap(context)[key] ?: 0L
+    }
+
+    fun clear(context: Context, invoiceNo: String) {
+        val key = invoiceNo.removePrefix("#").trim().uppercase()
+        if (key.isEmpty()) return
+        val map = readMap(context)
+        if (map.remove(key) != null) {
+            saveMap(context, map)
+        }
+    }
+}
+
 object CashDrawerStore {
     private const val PREF_NAME = "kifaf_cash_drawer_sessions"
     private const val KEY_SESSIONS = "cash_sessions_json"
@@ -1070,7 +1129,8 @@ object DueDateUtils {
                 }
                 val createdDayMs = startOfDayMillis(order.createdAtMillis)
                 val daysSinceCreated = kotlin.math.round((todayMs - createdDayMs).toDouble() / 86_400_000.0).toInt()
-                val isReadyUncollected = order.status == OrderStatus.READY_FOR_DISPATCH
+                val isReadyUncollected = order.status.equals(OrderStatus.READY_FOR_DISPATCH, ignoreCase = true) ||
+                    order.status.equals("Ready Pickup", ignoreCase = true)
 
                 val qualifies = daysPastDue >= 7 || (isReadyUncollected && daysSinceCreated >= 7)
                 if (!qualifies) return@mapNotNull null
@@ -1104,7 +1164,10 @@ object DueDateUtils {
         val pending = active.count { it.status != OrderStatus.DELIVERED }
         val inCutting = active.count { it.status == OrderStatus.IN_CUTTING }
         val inStitching = active.count { it.status == OrderStatus.IN_STITCHING }
-        val ready = active.count { it.status == OrderStatus.READY_FOR_DISPATCH }
+        val ready = active.count {
+            it.status.equals(OrderStatus.READY_FOR_DISPATCH, ignoreCase = true) ||
+                it.status.equals("Ready Pickup", ignoreCase = true)
+        }
 
         val pendingDueList = active
             .mapNotNull { evaluateOrderDue(it) }

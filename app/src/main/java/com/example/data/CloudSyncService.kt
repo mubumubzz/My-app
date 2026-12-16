@@ -21,6 +21,7 @@ data class CloudPullSnapshot(
     val deletedOrderIds: Set<String>,
     val deletedSaleIds: Set<String>,
     val deletedExpenseIds: Set<String>,
+    val deletedOrderTimestamps: Map<String, Long> = emptyMap(),
     val intercomCalls: List<IntercomCallDto> = emptyList(),
     val callLogs: List<CustomerCallRecord> = emptyList(),
     val appAccessLogs: List<AppAccessRecord> = emptyList(),
@@ -212,6 +213,7 @@ class CloudSyncService {
                     val deletedOrderIds = linkedSetOf<String>()
                     val deletedSaleIds = linkedSetOf<String>()
                     val deletedExpenseIds = linkedSetOf<String>()
+                    val deletedOrderTimestamps = mutableMapOf<String, Long>()
 
                     // Fold oldest -> newest so status updates, refunds, and deletions merge accurately
                     for (i in array.length() - 1 downTo 0) {
@@ -322,6 +324,10 @@ class CloudSyncService {
                                 .trim()
                             if (rawId.isEmpty()) continue
                             val key = rawId.uppercase()
+                            val delTs = obj.optLong("deletedAtMillis", 0L).let { explicitTs ->
+                                if (explicitTs > 0L) explicitTs
+                                else parseIsoMillisSafe(obj.optString("deletedAt").ifEmpty { obj.optString("date") })
+                            }
                             when (billType) {
                                 "POS" -> {
                                     byReceipt.remove(key)
@@ -334,6 +340,9 @@ class CloudSyncService {
                                 "BESPOKE" -> {
                                     byInvoice.remove(key)
                                     deletedOrderIds.add(key)
+                                    if (delTs > (deletedOrderTimestamps[key] ?: 0L)) {
+                                        deletedOrderTimestamps[key] = delTs
+                                    }
                                 }
                                 else -> {
                                     when {
@@ -348,6 +357,9 @@ class CloudSyncService {
                                         else -> {
                                             byInvoice.remove(key)
                                             deletedOrderIds.add(key)
+                                            if (delTs > (deletedOrderTimestamps[key] ?: 0L)) {
+                                                deletedOrderTimestamps[key] = delTs
+                                            }
                                         }
                                     }
                                 }
@@ -431,7 +443,9 @@ class CloudSyncService {
 
                         if (rowType == "STATUS_UPDATE") {
                             val existing = byInvoice[key] ?: continue
-                            val nextStatus = obj.optString("status", existing.status).ifEmpty { existing.status }
+                            val nextStatus = normalizeCloudOrderStatus(
+                                obj.optString("status", existing.status).ifEmpty { existing.status }
+                            )
                             byInvoice[key] = existing.copy(
                                 status = nextStatus,
                                 balanceDue = if (nextStatus == OrderStatus.DELIVERED || nextStatus == OrderStatus.REFUNDED) 0.0 else existing.balanceDue
@@ -465,7 +479,15 @@ class CloudSyncService {
                             continue
                         }
 
+                        val parsedCreatedMillis = obj.optLong("createdAtMillis", 0L).let {
+                            if (it > 0L) it else parseIsoMillisSafe(obj.optString("date").ifEmpty { obj.optString("createdAt") })
+                        }
+                        val prevDeletedTs = deletedOrderTimestamps[key] ?: 0L
+                        if (key in deletedOrderIds && prevDeletedTs > 0L && parsedCreatedMillis > 0L && parsedCreatedMillis < prevDeletedTs) {
+                            continue
+                        }
                         deletedOrderIds.remove(key)
+                        deletedOrderTimestamps.remove(key)
                         val existing = byInvoice[key]
                         val gross = optDoubleSafe(
                             obj,
@@ -475,15 +497,17 @@ class CloudSyncService {
                         val net = optDoubleSafe(obj, "netTotal", existing?.netTotal ?: (gross / 1.05))
                         val vat = optDoubleSafe(obj, "vat", existing?.vat ?: (gross - net))
                         val adv = optDoubleSafe(obj, "advancePaid", existing?.advancePaid ?: 0.0)
-                        val status = obj.optString("status", existing?.status ?: OrderStatus.IN_CUTTING)
-                            .ifEmpty { existing?.status ?: OrderStatus.IN_CUTTING }
+                        val status = normalizeCloudOrderStatus(
+                            obj.optString("status", existing?.status ?: OrderStatus.IN_CUTTING)
+                                .ifEmpty { existing?.status ?: OrderStatus.IN_CUTTING }
+                        )
                         val bal = if (status == OrderStatus.DELIVERED || status == OrderStatus.REFUNDED) 0.0
                         else if (obj.has("balanceDue")) optDoubleSafe(obj, "balanceDue", (gross - adv).coerceAtLeast(0.0))
                         else (gross - adv).coerceAtLeast(0.0)
 
                         val parsedAbayas = parseAbayasFromObj(obj).ifEmpty { existing?.abayas.orEmpty() }
                         val modelsSummary = obj.optString("models").ifEmpty { existing?.modelsSummary.orEmpty() }
-                        val parsedCreatedMillis = obj.optLong("createdAtMillis", existing?.createdAtMillis ?: 0L)
+                        val resolvedCreatedMillis = parsedCreatedMillis.takeIf { it > 0L } ?: (existing?.createdAtMillis ?: 0L)
 
                         byInvoice[key] = CloudOrderDto(
                             invoiceNo = inv,
@@ -515,7 +539,7 @@ class CloudSyncService {
                             refundReason = obj.optString("refundReason").ifEmpty { existing?.refundReason },
                             refundedDateIso = obj.optString("refundedDate").ifEmpty { existing?.refundedDateIso },
                             modelsSummary = modelsSummary,
-                            createdAtMillis = parsedCreatedMillis,
+                            createdAtMillis = resolvedCreatedMillis,
                             abayas = parsedAbayas
                         )
                     }
@@ -527,6 +551,7 @@ class CloudSyncService {
                         deletedOrderIds = deletedOrderIds,
                         deletedSaleIds = deletedSaleIds,
                         deletedExpenseIds = deletedExpenseIds,
+                        deletedOrderTimestamps = deletedOrderTimestamps,
                         intercomCalls = byIntercom.values.sortedByDescending { it.createdAtMillis }.take(30),
                         callLogs = byCallLogs.values.sortedByDescending { it.calledAtMillis }.take(300),
                         appAccessLogs = byAppAccess.values.sortedByDescending { it.openedAtMillis }.take(60),
@@ -535,6 +560,37 @@ class CloudSyncService {
                 }
             }
         }
+
+    private fun normalizeCloudOrderStatus(raw: String): String {
+        val clean = raw.trim()
+        return when {
+            clean.equals("Ready Pickup", ignoreCase = true) ||
+                clean.equals(OrderStatus.READY_FOR_DISPATCH, ignoreCase = true) -> OrderStatus.READY_FOR_DISPATCH
+            clean.equals(OrderStatus.IN_CUTTING, ignoreCase = true) -> OrderStatus.IN_CUTTING
+            clean.equals(OrderStatus.IN_STITCHING, ignoreCase = true) -> OrderStatus.IN_STITCHING
+            clean.equals(OrderStatus.DELIVERED, ignoreCase = true) -> OrderStatus.DELIVERED
+            clean.equals(OrderStatus.REFUNDED, ignoreCase = true) -> OrderStatus.REFUNDED
+            else -> clean.ifEmpty { OrderStatus.IN_CUTTING }
+        }
+    }
+
+    private fun parseIsoMillisSafe(raw: String): Long {
+        val clean = raw.trim()
+        if (clean.isEmpty()) return 0L
+        val formats = listOf(
+            "yyyy-MM-dd'T'HH:mm:ss.SSSX",
+            "yyyy-MM-dd'T'HH:mm:ssX",
+            "yyyy-MM-dd'T'HH:mm:ss",
+            "yyyy-MM-dd"
+        )
+        for (pattern in formats) {
+            val parsed = runCatching {
+                java.text.SimpleDateFormat(pattern, java.util.Locale.US).parse(clean)?.time
+            }.getOrNull()
+            if (parsed != null && parsed > 0L) return parsed
+        }
+        return 0L
+    }
 
     private fun optDoubleSafe(obj: JSONObject, key: String, default: Double): Double {
         if (!obj.has(key) || obj.isNull(key)) return default

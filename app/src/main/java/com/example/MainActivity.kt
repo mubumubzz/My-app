@@ -757,22 +757,22 @@ fun KifafAtelierApp(vm: AtelierViewModel, isDarkTheme: Boolean) {
                 onOpenSettlement = vm::openSettlementModal
             )
         }
+    }
 
-        if (showGlobalCashDrawerDialog) {
-            com.example.ui.screens.CashDrawerActionDialog(
-                openSession = openCashSession,
-                expectedCash = vm.computeExpectedCashForSession(openCashSession),
-                onDismiss = { showGlobalCashDrawerDialog = false },
-                onOpenShift = { amt, notes ->
-                    vm.openCashRegister(amt, notes)
-                    showGlobalCashDrawerDialog = false
-                },
-                onCloseShift = { amt, notes ->
-                    vm.closeCashRegister(amt, notes)
-                    showGlobalCashDrawerDialog = false
-                }
-            )
-        }
+    if (showGlobalCashDrawerDialog) {
+        com.example.ui.screens.CashDrawerActionDialog(
+            openSession = openCashSession,
+            expectedCash = vm.computeExpectedCashForSession(openCashSession),
+            onDismiss = { showGlobalCashDrawerDialog = false },
+            onOpenShift = { amt, notes ->
+                vm.openCashRegister(amt, notes)
+                showGlobalCashDrawerDialog = false
+            },
+            onCloseShift = { amt, notes ->
+                vm.closeCashRegister(amt, notes)
+                showGlobalCashDrawerDialog = false
+            }
+        )
     }
 }
 

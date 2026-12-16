@@ -10,6 +10,7 @@ import com.example.util.FullBackupManager
 import com.example.util.HtmlReplicaExporter
 import com.example.util.IntercomCallDto
 import com.example.util.OrderAdvancePaymentStore
+import com.example.util.ResurrectedBillStore
 import com.example.util.SketchAndImageUtils
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.Types
@@ -474,6 +475,8 @@ class AtelierRepository(
                 nextOrderNumber = nextOrderNumber ?: currentSettings.nextOrderNumber
             )
         )
+        dao.deleteDeletedBillById(order.invoiceNo)
+        ResurrectedBillStore.markCreated(context, order.invoiceNo, order.createdAtMillis)
         dao.upsertOrder(order)
         return cloudSync.pushPayloadDetailed(webhookUrl, buildBespokeOrderPayload(order, abayas))
     }
@@ -552,6 +555,7 @@ class AtelierRepository(
 
     suspend fun deleteBespokeOrder(order: OrderEntity, webhookUrl: String) {
         dao.deleteOrderByInvoiceNo(order.invoiceNo)
+        ResurrectedBillStore.clear(context, order.invoiceNo)
         val entry = DeletedBillEntity(
             billId = order.invoiceNo.uppercase(),
             billType = "BESPOKE",
@@ -565,7 +569,8 @@ class AtelierRepository(
                 "type" to "BILL_DELETED",
                 "billType" to "BESPOKE",
                 "billId" to order.invoiceNo,
-                "invoiceNo" to order.invoiceNo
+                "invoiceNo" to order.invoiceNo,
+                "deletedAtMillis" to entry.deletedAtMillis
             )
         )
         if (res.isSuccess) {
@@ -573,13 +578,17 @@ class AtelierRepository(
         }
     }
 
-    private fun statusRank(status: String): Int = when (status) {
-        OrderStatus.IN_CUTTING -> 1
-        OrderStatus.IN_STITCHING -> 2
-        OrderStatus.READY_FOR_DISPATCH -> 3
-        OrderStatus.DELIVERED -> 4
-        OrderStatus.REFUNDED -> 5
-        else -> 0
+    private fun statusRank(status: String): Int {
+        val clean = status.trim()
+        return when {
+            clean.equals(OrderStatus.IN_CUTTING, ignoreCase = true) -> 1
+            clean.equals(OrderStatus.IN_STITCHING, ignoreCase = true) -> 2
+            clean.equals(OrderStatus.READY_FOR_DISPATCH, ignoreCase = true) ||
+                clean.equals("Ready Pickup", ignoreCase = true) -> 3
+            clean.equals(OrderStatus.DELIVERED, ignoreCase = true) -> 4
+            clean.equals(OrderStatus.REFUNDED, ignoreCase = true) -> 5
+            else -> 0
+        }
     }
 
     private fun fileExistsNonEmpty(path: String): Boolean {
@@ -753,12 +762,25 @@ class AtelierRepository(
         return result.map { snapshot ->
             val deletedEntries = dao.getDeletedBillsOnce().associateBy { it.billId.uppercase() }.toMutableMap()
 
-            // 1. Apply remote deletions locally
+            // 1. Apply remote deletions locally (skipping if local order was created/resurrected more recently)
+            val localOrdersMap = dao.getOrdersOnce().associateBy { it.invoiceNo.uppercase() }
             for (delInv in snapshot.deletedOrderIds) {
+                val localOrd = localOrdersMap[delInv]
+                val remoteDelTs = snapshot.deletedOrderTimestamps[delInv] ?: 0L
+                val localTs = maxOf(
+                    localOrd?.createdAtMillis ?: 0L,
+                    ResurrectedBillStore.getCreatedAt(context, delInv)
+                )
+                if (localOrd != null && localTs > remoteDelTs &&
+                    (remoteDelTs > 0L || (System.currentTimeMillis() - localTs) < 3_600_000L)
+                ) {
+                    continue
+                }
                 dao.deleteOrderByInvoiceNo(delInv)
                 val existingDel = deletedEntries[delInv]
-                if (existingDel == null || !existingDel.syncedToCloud) {
-                    val entry = DeletedBillEntity(delInv, "BESPOKE", System.currentTimeMillis(), syncedToCloud = true)
+                val recordedDelTs = remoteDelTs.takeIf { it > 0L } ?: System.currentTimeMillis()
+                if (existingDel == null || !existingDel.syncedToCloud || recordedDelTs > existingDel.deletedAtMillis) {
+                    val entry = DeletedBillEntity(delInv, "BESPOKE", recordedDelTs, syncedToCloud = true)
                     dao.upsertDeletedBill(entry)
                     deletedEntries[delInv] = entry
                 }
@@ -795,7 +817,8 @@ class AtelierRepository(
                         mapOf(
                             "type" to payloadType,
                             "billType" to del.billType,
-                            "billId" to del.billId
+                            "billId" to del.billId,
+                            "deletedAtMillis" to del.deletedAtMillis
                         )
                     )
                     if (res.isSuccess) {
@@ -817,16 +840,23 @@ class AtelierRepository(
             val cloudOrdersByKey = snapshot.orders.associateBy { it.invoiceNo.uppercase() }
             for (c in snapshot.orders) {
                 val key = c.invoiceNo.uppercase()
-                if (key in deletedEntries) {
-                    existingOrders.remove(key)
-                    dao.deleteOrderByInvoiceNo(c.invoiceNo)
-                    continue
+                val createdMillis = c.createdAtMillis.takeIf { it > 0L } ?: parseIsoMillis(c.dateIso)
+                val localDel = deletedEntries[key]
+                if (localDel != null) {
+                    if (createdMillis > localDel.deletedAtMillis) {
+                        dao.deleteDeletedBillById(c.invoiceNo)
+                        deletedEntries.remove(key)
+                        ResurrectedBillStore.markCreated(context, c.invoiceNo, createdMillis)
+                    } else {
+                        existingOrders.remove(key)
+                        dao.deleteOrderByInvoiceNo(c.invoiceNo)
+                        continue
+                    }
                 }
                 if (c.advancePaymentMode.isNotBlank()) {
                     OrderAdvancePaymentStore.setMode(context, c.invoiceNo, c.advancePaymentMode)
                 }
                 val ex = existingOrders[key]
-                val createdMillis = c.createdAtMillis.takeIf { it > 0L } ?: parseIsoMillis(c.dateIso)
                 if (ex == null) {
                     val items = materializeCloudAbayas(c)
                     val newOrder = OrderEntity(

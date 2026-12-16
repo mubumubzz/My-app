@@ -122,6 +122,12 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+private fun isReadyStatus(status: String): Boolean {
+    val clean = status.trim()
+    return clean.equals(OrderStatus.READY_FOR_DISPATCH, ignoreCase = true) ||
+        clean.equals("Ready Pickup", ignoreCase = true)
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun OrdersAndDeliveryScreen(
@@ -177,6 +183,7 @@ fun OrdersAndDeliveryScreen(
                     info != null && info.daysRemaining <= 3
                 }
                 "weekly_overdue" -> o.invoiceNo in weeklyPendingSet
+                OrderStatus.READY_FOR_DISPATCH -> isReadyStatus(o.status)
                 else -> o.status == statusFilter
             }
             val models = parseAbayas(o).joinToString(" ") { it.modelNumber }
@@ -663,7 +670,7 @@ fun OrdersAndDeliveryScreen(
         } else {
             items(filtered, key = { it.invoiceNo }) { o ->
                 val isDel = o.status == OrderStatus.DELIVERED
-                val isReady = o.status == OrderStatus.READY_FOR_DISPATCH
+                val isReady = isReadyStatus(o.status)
                 val isRefunded = o.status == OrderStatus.REFUNDED
                 val matchedCustomer = customers.firstOrNull { c -> c.orders.any { it.invoiceNo == o.invoiceNo } }
                 Surface(
@@ -852,9 +859,9 @@ fun OrdersAndDeliveryScreen(
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text("Master PDF", fontSize = 11.5.sp)
                             }
-                            val waStatusLabel = when (o.status) {
-                                OrderStatus.READY_FOR_DISPATCH -> "WA Ready ✨"
-                                OrderStatus.DELIVERED -> "WA Receipt"
+                            val waStatusLabel = when {
+                                isReadyStatus(o.status) -> "WA Ready ✨"
+                                o.status == OrderStatus.DELIVERED -> "WA Receipt"
                                 else -> "WA Status"
                             }
                             OutlinedButton(
@@ -867,11 +874,11 @@ fun OrdersAndDeliveryScreen(
                                 },
                                 border = BorderStroke(
                                     1.2.dp,
-                                    if (o.status == OrderStatus.READY_FOR_DISPATCH) GoldDark else kc.emerald
+                                    if (isReadyStatus(o.status)) GoldDark else kc.emerald
                                 ),
                                 colors = ButtonDefaults.outlinedButtonColors(
-                                    containerColor = if (o.status == OrderStatus.READY_FOR_DISPATCH) kc.amberSoft else kc.emeraldSoft,
-                                    contentColor = if (o.status == OrderStatus.READY_FOR_DISPATCH) kc.amberOnSoft else kc.emerald
+                                    containerColor = if (isReadyStatus(o.status)) kc.amberSoft else kc.emeraldSoft,
+                                    contentColor = if (isReadyStatus(o.status)) kc.amberOnSoft else kc.emerald
                                 ),
                                 modifier = Modifier.testTag("whatsapp_status_${o.invoiceNo}")
                             ) {
@@ -1073,6 +1080,7 @@ fun CuttingKotScreen(
                     info != null && info.daysRemaining <= 3
                 }
                 "all" -> true
+                OrderStatus.READY_FOR_DISPATCH -> isReadyStatus(o.status)
                 else -> o.status == kotStatusFilter
             }
             val abayas = parseAbayas(o)
@@ -1364,10 +1372,10 @@ fun CuttingKotScreen(
             }
         } else {
             items(filteredKotOrders, key = { it.invoiceNo }) { o ->
-                val (nextStatus, nextLabel) = when (o.status) {
-                    OrderStatus.IN_CUTTING -> OrderStatus.IN_STITCHING to "Start Stitching"
-                    OrderStatus.IN_STITCHING -> OrderStatus.READY_FOR_DISPATCH to "Mark Ready"
-                    OrderStatus.READY_FOR_DISPATCH -> if (canSettleOrders) OrderStatus.DELIVERED to "Deliver" else "" to ""
+                val (nextStatus, nextLabel) = when {
+                    o.status == OrderStatus.IN_CUTTING -> OrderStatus.IN_STITCHING to "Start Stitching"
+                    o.status == OrderStatus.IN_STITCHING -> OrderStatus.READY_FOR_DISPATCH to "Mark Ready"
+                    isReadyStatus(o.status) -> if (canSettleOrders) OrderStatus.DELIVERED to "Deliver" else "" to ""
                     else -> "" to ""
                 }
                 val allAbayas = parseAbayas(o)
@@ -1383,7 +1391,7 @@ fun CuttingKotScreen(
                     color = kc.cardBg,
                     border = BorderStroke(
                         2.dp,
-                        if (o.status == OrderStatus.READY_FOR_DISPATCH) kc.emerald else kc.slateBorder
+                        if (isReadyStatus(o.status)) kc.emerald else kc.slateBorder
                     )
                 ) {
                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1415,19 +1423,19 @@ fun CuttingKotScreen(
                                 shape = RoundedCornerShape(999.dp),
                                 color = when {
                                     o.status == OrderStatus.REFUNDED -> kc.crimsonSoft
-                                    o.status == OrderStatus.DELIVERED || o.status == OrderStatus.READY_FOR_DISPATCH -> kc.emeraldSoft
+                                    o.status == OrderStatus.DELIVERED || isReadyStatus(o.status) -> kc.emeraldSoft
                                     else -> kc.amberSoft
                                 }
                             ) {
                                 Text(
-                                    when (o.status) {
-                                        OrderStatus.READY_FOR_DISPATCH -> "READY PICKUP"
-                                        OrderStatus.REFUNDED -> "REFUNDED"
+                                    when {
+                                        isReadyStatus(o.status) -> "READY PICKUP"
+                                        o.status == OrderStatus.REFUNDED -> "REFUNDED"
                                         else -> o.status
                                     },
                                     color = when {
                                         o.status == OrderStatus.REFUNDED -> kc.crimson
-                                        o.status == OrderStatus.DELIVERED || o.status == OrderStatus.READY_FOR_DISPATCH -> kc.emerald
+                                        o.status == OrderStatus.DELIVERED || isReadyStatus(o.status) -> kc.emerald
                                         else -> kc.amberOnSoft
                                     },
                                     fontSize = 10.5.sp,
@@ -1445,7 +1453,7 @@ fun CuttingKotScreen(
                                 ) {
                                     Text("$nextLabel →", fontSize = 12.sp)
                                 }
-                            } else if (!canSettleOrders && o.status == OrderStatus.READY_FOR_DISPATCH) {
+                            } else if (!canSettleOrders && isReadyStatus(o.status)) {
                                 Surface(
                                     shape = RoundedCornerShape(8.dp),
                                     color = kc.emeraldSoft,
@@ -1502,7 +1510,7 @@ fun CuttingKotScreen(
                                 ) {
                                     Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(14.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text(if (o.status == OrderStatus.READY_FOR_DISPATCH) "WA Ready ✨" else "WA Status", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                                    Text(if (isReadyStatus(o.status)) "WA Ready ✨" else "WA Status", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
                         }

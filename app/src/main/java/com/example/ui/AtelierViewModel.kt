@@ -165,7 +165,8 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
         .map { list ->
             list.count {
                 it.status != OrderStatus.DELIVERED &&
-                    it.status != OrderStatus.READY_FOR_DISPATCH &&
+                    !it.status.equals(OrderStatus.READY_FOR_DISPATCH, ignoreCase = true) &&
+                    !it.status.equals("Ready Pickup", ignoreCase = true) &&
                     it.status != OrderStatus.REFUNDED
             }
         }
@@ -935,7 +936,10 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
                 totalSpend = totalSpend,
                 totalPaid = totalPaid,
                 totalBalanceDue = totalBalance,
-                readyCount = activeOrders.count { it.status == OrderStatus.READY_FOR_DISPATCH },
+                readyCount = activeOrders.count {
+                    it.status.equals(OrderStatus.READY_FOR_DISPATCH, ignoreCase = true) ||
+                        it.status.equals("Ready Pickup", ignoreCase = true)
+                },
                 inProgressCount = activeOrders.count { it.status == OrderStatus.IN_CUTTING || it.status == OrderStatus.IN_STITCHING },
                 deliveredCount = activeOrders.count { it.status == OrderStatus.DELIVERED },
                 lastInvoiceNo = latest.invoiceNo,
@@ -1368,35 +1372,41 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
             val finalizedItems = draft.abayas.mapIndexed { idx, card ->
                 val sketchFile = if (card.modelSketchStrokes.isNotEmpty() || card.item.modelSketchPath.isNotBlank()) {
                     if (card.modelSketchStrokes.isNotEmpty()) {
-                        SketchAndImageUtils.renderCanvasToFile(
-                            context = context,
-                            baseImagePath = card.item.modelSketchPath,
-                            strokes = card.modelSketchStrokes,
-                            drawAbayaOutlineGuide = false,
-                            filename = "order_${draft.invoiceNo}_m_${idx}_${System.currentTimeMillis()}.png"
-                        )
+                        runCatching {
+                            SketchAndImageUtils.renderCanvasToFile(
+                                context = context,
+                                baseImagePath = card.item.modelSketchPath,
+                                strokes = card.modelSketchStrokes,
+                                drawAbayaOutlineGuide = false,
+                                filename = "order_${draft.invoiceNo}_m_${idx}_${System.currentTimeMillis()}.png"
+                            )
+                        }.getOrElse { card.item.modelSketchPath }
                     } else card.item.modelSketchPath
                 } else ""
 
                 val chartFile = if (card.extraChartStrokes.isNotEmpty()) {
-                    SketchAndImageUtils.renderCanvasToFile(
-                        context = context,
-                        baseImagePath = null,
-                        strokes = card.extraChartStrokes,
-                        drawAbayaOutlineGuide = true,
-                        filename = "order_${draft.invoiceNo}_c_${idx}_${System.currentTimeMillis()}.png"
-                    )
+                    runCatching {
+                        SketchAndImageUtils.renderCanvasToFile(
+                            context = context,
+                            baseImagePath = null,
+                            strokes = card.extraChartStrokes,
+                            drawAbayaOutlineGuide = true,
+                            filename = "order_${draft.invoiceNo}_c_${idx}_${System.currentTimeMillis()}.png"
+                        )
+                    }.getOrElse { card.item.extraChartPath }
                 } else card.item.extraChartPath
 
                 val shawlFile = if (card.shawlChartStrokes.isNotEmpty()) {
-                    SketchAndImageUtils.renderCanvasToFile(
-                        context = context,
-                        baseImagePath = null,
-                        strokes = card.shawlChartStrokes,
-                        drawAbayaOutlineGuide = false,
-                        guideType = SketchGuideType.SHAWL_PLAIN,
-                        filename = "order_${draft.invoiceNo}_sh_${idx}_${System.currentTimeMillis()}.png"
-                    )
+                    runCatching {
+                        SketchAndImageUtils.renderCanvasToFile(
+                            context = context,
+                            baseImagePath = null,
+                            strokes = card.shawlChartStrokes,
+                            drawAbayaOutlineGuide = false,
+                            guideType = SketchGuideType.SHAWL_PLAIN,
+                            filename = "order_${draft.invoiceNo}_sh_${idx}_${System.currentTimeMillis()}.png"
+                        )
+                    }.getOrElse { card.item.shawlSketchPath }
                 } else card.item.shawlSketchPath
 
                 card.item.copy(
@@ -1447,6 +1457,8 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
                 nextOrderNumber = nextOrderNumToSave
             )
 
+            _ordersSearchQuery.value = ""
+            _ordersStatusFilter.value = "all"
             BackgroundAlertEngine.markKotNotified(context, listOf(order.invoiceNo))
             SoundAlertHelper.playKotBell()
             _kotBanner.value = KotBannerState(order.invoiceNo, order.customerName, finalizedItems.size)

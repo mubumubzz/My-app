@@ -86,7 +86,7 @@ interface AtelierDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAllOrders(list: List<OrderEntity>)
 
-    @Query("DELETE FROM orders WHERE invoiceNo = :invoiceNo")
+    @Query("DELETE FROM orders WHERE UPPER(invoiceNo) = UPPER(:invoiceNo)")
     suspend fun deleteOrderByInvoiceNo(invoiceNo: String)
 
     @Query("SELECT * FROM retail_sales ORDER BY createdAtMillis DESC")
@@ -127,6 +127,9 @@ interface AtelierDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAllDeletedBills(list: List<DeletedBillEntity>)
+
+    @Query("DELETE FROM deleted_bills WHERE UPPER(billId) = UPPER(:billId)")
+    suspend fun deleteDeletedBillById(billId: String)
 
     @Query("DELETE FROM staff")
     suspend fun clearStaff()

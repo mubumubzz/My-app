@@ -8,6 +8,7 @@ import com.example.data.AtelierDao
 import com.example.data.AtelierRepository
 import com.example.data.BespokeAbayaItem
 import com.example.data.CategoryEntity
+import com.example.data.CustomMeasurementEntry
 import com.example.data.DEFAULT_WEBHOOK_URL
 import com.example.data.DeletedBillEntity
 import com.example.data.ExpenseEntity
@@ -102,6 +103,7 @@ object FullBackupManager {
             )
             put("weeklyReminders", WeeklyReminderStore.exportJsonObject(context))
             put("workTickOptions", WorkTickStore.exportJsonArray(context))
+            put("clothOptions", ClothOptionStore.exportJsonObject(context))
             put("callLogs", CustomerCallLogStore.exportJsonArray(context))
             put("appAccessLogs", AppAccessLogStore.exportJsonArray(context))
             put("cashSessions", CashDrawerStore.exportJsonArray(context))
@@ -221,6 +223,8 @@ object FullBackupManager {
                                                     put("barcode", a.barcode)
                                                     put("selectedModelLabel", a.selectedModelLabel)
                                                     put("fabric", a.fabric)
+                                                    put("bottomFabric", a.bottomFabric)
+                                                    put("sheilaFabric", a.sheilaFabric)
                                                     put("price", a.price)
                                                     put("assignedTailor", a.assignedTailor)
                                                     put("tailorPieceRate", a.tailorPieceRate)
@@ -242,6 +246,22 @@ object FullBackupManager {
                                                     put("tapClose", a.m.tapClose)
                                                     put("neckShoulder", a.m.neckShoulder)
                                                     put("customBox", a.m.customBox)
+                                                    put("customBoxLabel", a.m.customBoxLabel)
+                                                    put("pantLength", a.m.pantLength)
+                                                    put("pantWaist", a.m.pantWaist)
+                                                    put("pantHip", a.m.pantHip)
+                                                    put("pantBottom", a.m.pantBottom)
+                                                    put(
+                                                        "extraMeasurements",
+                                                        JSONArray().apply {
+                                                            a.m.extraMeasurements.forEach { ex ->
+                                                                put(JSONObject().apply {
+                                                                    put("label", ex.label)
+                                                                    put("value", ex.value)
+                                                                })
+                                                            }
+                                                        }
+                                                    )
                                                     put("waist", a.m.waist)
                                                     put("photoDataUri", SketchAndImageUtils.fileToDataUri(a.photoPath))
                                                     put("modelFlatDataUri", SketchAndImageUtils.fileToDataUri(a.modelSketchPath))
@@ -499,6 +519,19 @@ object FullBackupManager {
                         for (j in 0 until abayasArr.length()) {
                             val a = abayasArr.optJSONObject(j) ?: continue
                             val measObj = a.optJSONObject("m")
+                            val extraMeasArr = measObj?.optJSONArray("extraMeasurements") ?: a.optJSONArray("extraMeasurements")
+                            val parsedExtraMeas = buildList {
+                                if (extraMeasArr != null) {
+                                    for (emIdx in 0 until extraMeasArr.length()) {
+                                        val em = extraMeasArr.optJSONObject(emIdx) ?: continue
+                                        val lbl = em.optString("label").trim()
+                                        val v = em.optString("value").trim()
+                                        if (lbl.isNotEmpty() || v.isNotEmpty()) {
+                                            add(CustomMeasurementEntry(label = lbl, value = v))
+                                        }
+                                    }
+                                }
+                            }
                             val m = UaeMeasurements(
                                 length = (measObj?.optString("length") ?: a.optString("length")).ifBlank { "56" },
                                 sleeve = (measObj?.optString("sleeve") ?: a.optString("sleeve")).ifBlank { "28" },
@@ -509,6 +542,12 @@ object FullBackupManager {
                                 tapClose = (measObj?.optString("tapClose") ?: a.optString("tapClose")),
                                 neckShoulder = (measObj?.optString("neckShoulder") ?: a.optString("neckShoulder")).ifBlank { "15.5" },
                                 customBox = (measObj?.optString("customBox") ?: a.optString("customBox")).ifBlank { (measObj?.optString("blankBox") ?: a.optString("blankBox")) },
+                                customBoxLabel = (measObj?.optString("customBoxLabel") ?: a.optString("customBoxLabel")),
+                                pantLength = (measObj?.optString("pantLength") ?: a.optString("pantLength")),
+                                pantWaist = (measObj?.optString("pantWaist") ?: a.optString("pantWaist")),
+                                pantHip = (measObj?.optString("pantHip") ?: a.optString("pantHip")),
+                                pantBottom = (measObj?.optString("pantBottom") ?: a.optString("pantBottom")),
+                                extraMeasurements = parsedExtraMeas,
                                 waist = (measObj?.optString("waist") ?: a.optString("waist")).ifBlank { "20" }
                             )
                             val tagsArr = a.optJSONArray("workTags")
@@ -546,6 +585,8 @@ object FullBackupManager {
                                     barcode = a.optString("barcode").ifBlank { "890100101" },
                                     selectedModelLabel = a.optString("selectedModelLabel"),
                                     fabric = a.optString("fabric"),
+                                    bottomFabric = a.optString("bottomFabric"),
+                                    sheilaFabric = a.optString("sheilaFabric"),
                                     price = price,
                                     assignedTailor = a.optString("assignedTailor"),
                                     tailorPieceRate = tRate,
@@ -725,6 +766,7 @@ object FullBackupManager {
 
             WeeklyReminderStore.importJsonObject(context, root.optJSONObject("weeklyReminders"))
             WorkTickStore.importJsonArray(context, root.optJSONArray("workTickOptions"))
+            ClothOptionStore.importJsonObject(context, root.optJSONObject("clothOptions"))
             CustomerCallLogStore.importJsonArray(context, root.optJSONArray("callLogs"))
             AppAccessLogStore.importJsonArray(context, root.optJSONArray("appAccessLogs"))
             CashDrawerStore.importJsonArray(context, root.optJSONArray("cashSessions"))

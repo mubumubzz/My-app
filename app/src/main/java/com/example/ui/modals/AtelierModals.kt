@@ -1,5 +1,6 @@
 package com.example.ui.modals
 
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -37,6 +38,7 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Save
@@ -60,6 +62,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -113,6 +116,11 @@ import com.example.util.Code39Barcode
 import com.example.util.Code39BarcodeView
 import com.example.util.DocPrintTab
 import com.example.util.DueDateUtils
+import com.example.util.QrCodeGenerator
+import com.example.util.QrCodeView
+import com.example.util.ScannedBillPdfData
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
 
@@ -203,7 +211,8 @@ fun DocPrintCenterDialog(
                         PrintPreviewCard(
                             tag = "Page 1 • Customer Copy (5% UAE VAT)",
                             showPaidSeal = isPaid,
-                            stampDate = order.deliveredDateIso ?: order.dateIso
+                            stampDate = order.deliveredDateIso ?: order.dateIso,
+                            stampFallbackMillis = if (order.deliveredDateIso.isNullOrBlank()) order.createdAtMillis else 0L
                         ) {
                             val previewLogoFile = shop.logoPath.takeIf { it.isNotBlank() }?.let { File(it) }?.takeIf { it.exists() }
                             Box(
@@ -248,14 +257,24 @@ fun DocPrintCenterDialog(
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.Bold
                             )
+                            Text(
+                                "Bill Date: ${AtelierPrintManager.formatDateTime(order.dateIso, order.createdAtMillis)} • Due: ${DueDateUtils.formatShortDate(order.deliveryDate)}",
+                                fontSize = 10.5.sp,
+                                color = MutedSlate
+                            )
                             Spacer(modifier = Modifier.height(6.dp))
                             abayas.forEachIndexed { idx, ab ->
+                                val clothParts = buildList {
+                                    if (ab.fabric.isNotBlank()) add(ab.fabric)
+                                    if (ab.bottomFabric.isNotBlank()) add("Bottom: ${ab.bottomFabric}")
+                                    if (ab.sheilaFabric.isNotBlank()) add("Shawl: ${ab.sheilaFabric}")
+                                }.joinToString(" | ")
                                 Row(
                                     modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
                                     Text(
-                                        "[${ab.modelNumber}] Abaya #${idx + 1} — ${ab.fabric}",
+                                        "[${ab.modelNumber}] Abaya #${idx + 1} — $clothParts",
                                         fontSize = 11.5.sp,
                                         modifier = Modifier.weight(1f)
                                     )
@@ -282,6 +301,43 @@ fun DocPrintCenterDialog(
                                 fontSize = 13.sp,
                                 color = if (isPaid) EmeraldSuccess else CrimsonError
                             )
+                            HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
+                            val customerQrUrl = remember(order.invoiceNo, order.grossTotal, order.balanceDue, order.status, shop.name) {
+                                QrCodeGenerator.buildBespokeBillQrUrl(shop, order, abayas)
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Code39BarcodeView(
+                                        code = order.invoiceNo,
+                                        modifier = Modifier.fillMaxWidth().height(32.dp)
+                                    )
+                                    Text(
+                                        order.invoiceNo,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        letterSpacing = 1.2.sp
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    QrCodeView(
+                                        content = customerQrUrl,
+                                        modifier = Modifier
+                                            .size(68.dp)
+                                            .border(1.dp, SlateBorder, RoundedCornerShape(4.dp))
+                                            .padding(3.dp)
+                                    )
+                                    Text("Scan QR for Bill PDF", fontSize = 8.5.sp, color = MutedSlate, fontWeight = FontWeight.Bold)
+                                }
+                            }
                         }
                     }
 
@@ -293,7 +349,12 @@ fun DocPrintCenterDialog(
                         ) {
                             Text("${shop.name} — CUTTING MASTER GATE PASS", fontWeight = FontWeight.Black, fontSize = 14.sp)
                             Text(
-                                "Invoice #${order.invoiceNo} • Due Date: ${DueDateUtils.formatShortDate(order.deliveryDate)} • Customer: ${order.customerName}",
+                                "Invoice #${order.invoiceNo} • Ordered: ${AtelierPrintManager.formatDateTime(order.dateIso, order.createdAtMillis)}",
+                                fontSize = 11.sp,
+                                color = MutedSlate
+                            )
+                            Text(
+                                "Due Date: ${DueDateUtils.formatShortDate(order.deliveryDate)} • Customer: ${order.customerName}",
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.Bold
                             )
@@ -323,10 +384,15 @@ fun DocPrintCenterDialog(
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 11.5.sp
                                         )
+                                        val ninthVal = if (ab.m.customBox.isNotBlank() || ab.m.customBoxLabel.isNotBlank()) {
+                                            " | ${ab.m.ninthHeaderLabel()} ${ab.m.customBox.ifBlank { "-" }}"
+                                        } else ""
+                                        val pantLine = ab.m.pantSummary().takeIf { it.isNotEmpty() }?.let { "\nPant: $it" }.orEmpty()
+                                        val extraLine = ab.m.extraSummary().takeIf { it.isNotEmpty() }?.let { "\nExtra: $it" }.orEmpty()
                                         Text(
                                             "1. Full Len ${ab.m.length} | 2. Sleeve Len ${ab.m.sleeve} | 3. Regal ${ab.m.armhole} | 4. Slv Open ${ab.m.sleeveEnd}\n" +
                                                 "5. Chest ${ab.m.chest} | 6. Hip ${ab.m.hip} | 7. Bottom ${ab.m.tapClose.ifBlank { "-" }} | 8. Neck ${ab.m.neckShoulder}" +
-                                                if (ab.m.customBox.isNotBlank()) " | 9. ${ab.m.customBox}" else "",
+                                                ninthVal + pantLine + extraLine,
                                             fontSize = 10.8.sp,
                                             fontWeight = FontWeight.SemiBold
                                         )
@@ -336,6 +402,8 @@ fun DocPrintCenterDialog(
                                         }.joinToString(" • ")
                                         Text(
                                             "Sheila: ${ab.sheilaLength} × ${ab.sheilaWidth}" +
+                                                (if (ab.sheilaFabric.isNotBlank()) " • Shawl Cloth: ${ab.sheilaFabric}" else "") +
+                                                (if (ab.bottomFabric.isNotBlank()) " • Bottom/Pant Cloth: ${ab.bottomFabric}" else "") +
                                                 (if (ab.sheilaCustom.isNotBlank()) " • Custom: ${ab.sheilaCustom}" else "") +
                                                 (if (shawlFlags.isNotBlank()) " ($shawlFlags)" else "") +
                                                 if (ab.notes.isNotBlank()) " | Notes: ${ab.notes}" else "",
@@ -399,7 +467,8 @@ fun DocPrintCenterDialog(
                         PrintPreviewCard(
                             tag = "Page 3 • Delivery Time Slip",
                             showPaidSeal = isPaid,
-                            stampDate = order.deliveredDateIso ?: order.dateIso
+                            stampDate = order.deliveredDateIso ?: order.dateIso,
+                            stampFallbackMillis = if (order.deliveredDateIso.isNullOrBlank()) order.createdAtMillis else 0L
                         ) {
                             Text(
                                 "${shop.name} — DELIVERY TIME SLIP",
@@ -414,7 +483,10 @@ fun DocPrintCenterDialog(
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.Bold
                             )
-                            Text("Due Date: ${order.deliveryDate} • Status: ${order.status}", fontSize = 11.5.sp)
+                            Text(
+                                "Bill Date: ${AtelierPrintManager.formatDateTime(order.dateIso, order.createdAtMillis)} • Due Date: ${order.deliveryDate} • Status: ${order.status}",
+                                fontSize = 11.sp
+                            )
                             Spacer(modifier = Modifier.height(6.dp))
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
@@ -430,6 +502,43 @@ fun DocPrintCenterDialog(
                                         fontSize = 13.5.sp,
                                         color = if (isPaid) EmeraldSuccess else CrimsonError
                                     )
+                                }
+                            }
+                            HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
+                            val deliveryQrUrl = remember(order.invoiceNo, order.grossTotal, order.balanceDue, order.status, shop.name) {
+                                QrCodeGenerator.buildBespokeBillQrUrl(shop, order, abayas)
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Code39BarcodeView(
+                                        code = order.invoiceNo,
+                                        modifier = Modifier.fillMaxWidth().height(30.dp)
+                                    )
+                                    Text(
+                                        order.invoiceNo,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 9.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        letterSpacing = 1.2.sp
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    QrCodeView(
+                                        content = deliveryQrUrl,
+                                        modifier = Modifier
+                                            .size(64.dp)
+                                            .border(1.dp, SlateBorder, RoundedCornerShape(4.dp))
+                                            .padding(3.dp)
+                                    )
+                                    Text("Scan QR for Bill PDF", fontSize = 8.5.sp, color = MutedSlate, fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
@@ -491,17 +600,32 @@ fun DocPrintCenterDialog(
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         OutlinedButton(
-                            onClick = onDismiss,
-                            border = BorderStroke(1.dp, kc.slateBorder),
+                            onClick = {
+                                AtelierPrintManager.viewBespokePdf(
+                                    context = context,
+                                    shop = shop,
+                                    order = order,
+                                    abayas = abayas,
+                                    tab = effectiveTab
+                                )
+                            },
+                            border = BorderStroke(1.2.dp, AtelierBlue),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = kc.blueSoft,
+                                contentColor = kc.blue
+                            ),
+                            contentPadding = PaddingValues(horizontal = 8.dp),
                             modifier = Modifier
-                                .weight(if (DocPrintTab.CUSTOMER in visibleTabs) 0.75f else 1f)
+                                .weight(1f)
                                 .height(42.dp)
-                                .testTag("doc_close_button")
+                                .testTag("doc_view_pdf_button")
                         ) {
-                            Text("Close", fontWeight = FontWeight.Bold)
+                            Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("View PDF", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                         }
                         if (DocPrintTab.CUSTOMER in visibleTabs) {
                             OutlinedButton(
@@ -517,8 +641,9 @@ fun DocPrintCenterDialog(
                                     containerColor = kc.amberSoft,
                                     contentColor = kc.amberOnSoft
                                 ),
+                                contentPadding = PaddingValues(horizontal = 8.dp),
                                 modifier = Modifier
-                                    .weight(1.25f)
+                                    .weight(1f)
                                     .height(42.dp)
                                     .testTag("doc_whatsapp_status_button")
                             ) {
@@ -526,11 +651,22 @@ fun DocPrintCenterDialog(
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text(
                                     if (order.status == OrderStatus.READY_FOR_DISPATCH) "WA Ready" else "WA Msg",
-                                    fontSize = 12.sp,
+                                    fontSize = 11.5.sp,
                                     fontWeight = FontWeight.Bold,
                                     maxLines = 1
                                 )
                             }
+                        }
+                        OutlinedButton(
+                            onClick = onDismiss,
+                            border = BorderStroke(1.dp, kc.slateBorder),
+                            contentPadding = PaddingValues(horizontal = 8.dp),
+                            modifier = Modifier
+                                .weight(0.75f)
+                                .height(42.dp)
+                                .testTag("doc_close_button")
+                        ) {
+                            Text("Close", fontWeight = FontWeight.Bold, fontSize = 12.sp)
                         }
                     }
                 }
@@ -544,6 +680,7 @@ private fun PrintPreviewCard(
     tag: String,
     showPaidSeal: Boolean,
     stampDate: String,
+    stampFallbackMillis: Long = 0L,
     content: @Composable () -> Unit
 ) {
     Surface(
@@ -583,7 +720,7 @@ private fun PrintPreviewCard(
                     ) {
                         Text("PAID", color = CrimsonError, fontWeight = FontWeight.Black, fontSize = 20.sp, letterSpacing = 2.sp)
                         Text("مدفوع بالكامل", color = CrimsonError, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                        Text(AtelierPrintManager.formatDateTime(stampDate), color = Color(0xFF991B1B), fontSize = 8.5.sp, fontWeight = FontWeight.Bold)
+                        Text(AtelierPrintManager.formatDateTime(stampDate, stampFallbackMillis), color = Color(0xFF991B1B), fontSize = 8.5.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -617,15 +754,19 @@ fun ProductEditorDialog(
     var newCategoryName by remember { mutableStateOf("") }
 
     val isAbayaCategory = state.categoryId == "cat_abayas"
-    val previewPhotoBmp = remember(state.photoBitmap, state.photoPath) {
-        state.photoBitmap ?: state.photoPath.takeIf { it.isNotBlank() && File(it).exists() }?.let {
-            BitmapFactory.decodeFile(it)
+    val previewPhotoBmp by produceState<Bitmap?>(initialValue = state.photoBitmap, state.photoBitmap, state.photoPath) {
+        value = state.photoBitmap ?: withContext(Dispatchers.IO) {
+            state.photoPath.takeIf { it.isNotBlank() && File(it).exists() }?.let {
+                BitmapFactory.decodeFile(it)
+            }
         }
     }
-    val previewSketchBmp = remember(state.sketchBitmap, state.sketchPath, isAbayaCategory) {
-        if (!isAbayaCategory) null
-        else state.sketchBitmap ?: state.sketchPath.takeIf { it.isNotBlank() && File(it).exists() }?.let {
-            BitmapFactory.decodeFile(it)
+    val previewSketchBmp by produceState<Bitmap?>(initialValue = state.sketchBitmap, state.sketchBitmap, state.sketchPath, isAbayaCategory) {
+        value = if (!isAbayaCategory) null
+        else state.sketchBitmap ?: withContext(Dispatchers.IO) {
+            state.sketchPath.takeIf { it.isNotBlank() && File(it).exists() }?.let {
+                BitmapFactory.decodeFile(it)
+            }
         }
     }
 
@@ -743,9 +884,10 @@ fun ProductEditorDialog(
                                     },
                                 contentAlignment = Alignment.Center
                             ) {
-                                if (previewPhotoBmp != null) {
+                                val localPhotoBmp = previewPhotoBmp
+                                if (localPhotoBmp != null) {
                                     Image(
-                                        bitmap = previewPhotoBmp.asImageBitmap(),
+                                        bitmap = localPhotoBmp.asImageBitmap(),
                                         contentDescription = "Product Photo",
                                         contentScale = ContentScale.Fit,
                                         modifier = Modifier.fillMaxSize()
@@ -781,9 +923,10 @@ fun ProductEditorDialog(
                                         .border(1.5.dp, kc.slateBorder, RoundedCornerShape(10.dp)),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    if (previewSketchBmp != null) {
+                                    val localSketchBmp = previewSketchBmp
+                                    if (localSketchBmp != null) {
                                         Image(
-                                            bitmap = previewSketchBmp.asImageBitmap(),
+                                            bitmap = localSketchBmp.asImageBitmap(),
                                             contentDescription = "PNG Sketch",
                                             contentScale = ContentScale.Fit,
                                             modifier = Modifier.fillMaxSize()
@@ -1330,6 +1473,122 @@ fun BarcodePrinterDialog(
                         Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("Print Barcode Tag(s)")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ScannedQrBillPdfDialog(
+    bill: ScannedBillPdfData,
+    onDismiss: () -> Unit
+) {
+    val kc = LocalKifafColors.current
+    val billTitle = if (bill.billType.equals("POS", ignoreCase = true)) {
+        "POS Digital Tax Receipt"
+    } else {
+        "Bespoke Order Tax Invoice"
+    }
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth(0.92f)
+                .widthIn(max = 460.dp),
+            shape = RoundedCornerShape(16.dp),
+            color = kc.cardBg
+        ) {
+            Column {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(NavyObsidian)
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(billTitle, fontWeight = FontWeight.Black, fontSize = 15.sp, color = BurnishedGold)
+                        Text("Scanned QR Bill Record", fontSize = 11.sp, color = PureWhite)
+                    }
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Default.Clear, contentDescription = "Close scanned bill", tint = PureWhite)
+                    }
+                }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(PureWhite)
+                        .verticalScroll(rememberScrollState())
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        bill.shopName.ifBlank { "KIFAF COUTURE" },
+                        fontWeight = FontWeight.Black,
+                        fontSize = 16.sp,
+                        color = NavyObsidian,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    HorizontalDivider()
+                    Text("Bill No: ${bill.billNo}", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = NavyObsidian)
+                    if (bill.dateTimeDisplay.isNotBlank()) {
+                        Text("Date & Time: ${bill.dateTimeDisplay}", fontSize = 12.sp, color = MutedSlate)
+                    }
+                    if (bill.customerName.isNotBlank()) {
+                        Text("Customer: ${bill.customerName}", fontSize = 12.sp, color = NavyObsidian)
+                    }
+                    if (bill.paymentMode.isNotBlank()) {
+                        Text("Payment: ${bill.paymentMode}", fontSize = 12.sp, color = NavyObsidian)
+                    }
+                    if (bill.statusLabel.isNotBlank()) {
+                        Text("Status: ${bill.statusLabel}", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = EmeraldSuccess)
+                    }
+                    if (bill.itemsSummary.isNotBlank()) {
+                        HorizontalDivider()
+                        Text("Items:", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = NavyObsidian)
+                        Text(bill.itemsSummary, fontSize = 11.5.sp, color = NavyObsidian)
+                    }
+                    HorizontalDivider()
+                    Text(
+                        "Gross Total (Incl. 5% VAT): ${AtelierPrintManager.formatMoney(bill.grossTotal)}",
+                        fontWeight = FontWeight.Black,
+                        fontSize = 15.sp,
+                        color = NavyObsidian
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Code39BarcodeView(
+                        code = bill.billNo,
+                        modifier = Modifier.fillMaxWidth().height(34.dp)
+                    )
+                    Text(
+                        bill.billNo,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center,
+                        color = NavyObsidian,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                HorizontalDivider(color = kc.sandBorder)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(kc.subtleBg)
+                        .padding(12.dp)
+                ) {
+                    Button(
+                        onClick = onDismiss,
+                        colors = ButtonDefaults.buttonColors(containerColor = AtelierBlue),
+                        modifier = Modifier.fillMaxWidth().height(46.dp).testTag("scanned_qr_bill_close_btn")
+                    ) {
+                        Text("Close", fontWeight = FontWeight.Bold)
                     }
                 }
             }

@@ -11,6 +11,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -28,6 +30,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -43,6 +46,7 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Print
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Undo
@@ -61,6 +65,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -74,6 +79,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -94,6 +100,7 @@ import com.example.ui.components.DueDateNotificationBanner
 import com.example.ui.components.DueDateStatusPill
 import com.example.ui.components.OrderProgressSummaryRow
 import com.example.ui.components.WorkshopProgressSummaryRow
+import com.example.ui.modals.BarcodeScannerDialog
 import com.example.ui.theme.AmberHighlight
 import com.example.ui.theme.AmberSoft
 import com.example.ui.theme.AtelierBlue
@@ -151,7 +158,8 @@ fun OrdersAndDeliveryScreen(
     onOpenPrint: (OrderEntity, DocPrintTab) -> Unit,
     onOpenSettlement: (OrderEntity) -> Unit,
     onRefundOrder: (OrderEntity, Double, String) -> Unit,
-    onDeleteOrder: (OrderEntity) -> Unit
+    onDeleteOrder: (OrderEntity) -> Unit,
+    onLookupBill: (String) -> Boolean = { false }
 ) {
     val context = LocalContext.current
     val kc = LocalKifafColors.current
@@ -159,6 +167,7 @@ fun OrdersAndDeliveryScreen(
     var customerFilter by remember { mutableStateOf(CustomerFilterMode.ALL) }
     var selectedCustomer by remember { mutableStateOf<CustomerSummary?>(null) }
     var phoneKeypadMode by remember { mutableStateOf(false) }
+    var showBillScanner by remember { mutableStateOf(false) }
     var orderToRefund by remember { mutableStateOf<OrderEntity?>(null) }
     var orderToDelete by remember { mutableStateOf<OrderEntity?>(null) }
 
@@ -218,13 +227,16 @@ fun OrdersAndDeliveryScreen(
         if (customerFilter == CustomerFilterMode.TOP_PAID) base.sortedByDescending { it.totalPaid } else base
     }
 
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-        contentPadding = PaddingValues(bottom = 24.dp)
-    ) {
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val sidePad = if (maxWidth > 1120.dp) ((maxWidth - 1120.dp) / 2) + 14.dp else 14.dp
+
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .imePadding(),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            contentPadding = PaddingValues(start = sidePad, end = sidePad, top = 14.dp, bottom = 24.dp)
+        ) {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 OrderProgressSummaryRow(
@@ -314,13 +326,23 @@ fun OrdersAndDeliveryScreen(
                     OutlinedTextField(
                         value = searchQuery,
                         onValueChange = onSearchChange,
-                        placeholder = { Text("Enter Mobile No., Name or Invoice #") },
+                        placeholder = { Text("Enter Mobile, Name, Invoice # or Scan Bill Barcode") },
                         leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                         trailingIcon = {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 IconButton(
+                                    onClick = { showBillScanner = true },
+                                    modifier = Modifier.minimumInteractiveComponentSize().testTag("orders_scan_bill_btn")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.QrCodeScanner,
+                                        contentDescription = "Scan Bill Barcode / QR",
+                                        tint = kc.blue
+                                    )
+                                }
+                                IconButton(
                                     onClick = { phoneKeypadMode = !phoneKeypadMode },
-                                    modifier = Modifier.testTag("orders_phone_keypad_toggle")
+                                    modifier = Modifier.minimumInteractiveComponentSize().testTag("orders_phone_keypad_toggle")
                                 ) {
                                     Icon(
                                         imageVector = if (phoneKeypadMode) Icons.Default.Keyboard else Icons.Default.Dialpad,
@@ -329,14 +351,25 @@ fun OrdersAndDeliveryScreen(
                                     )
                                 }
                                 if (searchQuery.isNotEmpty()) {
-                                    IconButton(onClick = { onSearchChange("") }) {
+                                    IconButton(
+                                        onClick = { onSearchChange("") },
+                                        modifier = Modifier.minimumInteractiveComponentSize()
+                                    ) {
                                         Icon(Icons.Default.Clear, contentDescription = "Clear search")
                                     }
                                 }
                             }
                         },
                         keyboardOptions = KeyboardOptions(
-                            keyboardType = if (phoneKeypadMode) KeyboardType.Phone else KeyboardType.Text
+                            keyboardType = if (phoneKeypadMode) KeyboardType.Phone else KeyboardType.Text,
+                            imeAction = ImeAction.Search
+                        ),
+                        keyboardActions = KeyboardActions(
+                            onSearch = {
+                                if (searchQuery.isNotBlank()) {
+                                    onLookupBill(searchQuery)
+                                }
+                            }
                         ),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth().testTag("orders_search_input")
@@ -576,7 +609,7 @@ fun OrdersAndDeliveryScreen(
                                 }
                             }
                             Text(
-                                "Due: ${info.formattedDueDate} • Balance: ${AtelierPrintManager.formatMoney(o.balanceDue.coerceAtLeast(0.0))}",
+                                "Billed: ${AtelierPrintManager.formatDateTime(o.dateIso, o.createdAtMillis)} • Due: ${info.formattedDueDate} • Balance: ${AtelierPrintManager.formatMoney(o.balanceDue.coerceAtLeast(0.0))}",
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = if (o.balanceDue > 0) kc.crimson else kc.emerald
@@ -746,6 +779,13 @@ fun OrdersAndDeliveryScreen(
                             }
                         }
 
+                        Text(
+                            text = "Billed: ${AtelierPrintManager.formatDateTime(o.dateIso, o.createdAtMillis)}",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = kc.textMuted
+                        )
+
                         if (isRefunded) {
                             Text(
                                 text = "Refunded: ${AtelierPrintManager.formatMoney(o.refundAmount)}" +
@@ -767,7 +807,7 @@ fun OrdersAndDeliveryScreen(
 
                         if (!o.deliveredDateIso.isNullOrBlank() && !isRefunded) {
                             Text(
-                                "Delivered: ${AtelierPrintManager.formatDateTime(o.deliveredDateIso)} (${o.deliveredPaymentMethod ?: "Settled"})",
+                                "Delivered: ${AtelierPrintManager.formatDateTime(o.deliveredDateIso, o.createdAtMillis)} (${o.deliveredPaymentMethod ?: "Settled"})",
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = kc.emerald
@@ -946,6 +986,28 @@ fun OrdersAndDeliveryScreen(
             }
         }
     }
+    }
+
+    if (showBillScanner) {
+        BarcodeScannerDialog(
+            cartItems = emptyList(),
+            onScanBarcode = { code ->
+                if (!onLookupBill(code)) {
+                    onSearchChange(code)
+                    showBillScanner = false
+                }
+                null
+            },
+            onLookupBill = { code ->
+                val found = onLookupBill(code)
+                if (found) showBillScanner = false
+                found
+            },
+            onAddModelWithBarcode = null,
+            onProceedToBill = { showBillScanner = false },
+            onDismiss = { showBillScanner = false }
+        )
+    }
 
     selectedCustomer?.let { customer ->
         CustomerDetailsDialog(
@@ -1096,13 +1158,16 @@ fun CuttingKotScreen(
 
     val kotDueStats = remember(scopedOrders) { DueDateUtils.computeOrderProgressStats(scopedOrders) }
 
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-        contentPadding = PaddingValues(bottom = 24.dp)
-    ) {
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val sidePad = if (maxWidth > 1120.dp) ((maxWidth - 1120.dp) / 2) + 14.dp else 14.dp
+
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .imePadding(),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            contentPadding = PaddingValues(start = sidePad, end = sidePad, top = 14.dp, bottom = 24.dp)
+        ) {
         if (isTailorOnly) {
             item {
                 Surface(
@@ -1378,12 +1443,14 @@ fun CuttingKotScreen(
                     isReadyStatus(o.status) -> if (canSettleOrders) OrderStatus.DELIVERED to "Deliver" else "" to ""
                     else -> "" to ""
                 }
-                val allAbayas = parseAbayas(o)
-                val visibleAbayas = if (isTailorOnly) {
-                    allAbayas.filter { pieceMatchesTailor(it.assignedTailor, activeTailorName) }
-                        .ifEmpty { allAbayas }
-                } else {
-                    allAbayas
+                val allAbayas = remember(o.invoiceNo, o.abayasJson) { parseAbayas(o) }
+                val visibleAbayas = remember(allAbayas, isTailorOnly, activeTailorName) {
+                    if (isTailorOnly) {
+                        allAbayas.filter { pieceMatchesTailor(it.assignedTailor, activeTailorName) }
+                            .ifEmpty { allAbayas }
+                    } else {
+                        allAbayas
+                    }
                 }
 
                 Surface(
@@ -1409,9 +1476,9 @@ fun CuttingKotScreen(
                                 )
                                 Text(
                                     text = if (isTailorOnly) {
-                                        "Due Date: ${DueDateUtils.formatShortDate(o.deliveryDate)} • ${visibleAbayas.size} Assigned Piece(s)"
+                                        "Ordered: ${AtelierPrintManager.formatDateTime(o.dateIso, o.createdAtMillis)} • Due: ${DueDateUtils.formatShortDate(o.deliveryDate)} • ${visibleAbayas.size} Assigned Piece(s)"
                                     } else {
-                                        "Due Date: ${DueDateUtils.formatShortDate(o.deliveryDate)} • Stylist: ${o.staff}"
+                                        "Ordered: ${AtelierPrintManager.formatDateTime(o.dateIso, o.createdAtMillis)} • Due: ${DueDateUtils.formatShortDate(o.deliveryDate)} • Stylist: ${o.staff}"
                                     },
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.SemiBold,
@@ -1522,20 +1589,27 @@ fun CuttingKotScreen(
                                 border = BorderStroke(1.dp, kc.sandBorder)
                             ) {
                                 Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    val bottomLine = ab.bottomFabric.trim().takeIf { it.isNotBlank() }?.let { " | Bottom/Pant: $it" }.orEmpty()
+                                    val shawlClothLine = ab.sheilaFabric.trim().takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
                                     Text(
                                         text = if (isTailorOnly) {
-                                            "Piece #${idx + 1} • ${ab.modelNumber} (${ab.fabric}) • ${ab.assignedTailor}"
+                                            "Piece #${idx + 1} • ${ab.modelNumber} (${ab.fabric}$bottomLine) • ${ab.assignedTailor}"
                                         } else {
-                                            "Piece #${idx + 1} • ${ab.modelNumber} (${ab.fabric}) • ${ab.assignedTailor} (${ab.tailorPieceRate.toInt()} AED)"
+                                            "Piece #${idx + 1} • ${ab.modelNumber} (${ab.fabric}$bottomLine) • ${ab.assignedTailor} (${ab.tailorPieceRate.toInt()} AED)"
                                         },
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 12.sp,
                                         color = kc.textPrimary
                                     )
+                                    val ninthVal = if (ab.m.customBox.isNotBlank() || ab.m.customBoxLabel.isNotBlank()) {
+                                        " | ${ab.m.ninthHeaderLabel()}: ${ab.m.customBox.ifBlank { "-" }}"
+                                    } else ""
+                                    val pantLine = ab.m.pantSummary().takeIf { it.isNotEmpty() }?.let { "\nPant: $it" }.orEmpty()
+                                    val extraMeasLine = ab.m.extraSummary().takeIf { it.isNotEmpty() }?.let { "\nExtra: $it" }.orEmpty()
                                     Text(
                                         text = "1. Full Len: ${ab.m.length} | 2. Slv Len: ${ab.m.sleeve} | 3. Regal: ${ab.m.armhole} | 4. Slv Open: ${ab.m.sleeveEnd}\n" +
                                             "5. Chest: ${ab.m.chest} | 6. Hip: ${ab.m.hip} | 7. Bottom: ${ab.m.tapClose.ifBlank { "-" }} | 8. Neck: ${ab.m.neckShoulder}" +
-                                            if (ab.m.customBox.isNotBlank()) " | 9. ${ab.m.customBox}" else "",
+                                            ninthVal + pantLine + extraMeasLine,
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = kc.textPrimary
@@ -1545,7 +1619,7 @@ fun CuttingKotScreen(
                                         if (ab.shawlWorkSide) "Work Side" else null
                                     ).joinToString(" • ")
                                     Text(
-                                        text = "Sheila: ${ab.sheilaLength} × ${ab.sheilaWidth}" +
+                                        text = "Sheila$shawlClothLine: ${ab.sheilaLength} × ${ab.sheilaWidth}" +
                                             (if (ab.sheilaCustom.isNotBlank()) " • Custom: ${ab.sheilaCustom}" else "") +
                                             (if (shawlFlags.isNotBlank()) " ($shawlFlags)" else "") +
                                             (if (ab.notes.isNotBlank()) " | Notes: ${ab.notes}" else ""),
@@ -1620,6 +1694,7 @@ fun CuttingKotScreen(
                 }
             }
         }
+    }
     }
 
     zoomedImagePath?.let { path ->

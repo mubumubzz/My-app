@@ -90,6 +90,7 @@ object HtmlReplicaExporter {
             )
             put("weeklyReminders", WeeklyReminderStore.exportJsonObject(context))
             put("workTickOptions", WorkTickStore.exportJsonArray(context))
+            put("clothOptions", ClothOptionStore.exportJsonObject(context))
             put("callLogs", CustomerCallLogStore.exportJsonArray(context))
             put("appAccessLogs", AppAccessLogStore.exportJsonArray(context))
             put(
@@ -201,6 +202,8 @@ object HtmlReplicaExporter {
                                                     put("barcode", a.barcode)
                                                     put("selectedModelLabel", a.selectedModelLabel)
                                                     put("fabric", a.fabric)
+                                                    put("bottomFabric", a.bottomFabric)
+                                                    put("sheilaFabric", a.sheilaFabric)
                                                     put("price", a.price)
                                                     put("assignedTailor", a.assignedTailor)
                                                     put("tailorPieceRate", a.tailorPieceRate)
@@ -222,6 +225,22 @@ object HtmlReplicaExporter {
                                                     put("tapClose", a.m.tapClose)
                                                     put("neckShoulder", a.m.neckShoulder)
                                                     put("customBox", a.m.customBox)
+                                                    put("customBoxLabel", a.m.customBoxLabel)
+                                                    put("pantLength", a.m.pantLength)
+                                                    put("pantWaist", a.m.pantWaist)
+                                                    put("pantHip", a.m.pantHip)
+                                                    put("pantBottom", a.m.pantBottom)
+                                                    put(
+                                                        "extraMeasurements",
+                                                        JSONArray().apply {
+                                                            a.m.extraMeasurements.forEach { ex ->
+                                                                put(JSONObject().apply {
+                                                                    put("label", ex.label)
+                                                                    put("value", ex.value)
+                                                                })
+                                                            }
+                                                        }
+                                                    )
                                                     put("waist", a.m.waist)
                                                     put("photoDataUri", compactDataUri(a.photoPath, maxDim = 220, jpegQuality = 68))
                                                     put("modelFlatDataUri", compactDataUri(a.modelSketchPath, maxDim = 240, jpegQuality = 72))

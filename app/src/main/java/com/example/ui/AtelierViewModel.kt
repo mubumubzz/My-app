@@ -14,12 +14,14 @@ import com.example.data.CashSessionRecord
 import com.example.data.CategoryEntity
 import com.example.data.CloudSyncService
 import com.example.data.CustomerCallRecord
+import com.example.data.CustomerPhoneValidator
 import com.example.data.CustomerProfile
 import com.example.data.CustomerSummary
 import com.example.data.CustomerVipTier
 import com.example.data.ExpenseEntity
 import com.example.data.OrderEntity
 import com.example.data.OrderStatus
+import com.example.data.PaymentModeReport
 import com.example.data.ProductEntity
 import com.example.data.RetailCartItem
 import com.example.data.RetailSaleEntity
@@ -34,6 +36,8 @@ import com.example.util.AtelierPrintManager
 import com.example.util.BackupSummary
 import com.example.util.CanvasStroke
 import com.example.util.CashDrawerStore
+import com.example.util.ClothOptionStore
+import com.example.util.ClothSlot
 import com.example.util.CustomerCallLogStore
 import com.example.util.DocPrintTab
 import com.example.util.DueDateUtils
@@ -69,6 +73,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.Locale
 import kotlin.random.Random
 
 data class AbayaCardDraft(
@@ -297,6 +302,15 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
     private val _workTickOptions = MutableStateFlow(WorkTickStore.getAllOptions(application))
     val workTickOptions: StateFlow<List<String>> = _workTickOptions.asStateFlow()
 
+    private val _garmentClothOptions = MutableStateFlow(ClothOptionStore.getAllOptions(application, ClothSlot.GARMENT))
+    val garmentClothOptions: StateFlow<List<String>> = _garmentClothOptions.asStateFlow()
+
+    private val _bottomClothOptions = MutableStateFlow(ClothOptionStore.getAllOptions(application, ClothSlot.BOTTOM))
+    val bottomClothOptions: StateFlow<List<String>> = _bottomClothOptions.asStateFlow()
+
+    private val _shawlClothOptions = MutableStateFlow(ClothOptionStore.getAllOptions(application, ClothSlot.SHAWL))
+    val shawlClothOptions: StateFlow<List<String>> = _shawlClothOptions.asStateFlow()
+
     private val _customerCallLogs = MutableStateFlow(CustomerCallLogStore.getAllCalls(application))
     val customerCallLogs: StateFlow<List<CustomerCallRecord>> = _customerCallLogs.asStateFlow()
 
@@ -310,17 +324,34 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
         .map { list -> list.firstOrNull { it.status == "OPEN" } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), CashDrawerStore.getOpenSession(application))
 
-    fun computeExpectedCashForSession(session: CashSessionRecord?): Double {
+    fun getCashSessionBreakdown(session: CashSessionRecord?): PaymentModeReport {
         val targetDate = session?.dateIso ?: CashDrawerStore.todayDateIso()
-        val breakdown = PaymentBreakdownCalculator.forDay(
+        return PaymentBreakdownCalculator.forDay(
             context = getApplication(),
             dayIso = targetDate,
             orders = orders.value,
             retailSales = retailSales.value,
             expenses = expenses.value
         )
+    }
+
+    fun computeExpectedCashForSession(session: CashSessionRecord?): Double {
+        val breakdown = getCashSessionBreakdown(session)
         val openCash = session?.openingCash ?: 0.0
         return kotlin.math.round((openCash + breakdown.netCashInDrawer) * 100.0) / 100.0
+    }
+
+    private fun defaultOpeningCashSuggestion(sessions: List<CashSessionRecord> = _cashSessions.value): String {
+        val lastClosed = sessions.firstOrNull { it.status == "CLOSED" && it.closingCash != null }
+        val amt = lastClosed?.closingCash ?: 0.0
+        return if (amt > 0.0) String.format(Locale.US, "%.2f", amt) else ""
+    }
+
+    private val _pinOpeningCashInput = MutableStateFlow(defaultOpeningCashSuggestion())
+    val pinOpeningCashInput: StateFlow<String> = _pinOpeningCashInput.asStateFlow()
+
+    fun updatePinOpeningCashInput(value: String) {
+        _pinOpeningCashInput.value = value
     }
 
     fun openCashRegister(openingCashInput: String, notes: String = "") {
@@ -343,11 +374,11 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
         emitToast("Shop Opened — Opening Cash: ${AtelierPrintManager.formatMoney(amount)}")
     }
 
-    fun closeCashRegister(closingCashInput: String, notes: String = "") {
+    fun closeCashRegister(closingCashInput: String, notes: String = ""): Boolean {
         val actual = closingCashInput.toDoubleOrNull()?.coerceAtLeast(0.0)
         if (actual == null) {
             emitToast("Enter counted Closing Cash amount")
-            return
+            return false
         }
         val currentOpen = openCashSession.value
         val expected = computeExpectedCashForSession(currentOpen)
@@ -361,6 +392,7 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
             notes = notes
         )
         _cashSessions.value = updated
+        _pinOpeningCashInput.value = String.format(Locale.US, "%.2f", actual)
         viewModelScope.launch {
             repo.pushCashSession(shopSettings.value.webhookUrl, entry)
         }
@@ -369,6 +401,13 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
         else if (diff > 0) "+${AtelierPrintManager.formatMoney(diff)} Over"
         else "-${AtelierPrintManager.formatMoney(-diff)} Short"
         emitToast("Shift Closed — Cash: ${AtelierPrintManager.formatMoney(actual)} ($diffLabel)")
+        return true
+    }
+
+    fun logoutWithClosingCash(closingCashInput: String, notes: String = "") {
+        if (closeCashRegister(closingCashInput, notes)) {
+            openSwitchStaffOverlay()
+        }
     }
 
     private val themePrefs = application.getSharedPreferences("kifaf_theme_prefs", android.content.Context.MODE_PRIVATE)
@@ -483,6 +522,39 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
     fun removeCustomWorkTickOption(option: String) {
         _workTickOptions.value = WorkTickStore.removeCustomOption(getApplication(), option)
         emitToast("Removed \"$option\"")
+    }
+
+    fun addGarmentClothOption(rawCloth: String): String {
+        val clean = rawCloth.trim()
+        if (clean.isEmpty()) {
+            emitToast("Enter cloth name")
+            return ""
+        }
+        _garmentClothOptions.value = ClothOptionStore.addOption(getApplication(), ClothSlot.GARMENT, clean)
+        emitToast("Top/Garment cloth \"$clean\" added")
+        return _garmentClothOptions.value.firstOrNull { it.equals(clean, ignoreCase = true) } ?: clean
+    }
+
+    fun addBottomClothOption(rawCloth: String): String {
+        val clean = rawCloth.trim()
+        if (clean.isEmpty()) {
+            emitToast("Enter bottom/pant cloth name")
+            return ""
+        }
+        _bottomClothOptions.value = ClothOptionStore.addOption(getApplication(), ClothSlot.BOTTOM, clean)
+        emitToast("Bottom/Pant cloth \"$clean\" added")
+        return _bottomClothOptions.value.firstOrNull { it.equals(clean, ignoreCase = true) } ?: clean
+    }
+
+    fun addShawlClothOption(rawCloth: String): String {
+        val clean = rawCloth.trim()
+        if (clean.isEmpty()) {
+            emitToast("Enter shawl cloth name")
+            return ""
+        }
+        _shawlClothOptions.value = ClothOptionStore.addOption(getApplication(), ClothSlot.SHAWL, clean)
+        emitToast("Shawl cloth \"$clean\" added")
+        return _shawlClothOptions.value.firstOrNull { it.equals(clean, ignoreCase = true) } ?: clean
     }
 
     fun recordCustomerCall(customerName: String, mobile: String, invoiceNo: String = "") {
@@ -620,6 +692,9 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
         _pinBuffer.value = ""
         _pinError.value = null
         _pinSelectedStaffId.value = activeStaff.value?.id ?: "st1"
+        if (_cashSessions.value.none { it.status == "OPEN" } && _pinOpeningCashInput.value.isBlank()) {
+            _pinOpeningCashInput.value = defaultOpeningCashSuggestion()
+        }
         _isPinOverlayVisible.value = true
     }
 
@@ -676,13 +751,35 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
             _pinError.value = null
             _isPinOverlayVisible.value = false
             _currentWorkspace.value = allowedWorkspacesForRole(matched.role).first()
+
+            val canManageCash = matched.role != "cutting_master" && matched.role != "tailor"
+            val openRaw = _pinOpeningCashInput.value.trim()
+            val hasOpenShift = _cashSessions.value.any { it.status == "OPEN" }
+            val openedAmt = if (canManageCash && !hasOpenShift && openRaw.isNotEmpty()) {
+                val parsed = openRaw.toDoubleOrNull()?.coerceAtLeast(0.0)
+                if (parsed != null) {
+                    val (entry, updated) = CashDrawerStore.openSession(
+                        context = getApplication(),
+                        openingCash = parsed,
+                        staffName = matched.name
+                    )
+                    _cashSessions.value = updated
+                    launch { repo.pushCashSession(shopSettings.value.webhookUrl, entry) }
+                    parsed
+                } else null
+            } else null
+
             val (accessRec, updatedAccessLogs) = AppAccessLogStore.recordOpen(
                 context = getApplication(),
                 staffName = matched.name,
                 roleLabel = matched.roleLabel
             )
             _appAccessLogs.value = updatedAccessLogs
-            emitToast("Welcome, ${matched.name}!")
+            if (openedAmt != null) {
+                emitToast("Welcome, ${matched.name}! Opening Balance: ${AtelierPrintManager.formatMoney(openedAmt)}")
+            } else {
+                emitToast("Welcome, ${matched.name}!")
+            }
             launch { repo.pushAppOpened(shopSettings.value.webhookUrl, accessRec) }
             syncCloudOrdersInternal(isManual = false)
         }
@@ -729,9 +826,9 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
     fun lookupAndOpenBill(rawCode: String): Boolean {
         val clean = rawCode.trim()
         if (clean.isEmpty()) return false
-        val scanResult = QrCodeGenerator.parseBillScan(clean)
+        val scanned = QrCodeGenerator.parseBillScan(clean)
         val candidateRefs = buildList {
-            scanResult.billNumber?.takeIf { it.isNotBlank() }?.let { add(it.trim().removePrefix("#")) }
+            scanned?.billNo?.takeIf { it.isNotBlank() }?.let { add(it.trim().removePrefix("#")) }
             add(clean.removePrefix("#").trim())
         }.distinctBy { it.uppercase() }
 
@@ -756,11 +853,10 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
             }
         }
 
-        val qrData = scanResult.qrBillData
-        if (qrData != null) {
-            _scannedQrBill.value = qrData
+        if (scanned != null && scanned.isFromQrPayload) {
+            _scannedQrBill.value = scanned
             SoundAlertHelper.playScanBeep()
-            emitToast("Opened Digital Bill ${qrData.billNo}")
+            emitToast("Opened Digital Bill ${scanned.billNo}")
             return true
         }
         return false
@@ -1110,6 +1206,8 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
                             barcode = piece.barcode,
                             selectedModelLabel = piece.selectedModelLabel.ifBlank { piece.modelNumber },
                             fabric = piece.fabric,
+                            bottomFabric = piece.bottomFabric,
+                            sheilaFabric = piece.sheilaFabric,
                             price = piece.price,
                             notes = piece.notes,
                             drawingNotes = piece.drawingNotes,
@@ -1396,7 +1494,9 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
                             m = src.m,
                             sheilaLength = src.sheilaLength,
                             sheilaWidth = src.sheilaWidth,
+                            sheilaFabric = src.sheilaFabric,
                             sheilaCustom = src.sheilaCustom,
+                            bottomFabric = src.bottomFabric,
                             shawlSadaWork = src.shawlSadaWork,
                             shawlWorkSide = src.shawlWorkSide,
                             workTags = src.workTags,
@@ -1420,8 +1520,9 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
             emitToast("Please enter Customer Name")
             return
         }
-        if (mobile.isEmpty()) {
-            emitToast("Please enter WhatsApp / Mobile Number")
+        val mobileErr = CustomerPhoneValidator.submitError(mobile)
+        if (mobileErr != null) {
+            emitToast(mobileErr)
             return
         }
 
@@ -2282,6 +2383,9 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
             _barcodePrinter.value = BarcodePrinterState()
             _weeklyReminders.value = WeeklyReminderStore.getMap(getApplication())
             _workTickOptions.value = WorkTickStore.getAllOptions(getApplication())
+            _garmentClothOptions.value = ClothOptionStore.getAllOptions(getApplication(), ClothSlot.GARMENT)
+            _bottomClothOptions.value = ClothOptionStore.getAllOptions(getApplication(), ClothSlot.BOTTOM)
+            _shawlClothOptions.value = ClothOptionStore.getAllOptions(getApplication(), ClothSlot.SHAWL)
             _customerCallLogs.value = CustomerCallLogStore.getAllCalls(getApplication())
             _appAccessLogs.value = AppAccessLogStore.getAllLogs(getApplication())
             _cashSessions.value = CashDrawerStore.getAllSessions(getApplication())

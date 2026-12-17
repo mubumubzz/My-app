@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -78,11 +79,13 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -117,6 +120,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import com.example.data.BespokeAbayaItem
+import com.example.data.CustomMeasurementEntry
+import com.example.data.CustomerPhoneValidator
 import com.example.data.CustomerProfile
 import com.example.data.CustomerSummary
 import com.example.data.OrderEntity
@@ -143,10 +148,15 @@ import com.example.ui.theme.NavyObsidian
 import com.example.ui.theme.PureWhite
 import com.example.ui.theme.SandBorder
 import com.example.ui.theme.SlateBorder
+import com.example.data.DEFAULT_BOTTOM_CLOTHS
+import com.example.data.DEFAULT_GARMENT_CLOTHS
+import com.example.data.DEFAULT_SHAWL_CLOTHS
 import com.example.data.DEFAULT_WORK_TICK_OPTIONS
 import com.example.util.AtelierPrintManager
 import com.example.util.CanvasStroke
 import com.example.util.SketchGuideType
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
 import kotlin.math.hypot
@@ -165,6 +175,12 @@ fun BespokeOrderScreen(
     products: List<ProductEntity>,
     workTickOptions: List<String> = DEFAULT_WORK_TICK_OPTIONS,
     onAddWorkTickOption: (String) -> Unit = {},
+    garmentClothOptions: List<String> = DEFAULT_GARMENT_CLOTHS,
+    bottomClothOptions: List<String> = DEFAULT_BOTTOM_CLOTHS,
+    shawlClothOptions: List<String> = DEFAULT_SHAWL_CLOTHS,
+    onAddGarmentClothOption: (String) -> String = { it.trim() },
+    onAddBottomClothOption: (String) -> String = { it.trim() },
+    onAddShawlClothOption: (String) -> String = { it.trim() },
     parseAbayas: (OrderEntity) -> List<BespokeAbayaItem>,
     searchPastCustomers: (String) -> List<CustomerProfile>,
     onApplyPastCustomer: (CustomerProfile) -> Unit,
@@ -203,13 +219,21 @@ fun BespokeOrderScreen(
     val advance = draft.advancePaidInput.toDoubleOrNull() ?: 0.0
     val balanceDue = kotlin.math.round((grossTotal - advance).coerceAtLeast(0.0) * 100.0) / 100.0
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .imePadding()
+                .padding(14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 1040.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
         // Header Banner
         Surface(
             shape = RoundedCornerShape(14.dp),
@@ -390,11 +414,26 @@ fun BespokeOrderScreen(
                         singleLine = true,
                         modifier = Modifier.weight(1f).testTag("bespoke_customer_name")
                     )
+                    val mobileInlineError = remember(draft.mobile) {
+                        CustomerPhoneValidator.inlineError(draft.mobile)
+                    }
                     OutlinedTextField(
                         value = draft.mobile,
                         onValueChange = { onUpdateMeta(null, it, null, null, null, null) },
                         label = { Text("WhatsApp / Mobile *") },
                         placeholder = { Text("050 123 4567") },
+                        isError = mobileInlineError != null,
+                        supportingText = if (mobileInlineError != null) {
+                            {
+                                Text(
+                                    text = mobileInlineError,
+                                    color = kc.crimson,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.testTag("bespoke_customer_phone_error")
+                                )
+                            }
+                        } else null,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                         singleLine = true,
                         modifier = Modifier.weight(1f).testTag("bespoke_customer_phone")
@@ -495,6 +534,12 @@ fun BespokeOrderScreen(
                 products = products,
                 workTickOptions = workTickOptions,
                 onAddWorkTickOption = onAddWorkTickOption,
+                garmentClothOptions = garmentClothOptions,
+                bottomClothOptions = bottomClothOptions,
+                shawlClothOptions = shawlClothOptions,
+                onAddGarmentClothOption = onAddGarmentClothOption,
+                onAddBottomClothOption = onAddBottomClothOption,
+                onAddShawlClothOption = onAddShawlClothOption,
                 onUpdate = { onUpdateAbaya(idx, it) },
                 onApplyModel = { onApplyModel(idx, it) },
                 onUploadRefPhoto = { onUploadRefPhoto(idx, it) },
@@ -622,6 +667,8 @@ fun BespokeOrderScreen(
         }
 
         Spacer(modifier = Modifier.height(24.dp))
+            }
+        }
     }
 
     if (showCustomerHistoryModal && matchedCustomer != null) {
@@ -674,6 +721,12 @@ private fun BespokeAbayaCard(
     products: List<ProductEntity>,
     workTickOptions: List<String>,
     onAddWorkTickOption: (String) -> Unit,
+    garmentClothOptions: List<String>,
+    bottomClothOptions: List<String>,
+    shawlClothOptions: List<String>,
+    onAddGarmentClothOption: (String) -> String,
+    onAddBottomClothOption: (String) -> String,
+    onAddShawlClothOption: (String) -> String,
     onUpdate: ((BespokeAbayaItem) -> BespokeAbayaItem) -> Unit,
     onApplyModel: (ProductEntity) -> Unit,
     onUploadRefPhoto: (Uri) -> Unit,
@@ -701,6 +754,13 @@ private fun BespokeAbayaCard(
     var sheilaWidOpen by remember { mutableStateOf(false) }
     var showAddWorkOptionDialog by remember { mutableStateOf(false) }
     var newWorkOptionInput by remember { mutableStateOf("") }
+    var addClothDialogTarget by remember { mutableStateOf<String?>(null) } // "garment" | "bottom" | "shawl"
+    var newClothInput by remember { mutableStateOf("") }
+    var editingNinthLabel by remember(cardDraft.localId) { mutableStateOf(false) }
+    var showPantMeasurements by remember(cardDraft.localId) { mutableStateOf(ab.m.hasPantMeasurements()) }
+    var showAddExtraMeasureDialog by remember { mutableStateOf(false) }
+    var extraMeasureLabelInput by remember { mutableStateOf("") }
+    var extraMeasureValueInput by remember { mutableStateOf("") }
     var zoomedAddonPhotoPath by remember { mutableStateOf<String?>(null) }
 
     var pendingRefCamUri by remember { mutableStateOf<Uri?>(null) }
@@ -891,10 +951,84 @@ private fun BespokeAbayaCard(
                 OutlinedTextField(
                     value = ab.fabric,
                     onValueChange = { v -> onUpdate { it.copy(fabric = v) } },
-                    label = { Text("Abaya / Fabric") },
+                    label = { Text("Top / Abaya / Shirt Cloth") },
                     singleLine = true,
-                    modifier = Modifier.weight(1.5f)
+                    modifier = Modifier.weight(1.5f).testTag("garment_cloth_input_${index}")
                 )
+            }
+
+            // Select & Separately Add Cloth for Top / Abaya / Shirt
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = kc.subtleBg,
+                border = BorderStroke(1.dp, kc.sandBorder)
+            ) {
+                Column(
+                    modifier = Modifier.padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "SELECT TOP / ABAYA / SHIRT CLOTH",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Black,
+                            color = kc.blue
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                newClothInput = ""
+                                addClothDialogTarget = "garment"
+                            },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                            border = BorderStroke(1.dp, kc.blue),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("garment_add_cloth_btn_${index}")
+                        ) {
+                            Icon(Icons.Default.Add, contentDescription = "Add Top Cloth", tint = kc.blue, modifier = Modifier.size(13.dp))
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text("+ Add Cloth", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = kc.blue)
+                        }
+                    }
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        garmentClothOptions.forEach { cloth ->
+                            val isSelected = ab.fabric.equals(cloth, ignoreCase = true)
+                            Surface(
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .clickable { onUpdate { it.copy(fabric = cloth) } }
+                                    .testTag("garment_cloth_chip_${index}_${cloth.replace(" ", "_")}"),
+                                shape = RoundedCornerShape(999.dp),
+                                color = if (isSelected) NavyObsidian else kc.cardBg,
+                                border = BorderStroke(1.dp, if (isSelected) BurnishedGold else kc.slateBorder)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    if (isSelected) {
+                                        Icon(Icons.Default.Check, contentDescription = null, tint = BurnishedGold, modifier = Modifier.size(12.dp))
+                                    }
+                                    Text(
+                                        text = cloth,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isSelected) PureWhite else kc.textPrimary
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -937,7 +1071,7 @@ private fun BespokeAbayaCard(
                 }
             }
 
-            // 9 UAE Measurements Grid (Exact 1-9 Sequence)
+            // 9 UAE Measurements Grid (Exact 1-9 Sequence + Editable #9 + Pant + Extra Measurements)
             Surface(
                 shape = RoundedCornerShape(10.dp),
                 color = kc.subtleBg,
@@ -948,7 +1082,7 @@ private fun BespokeAbayaCard(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        "9 MEASUREMENTS (1. Full Length • 2. Sleeve Length • 3. Regal • 4. Sleeve Opening • 5. Chest • 6. Hip • 7. Bottom • 8. Neck • 9. Blank Box)",
+                        "9 MEASUREMENTS (1. Full Length • 2. Sleeve Length • 3. Regal • 4. Sleeve Opening • 5. Chest • 6. Hip • 7. Bottom • 8. Neck • 9. Editable)",
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Black,
                         color = kc.blue
@@ -966,12 +1100,200 @@ private fun BespokeAbayaCard(
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         MeasureField("7. Bottom", ab.m.tapClose, Modifier.weight(1f), keyboardType = KeyboardType.Text) { v -> onUpdate { it.copy(m = it.m.copy(tapClose = v)) } }
                         MeasureField("8. Neck", ab.m.neckShoulder, Modifier.weight(1f)) { v -> onUpdate { it.copy(m = it.m.copy(neckShoulder = v)) } }
-                        MeasureField("9.", ab.m.customBox, Modifier.weight(1f), keyboardType = KeyboardType.Text) { v -> onUpdate { it.copy(m = it.m.copy(customBox = v)) } }
+                        OutlinedTextField(
+                            value = ab.m.customBox,
+                            onValueChange = { v -> onUpdate { it.copy(m = it.m.copy(customBox = v)) } },
+                            label = {
+                                Text(
+                                    text = ab.m.ninthHeaderLabel(),
+                                    fontSize = 9.5.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
+                            trailingIcon = {
+                                IconButton(
+                                    onClick = { editingNinthLabel = !editingNinthLabel },
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("edit_ninth_measurement_btn_${index}")
+                                ) {
+                                    Icon(
+                                        imageVector = if (editingNinthLabel) Icons.Default.Check else Icons.Default.Edit,
+                                        contentDescription = "Edit 9th measurement name & value",
+                                        tint = if (editingNinthLabel) kc.emerald else GoldDark,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
+                            modifier = Modifier.weight(1f).testTag("measure_9_value_${index}")
+                        )
+                    }
+
+                    if (editingNinthLabel) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = kc.cardBg,
+                            border = BorderStroke(1.dp, BurnishedGold)
+                        ) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = "Edit 9th Measurement Name & Value",
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Black,
+                                    color = kc.goldText
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    OutlinedTextField(
+                                        value = ab.m.customBoxLabel,
+                                        onValueChange = { lbl -> onUpdate { it.copy(m = it.m.copy(customBoxLabel = lbl)) } },
+                                        label = { Text("9. Name (e.g. Shoulder)", fontSize = 10.sp) },
+                                        singleLine = true,
+                                        modifier = Modifier.weight(1.2f).testTag("measure_9_label_${index}")
+                                    )
+                                    OutlinedTextField(
+                                        value = ab.m.customBox,
+                                        onValueChange = { v -> onUpdate { it.copy(m = it.m.copy(customBox = v)) } },
+                                        label = { Text("Size / Value", fontSize = 10.sp) },
+                                        singleLine = true,
+                                        modifier = Modifier.weight(0.9f)
+                                    )
+                                    TextButton(
+                                        onClick = { editingNinthLabel = false },
+                                        modifier = Modifier.minimumInteractiveComponentSize()
+                                    ) {
+                                        Text("Done", fontWeight = FontWeight.Black, color = kc.emerald)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (ab.m.extraMeasurements.isNotEmpty()) {
+                        HorizontalDivider(color = kc.sandBorder)
+                        Text(
+                            text = "ADDITIONAL MEASUREMENTS",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Black,
+                            color = kc.blue
+                        )
+                        ab.m.extraMeasurements.forEachIndexed { emIdx, entry ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                OutlinedTextField(
+                                    value = entry.label,
+                                    onValueChange = { newLbl ->
+                                        onUpdate { item ->
+                                            val updated = item.m.extraMeasurements.toMutableList()
+                                            if (emIdx in updated.indices) {
+                                                updated[emIdx] = updated[emIdx].copy(label = newLbl)
+                                            }
+                                            item.copy(m = item.m.copy(extraMeasurements = updated))
+                                        }
+                                    },
+                                    label = { Text("Name", fontSize = 9.5.sp) },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1.2f).testTag("extra_measure_name_${index}_${emIdx}")
+                                )
+                                OutlinedTextField(
+                                    value = entry.value,
+                                    onValueChange = { newVal ->
+                                        onUpdate { item ->
+                                            val updated = item.m.extraMeasurements.toMutableList()
+                                            if (emIdx in updated.indices) {
+                                                updated[emIdx] = updated[emIdx].copy(value = newVal)
+                                            }
+                                            item.copy(m = item.m.copy(extraMeasurements = updated))
+                                        }
+                                    },
+                                    label = { Text("Size / Note", fontSize = 9.5.sp) },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f).testTag("extra_measure_val_${index}_${emIdx}")
+                                )
+                                IconButton(
+                                    onClick = {
+                                        onUpdate { item ->
+                                            val updated = item.m.extraMeasurements.toMutableList().apply {
+                                                if (emIdx in indices) removeAt(emIdx)
+                                            }
+                                            item.copy(m = item.m.copy(extraMeasurements = updated))
+                                        }
+                                    },
+                                    modifier = Modifier.minimumInteractiveComponentSize()
+                                ) {
+                                    Icon(
+                                        Icons.Default.Delete,
+                                        contentDescription = "Remove measurement",
+                                        tint = kc.crimson,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                extraMeasureLabelInput = ""
+                                extraMeasureValueInput = ""
+                                showAddExtraMeasureDialog = true
+                            },
+                            border = BorderStroke(1.dp, kc.blue),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .testTag("add_extra_measurement_btn_${index}")
+                        ) {
+                            Icon(Icons.Default.Add, contentDescription = "Add Measurement", tint = kc.blue, modifier = Modifier.size(14.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("+ Add Measurement", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = kc.blue, maxLines = 1)
+                        }
+                        OutlinedButton(
+                            onClick = { showPantMeasurements = !showPantMeasurements },
+                            border = BorderStroke(1.dp, if (showPantMeasurements || ab.m.hasPantMeasurements()) kc.emerald else BurnishedGold),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .testTag("toggle_pant_measurements_btn_${index}")
+                        ) {
+                            Icon(
+                                imageVector = if (showPantMeasurements) Icons.Default.Check else Icons.Default.Add,
+                                contentDescription = "Pant Measurements",
+                                tint = if (showPantMeasurements || ab.m.hasPantMeasurements()) kc.emerald else kc.goldText,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = if (showPantMeasurements) "Pant Sizes Open" else "+ Pant Sizes",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (showPantMeasurements || ab.m.hasPantMeasurements()) kc.emerald else kc.goldText,
+                                maxLines = 1
+                            )
+                        }
                     }
                 }
             }
 
-            // Sheila / Shawl Details + Sada Work / Work Side + Plain Shawl Drawing Canvas
+            // Bottom / Pant / Inner Separate Cloth Selector + Pant Measurements
             Surface(
                 shape = RoundedCornerShape(10.dp),
                 color = kc.subtleBg,
@@ -981,12 +1303,200 @@ private fun BespokeAbayaCard(
                     modifier = Modifier.padding(10.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text(
-                        "SHAWL / SHEILA SPECIFICATIONS & DRAWING",
-                        fontSize = 10.5.sp,
-                        fontWeight = FontWeight.Black,
-                        color = kc.goldText
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "BOTTOM / PANT / INNER CLOTH",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Black,
+                            color = kc.emerald,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            OutlinedButton(
+                                onClick = { showPantMeasurements = !showPantMeasurements },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                border = BorderStroke(1.dp, if (showPantMeasurements || ab.m.hasPantMeasurements()) kc.emerald else BurnishedGold),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("bottom_pant_measure_btn_${index}")
+                            ) {
+                                Icon(
+                                    imageVector = if (showPantMeasurements) Icons.Default.Check else Icons.Default.Add,
+                                    contentDescription = "Pant Measurements",
+                                    tint = if (showPantMeasurements || ab.m.hasPantMeasurements()) kc.emerald else kc.goldText,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Spacer(modifier = Modifier.width(3.dp))
+                                Text(
+                                    text = if (showPantMeasurements) "Pant Sizes" else "+ Pant Sizes",
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (showPantMeasurements || ab.m.hasPantMeasurements()) kc.emerald else kc.goldText
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    newClothInput = ""
+                                    addClothDialogTarget = "bottom"
+                                },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                border = BorderStroke(1.dp, kc.emerald),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("bottom_add_cloth_btn_${index}")
+                            ) {
+                                Icon(Icons.Default.Add, contentDescription = "Add Bottom Cloth", tint = kc.emerald, modifier = Modifier.size(13.dp))
+                                Spacer(modifier = Modifier.width(3.dp))
+                                Text("+ Add Cloth", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = kc.emerald)
+                            }
+                        }
+                    }
+                    OutlinedTextField(
+                        value = ab.bottomFabric,
+                        onValueChange = { v -> onUpdate { it.copy(bottomFabric = v) } },
+                        label = { Text("Bottom / Pant Cloth") },
+                        placeholder = { Text("e.g. Same as Top, Silk Crepe, Nada, Cotton...") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("bottom_cloth_input_${index}")
                     )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        bottomClothOptions.forEach { cloth ->
+                            val isSelected = ab.bottomFabric.equals(cloth, ignoreCase = true)
+                            Surface(
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .clickable { onUpdate { it.copy(bottomFabric = cloth) } }
+                                    .testTag("bottom_cloth_chip_${index}_${cloth.replace(" ", "_")}"),
+                                shape = RoundedCornerShape(999.dp),
+                                color = if (isSelected) EmeraldSuccess else kc.cardBg,
+                                border = BorderStroke(1.dp, if (isSelected) EmeraldSuccess else kc.slateBorder)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    if (isSelected) {
+                                        Icon(Icons.Default.Check, contentDescription = null, tint = PureWhite, modifier = Modifier.size(12.dp))
+                                    }
+                                    Text(
+                                        text = cloth,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isSelected) PureWhite else kc.textPrimary
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (showPantMeasurements || ab.m.hasPantMeasurements()) {
+                        HorizontalDivider(color = kc.sandBorder)
+                        Text(
+                            text = "PANT / BAND MEASUREMENTS (INCHES)",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Black,
+                            color = kc.emerald
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            MeasureField("Pant Length", ab.m.pantLength, Modifier.weight(1f)) { v -> onUpdate { it.copy(m = it.m.copy(pantLength = v)) } }
+                            MeasureField("Pant Waist", ab.m.pantWaist, Modifier.weight(1f)) { v -> onUpdate { it.copy(m = it.m.copy(pantWaist = v)) } }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            MeasureField("Pant Hip", ab.m.pantHip, Modifier.weight(1f)) { v -> onUpdate { it.copy(m = it.m.copy(pantHip = v)) } }
+                            MeasureField("Pant Bottom", ab.m.pantBottom, Modifier.weight(1f), keyboardType = KeyboardType.Text) { v -> onUpdate { it.copy(m = it.m.copy(pantBottom = v)) } }
+                        }
+                    }
+                }
+            }
+
+            // Sheila / Shawl Details + Separate Shawl Cloth + Sada Work / Work Side + Plain Shawl Drawing Canvas
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = kc.subtleBg,
+                border = BorderStroke(1.dp, kc.sandBorder)
+            ) {
+                Column(
+                    modifier = Modifier.padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "SHAWL / SHEILA SPECIFICATIONS & DRAWING",
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Black,
+                            color = kc.goldText
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                newClothInput = ""
+                                addClothDialogTarget = "shawl"
+                            },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                            border = BorderStroke(1.dp, BurnishedGold),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("shawl_add_cloth_btn_${index}")
+                        ) {
+                            Icon(Icons.Default.Add, contentDescription = "Add Shawl Cloth", tint = GoldDark, modifier = Modifier.size(13.dp))
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text("+ Add Cloth", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = kc.goldText)
+                        }
+                    }
+                    OutlinedTextField(
+                        value = ab.sheilaFabric,
+                        onValueChange = { v -> onUpdate { it.copy(sheilaFabric = v) } },
+                        label = { Text("Shawl / Sheila Cloth") },
+                        placeholder = { Text("e.g. Duja Al Lail, Laser Chiffon, Silk Chiffon...") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("shawl_cloth_input_${index}")
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        shawlClothOptions.forEach { cloth ->
+                            val isSelected = ab.sheilaFabric.equals(cloth, ignoreCase = true)
+                            Surface(
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .clickable { onUpdate { it.copy(sheilaFabric = cloth) } }
+                                    .testTag("shawl_cloth_chip_${index}_${cloth.replace(" ", "_")}"),
+                                shape = RoundedCornerShape(999.dp),
+                                color = if (isSelected) GoldDark else kc.cardBg,
+                                border = BorderStroke(1.dp, if (isSelected) BurnishedGold else kc.slateBorder)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    if (isSelected) {
+                                        Icon(Icons.Default.Check, contentDescription = null, tint = PureWhite, modifier = Modifier.size(12.dp))
+                                    }
+                                    Text(
+                                        text = cloth,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isSelected) PureWhite else kc.textPrimary
+                                    )
+                                }
+                            }
+                        }
+                    }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Box(modifier = Modifier.weight(1f)) {
                             OutlinedTextField(
@@ -1568,6 +2078,123 @@ private fun BespokeAbayaCard(
             }
         )
     }
+
+    addClothDialogTarget?.let { target ->
+        val slotLabel = when (target) {
+            "bottom" -> "Bottom / Pant Cloth"
+            "shawl" -> "Shawl / Sheila Cloth"
+            else -> "Top / Abaya / Shirt Cloth"
+        }
+        AlertDialog(
+            onDismissRequest = { addClothDialogTarget = null },
+            title = { Text("Add $slotLabel", fontWeight = FontWeight.Black) },
+            text = {
+                OutlinedTextField(
+                    value = newClothInput,
+                    onValueChange = { newClothInput = it },
+                    label = { Text("Cloth / Fabric Name") },
+                    placeholder = {
+                        Text(
+                            when (target) {
+                                "bottom" -> "e.g. Korean Nida, Cotton Linen, Satin..."
+                                "shawl" -> "e.g. Duja Al Lail, Laser Chiffon..."
+                                else -> "e.g. Lexus Nida, Zoom CEY, Organza..."
+                            }
+                        )
+                    },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("new_cloth_name_input")
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val trimmed = newClothInput.trim()
+                        if (trimmed.isNotEmpty()) {
+                            when (target) {
+                                "bottom" -> {
+                                    val saved = onAddBottomClothOption(trimmed).ifBlank { trimmed }
+                                    onUpdate { it.copy(bottomFabric = saved) }
+                                }
+                                "shawl" -> {
+                                    val saved = onAddShawlClothOption(trimmed).ifBlank { trimmed }
+                                    onUpdate { it.copy(sheilaFabric = saved) }
+                                }
+                                else -> {
+                                    val saved = onAddGarmentClothOption(trimmed).ifBlank { trimmed }
+                                    onUpdate { it.copy(fabric = saved) }
+                                }
+                            }
+                            addClothDialogTarget = null
+                            newClothInput = ""
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = GoldDark, contentColor = PureWhite),
+                    modifier = Modifier.testTag("confirm_add_cloth_btn")
+                ) {
+                    Text("Add & Select", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { addClothDialogTarget = null }) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (showAddExtraMeasureDialog) {
+        AlertDialog(
+            onDismissRequest = { showAddExtraMeasureDialog = false },
+            title = { Text("Add Extra Measurement", fontWeight = FontWeight.Black) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = extraMeasureLabelInput,
+                        onValueChange = { extraMeasureLabelInput = it },
+                        label = { Text("Measurement Name *") },
+                        placeholder = { Text("e.g. Shoulder, Cuff, Band, Slit...") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("extra_measure_dialog_name")
+                    )
+                    OutlinedTextField(
+                        value = extraMeasureValueInput,
+                        onValueChange = { extraMeasureValueInput = it },
+                        label = { Text("Size / Value") },
+                        placeholder = { Text("e.g. 16.5\"") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("extra_measure_dialog_val")
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val lbl = extraMeasureLabelInput.trim()
+                        val valStr = extraMeasureValueInput.trim()
+                        if (lbl.isNotEmpty() || valStr.isNotEmpty()) {
+                            onUpdate { item ->
+                                item.copy(
+                                    m = item.m.copy(
+                                        extraMeasurements = item.m.extraMeasurements + CustomMeasurementEntry(
+                                            label = lbl.ifBlank { "Extra ${item.m.extraMeasurements.size + 1}" },
+                                            value = valStr
+                                        )
+                                    )
+                                )
+                            }
+                            showAddExtraMeasureDialog = false
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = kc.blue, contentColor = PureWhite),
+                    modifier = Modifier.testTag("confirm_add_extra_measure_btn")
+                ) {
+                    Text("Add Measurement", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAddExtraMeasureDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
 }
 
 @Composable
@@ -1606,9 +2233,12 @@ private fun InteractiveSketchPad(
     var isFullScreen by remember { mutableStateOf(false) }
     val activePoints = remember { mutableStateListOf<Pair<Float, Float>>() }
 
-    val baseBitmap = remember(baseSketchPath) {
-        if (!baseSketchPath.isNullOrBlank() && File(baseSketchPath).exists()) {
-            BitmapFactory.decodeFile(baseSketchPath)?.asImageBitmap()
+    val baseBitmap by produceState<ImageBitmap?>(initialValue = null, baseSketchPath) {
+        value = if (!baseSketchPath.isNullOrBlank()) {
+            withContext(Dispatchers.IO) {
+                val f = File(baseSketchPath)
+                if (f.exists()) BitmapFactory.decodeFile(f.absolutePath)?.asImageBitmap() else null
+            }
         } else null
     }
 

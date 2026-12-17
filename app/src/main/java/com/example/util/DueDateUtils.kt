@@ -5,6 +5,9 @@ import android.os.Build
 import com.example.data.AppAccessRecord
 import com.example.data.CashSessionRecord
 import com.example.data.CustomerCallRecord
+import com.example.data.DEFAULT_BOTTOM_CLOTHS
+import com.example.data.DEFAULT_GARMENT_CLOTHS
+import com.example.data.DEFAULT_SHAWL_CLOTHS
 import com.example.data.DEFAULT_WORK_TICK_OPTIONS
 import com.example.data.ExpenseEntity
 import com.example.data.OrderEntity
@@ -229,6 +232,87 @@ object WorkTickStore {
             }
         }
         saveCustomOptions(context, current)
+    }
+}
+
+enum class ClothSlot(val prefKey: String, val jsonKey: String, val defaults: List<String>) {
+    GARMENT("cloth_garment", "garment", DEFAULT_GARMENT_CLOTHS),
+    BOTTOM("cloth_bottom", "bottom", DEFAULT_BOTTOM_CLOTHS),
+    SHAWL("cloth_shawl", "shawl", DEFAULT_SHAWL_CLOTHS)
+}
+
+object ClothOptionStore {
+    private const val PREF_NAME = "kifaf_cloth_options_prefs"
+
+    fun getCustomOptions(context: Context, slot: ClothSlot): List<String> {
+        val raw = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .getString(slot.prefKey, null).orEmpty()
+        if (raw.isBlank()) return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            buildList<String> {
+                for (i in 0 until arr.length()) {
+                    val v = arr.optString(i).trim()
+                    if (v.isNotEmpty() && none { it.equals(v, ignoreCase = true) }) add(v)
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    fun getAllOptions(context: Context, slot: ClothSlot): List<String> {
+        val custom = getCustomOptions(context, slot)
+        val merged = slot.defaults.toMutableList()
+        custom.forEach { c ->
+            if (merged.none { it.equals(c, ignoreCase = true) }) merged.add(c)
+        }
+        return merged
+    }
+
+    private fun saveCustomOptions(context: Context, slot: ClothSlot, list: List<String>) {
+        val arr = JSONArray()
+        list.forEach { arr.put(it) }
+        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(slot.prefKey, arr.toString())
+            .apply()
+    }
+
+    fun addOption(context: Context, slot: ClothSlot, rawOption: String): List<String> {
+        val clean = rawOption.trim()
+        if (clean.isEmpty()) return getAllOptions(context, slot)
+        val existingAll = getAllOptions(context, slot)
+        if (existingAll.any { it.equals(clean, ignoreCase = true) }) return existingAll
+        val updated = getCustomOptions(context, slot).toMutableList().apply { add(clean) }
+        saveCustomOptions(context, slot, updated)
+        return getAllOptions(context, slot)
+    }
+
+    fun exportJsonObject(context: Context): JSONObject {
+        return JSONObject().apply {
+            ClothSlot.entries.forEach { slot ->
+                put(slot.jsonKey, JSONArray().apply {
+                    getCustomOptions(context, slot).forEach { put(it) }
+                })
+            }
+        }
+    }
+
+    fun importJsonObject(context: Context, obj: JSONObject?) {
+        if (obj == null) return
+        ClothSlot.entries.forEach { slot ->
+            val arr = obj.optJSONArray(slot.jsonKey) ?: return@forEach
+            val current = getCustomOptions(context, slot).toMutableList()
+            for (i in 0 until arr.length()) {
+                val v = arr.optString(i).trim()
+                if (v.isNotEmpty() &&
+                    slot.defaults.none { it.equals(v, ignoreCase = true) } &&
+                    current.none { it.equals(v, ignoreCase = true) }
+                ) {
+                    current.add(v)
+                }
+            }
+            saveCustomOptions(context, slot, current)
+        }
     }
 }
 

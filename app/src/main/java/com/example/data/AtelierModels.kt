@@ -11,6 +11,48 @@ val DEFAULT_WORK_TICK_OPTIONS = listOf(
     "Front & Back"
 )
 
+val DEFAULT_GARMENT_CLOTHS = listOf(
+    "Japanese Royal Nada",
+    "Korean Nida",
+    "Lexington",
+    "Ceylon",
+    "Zoom",
+    "Crepe",
+    "Silk",
+    "Linen",
+    "Cotton",
+    "Rayon",
+    "Suiting"
+)
+
+val DEFAULT_BOTTOM_CLOTHS = listOf(
+    "Japanese Royal Nada",
+    "Korean Nida",
+    "Crepe",
+    "Cotton",
+    "Twill",
+    "Linen",
+    "Satin",
+    "Same as Top",
+    "None"
+)
+
+val DEFAULT_SHAWL_CLOTHS = listOf(
+    "Japanese Laser",
+    "Dubai Chiffon",
+    "Korean Nida",
+    "Georgette",
+    "Crepe Silk",
+    "Organza",
+    "Same as Abaya"
+)
+
+@JsonClass(generateAdapter = true)
+data class CustomMeasurementEntry(
+    val label: String = "",
+    val value: String = ""
+)
+
 @JsonClass(generateAdapter = true)
 data class UaeMeasurements(
     val length: String = "56",
@@ -22,8 +64,64 @@ data class UaeMeasurements(
     val tapClose: String = "",
     val neckShoulder: String = "15.5",
     val customBox: String = "",
+    val customBoxLabel: String = "",
+    val pantLength: String = "",
+    val pantWaist: String = "",
+    val pantHip: String = "",
+    val pantBottom: String = "",
+    val extraMeasurements: List<CustomMeasurementEntry> = emptyList(),
     val waist: String = "20"
-)
+) {
+    fun ninthHeaderLabel(): String {
+        val clean = customBoxLabel.trim()
+        return if (clean.isBlank()) "9." else if (clean.startsWith("9.")) clean else "9. $clean"
+    }
+
+    fun hasPantMeasurements(): Boolean =
+        pantLength.isNotBlank() || pantWaist.isNotBlank() || pantHip.isNotBlank() || pantBottom.isNotBlank()
+
+    fun pantSummary(): String = listOfNotNull(
+        pantLength.trim().takeIf { it.isNotEmpty() }?.let { "Pant Len: $it" },
+        pantWaist.trim().takeIf { it.isNotEmpty() }?.let { "Waist: $it" },
+        pantHip.trim().takeIf { it.isNotEmpty() }?.let { "Hip: $it" },
+        pantBottom.trim().takeIf { it.isNotEmpty() }?.let { "Pant Bottom: $it" }
+    ).joinToString(" | ")
+
+    fun extraSummary(): String = extraMeasurements.mapNotNull { e ->
+        val lbl = e.label.trim()
+        val valStr = e.value.trim()
+        if (lbl.isEmpty() && valStr.isEmpty()) null
+        else "${lbl.ifBlank { "Extra" }}: ${valStr.ifBlank { "-" }}"
+    }.joinToString(" | ")
+}
+
+object CustomerPhoneValidator {
+    fun inlineError(raw: String): String? {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return null
+        val digits = trimmed.filter { it.isDigit() }
+        return when {
+            digits.length == 9 -> "Incorrect number (10 digits required)"
+            digits.startsWith("971") && digits.length == 11 -> "Incorrect number (enter 9 digits after +971)"
+            digits.startsWith("00971") && digits.length == 13 -> "Incorrect number (enter 9 digits after 00971)"
+            digits.length > 15 -> "Incorrect number (too many digits)"
+            else -> null
+        }
+    }
+
+    fun submitError(raw: String): String? {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return "Please enter WhatsApp / Mobile Number"
+        inlineError(trimmed)?.let { return it }
+        val digits = trimmed.filter { it.isDigit() }
+        return when {
+            digits.length < 10 -> "Incorrect number (enter at least 10 digits)"
+            digits.startsWith("971") && digits.length < 12 -> "Incorrect number (enter full +971 number)"
+            digits.startsWith("00971") && digits.length < 14 -> "Incorrect number (enter full 00971 number)"
+            else -> null
+        }
+    }
+}
 
 @JsonClass(generateAdapter = true)
 data class BespokeAbayaItem(
@@ -31,6 +129,8 @@ data class BespokeAbayaItem(
     val barcode: String = "890100101",
     val selectedModelLabel: String = "",
     val fabric: String = "Japanese Royal Nada",
+    val bottomFabric: String = "",
+    val sheilaFabric: String = "",
     val price: Double = 750.0,
     val assignedTailor: String = "Master Raheem (معلم رحيم)",
     val tailorPieceRate: Double = 45.0,

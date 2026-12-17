@@ -36,6 +36,11 @@ data class ScannedBillPdfData(
     val billType: String,
     val customerName: String = "",
     val grossTotal: Double = 0.0,
+    val dateTimeDisplay: String = "",
+    val shopName: String = "",
+    val paymentMode: String = "",
+    val statusLabel: String = "",
+    val itemsSummary: String = "",
     val isFromQrPayload: Boolean = false
 )
 
@@ -247,13 +252,34 @@ object QrCodeGenerator {
                     val obj = JSONObject(String(bytes, StandardCharsets.UTF_8))
                     val no = obj.optString("no").trim()
                     if (no.isBlank()) null
-                    else ScannedBillPdfData(
-                        billNo = no,
-                        billType = obj.optString("t", if (no.uppercase().startsWith("POS")) "POS" else "BESPOKE"),
-                        customerName = obj.optString("cu", ""),
-                        grossTotal = obj.optString("gt", "0").toDoubleOrNull() ?: 0.0,
-                        isFromQrPayload = true
-                    )
+                    else {
+                        val itArr = obj.optJSONArray("it")
+                        val itemsStr = buildList {
+                            if (itArr != null) {
+                                for (idx in 0 until itArr.length()) {
+                                    val row = itArr.optJSONArray(idx) ?: continue
+                                    val label = row.optString(0).trim()
+                                    val qty = row.optInt(1, 1)
+                                    val amt = row.optDouble(2, 0.0)
+                                    if (label.isNotEmpty()) {
+                                        add("• $label ×$qty — ${String.format(Locale.US, "%.2f", amt)} AED")
+                                    }
+                                }
+                            }
+                        }.joinToString("\n")
+                        ScannedBillPdfData(
+                            billNo = no,
+                            billType = obj.optString("t", if (no.uppercase().startsWith("POS")) "POS" else "BESPOKE"),
+                            customerName = obj.optString("cu", ""),
+                            grossTotal = obj.optString("gt", "0").toDoubleOrNull() ?: 0.0,
+                            dateTimeDisplay = obj.optString("dt", ""),
+                            shopName = obj.optString("sh", "KIFAF COUTURE"),
+                            paymentMode = obj.optString("pm", ""),
+                            statusLabel = obj.optString("ss", ""),
+                            itemsSummary = itemsStr,
+                            isFromQrPayload = true
+                        )
+                    }
                 }.getOrNull()
                 if (decoded != null) return decoded
             }

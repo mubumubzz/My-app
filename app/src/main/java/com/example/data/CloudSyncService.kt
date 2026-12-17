@@ -60,6 +60,8 @@ data class CloudAbayaDto(
     val barcode: String,
     val selectedModelLabel: String,
     val fabric: String,
+    val bottomFabric: String = "",
+    val sheilaFabric: String = "",
     val price: Double,
     val assignedTailor: String,
     val tailorPieceRate: Double,
@@ -81,6 +83,12 @@ data class CloudAbayaDto(
     val tapClose: String = "",
     val neckShoulder: String,
     val customBox: String = "",
+    val customBoxLabel: String = "",
+    val pantLength: String = "",
+    val pantWaist: String = "",
+    val pantHip: String = "",
+    val pantBottom: String = "",
+    val extraMeasurements: List<CustomMeasurementEntry> = emptyList(),
     val photoB64: String,
     val workPhotoB64: String = "",
     val additionalPhotosB64: List<String> = emptyList(),
@@ -659,12 +667,27 @@ class CloudSyncService {
                         }
                     }
                 }
+                val extraMeasArr = mObj.optJSONArray("extraMeasurements") ?: item.optJSONArray("extraMeasurements")
+                val parsedExtraMeas = buildList {
+                    if (extraMeasArr != null) {
+                        for (emIdx in 0 until extraMeasArr.length()) {
+                            val em = extraMeasArr.optJSONObject(emIdx) ?: continue
+                            val lbl = em.optString("label", "").trim()
+                            val v = em.optString("value", "").trim()
+                            if (lbl.isNotEmpty() || v.isNotEmpty()) {
+                                add(CustomMeasurementEntry(label = lbl, value = v))
+                            }
+                        }
+                    }
+                }
                 add(
                     CloudAbayaDto(
                         modelNumber = item.optString("modelNumber", item.optString("model", "KFF-101")),
                         barcode = item.optString("barcode", ""),
                         selectedModelLabel = item.optString("selectedModelLabel", ""),
                         fabric = item.optString("fabric", "Japanese Royal Nada"),
+                        bottomFabric = item.optString("bottomFabric", ""),
+                        sheilaFabric = item.optString("sheilaFabric", ""),
                         price = optDoubleSafe(item, "price", 0.0),
                         assignedTailor = item.optString("assignedTailor", "Master Raheem (معلم رحيم)"),
                         tailorPieceRate = optDoubleSafe(item, "tailorPieceRate", 45.0),
@@ -686,6 +709,12 @@ class CloudSyncService {
                         tapClose = mObj.optString("tapClose", ""),
                         neckShoulder = mObj.optString("neckShoulder", "15.5"),
                         customBox = mObj.optString("customBox", mObj.optString("blankBox", "")),
+                        customBoxLabel = mObj.optString("customBoxLabel", item.optString("customBoxLabel", "")),
+                        pantLength = mObj.optString("pantLength", item.optString("pantLength", "")),
+                        pantWaist = mObj.optString("pantWaist", item.optString("pantWaist", "")),
+                        pantHip = mObj.optString("pantHip", item.optString("pantHip", "")),
+                        pantBottom = mObj.optString("pantBottom", item.optString("pantBottom", "")),
+                        extraMeasurements = parsedExtraMeas,
                         photoB64 = item.optString("photoB64", ""),
                         workPhotoB64 = item.optString("workPhotoB64", ""),
                         additionalPhotosB64 = parsedAdditionalPhotos,

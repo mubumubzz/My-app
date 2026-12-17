@@ -504,8 +504,13 @@ object AtelierPrintManager {
             ?.let { "<img src=\"$it\" style=\"max-height:48px; border-radius:6px; margin-bottom:4px;\"><br>" }
             ?: ""
         val rows = abayas.mapIndexed { idx, ab ->
+            val clothParts = buildList {
+                if (ab.fabric.isNotBlank()) add(ab.fabric)
+                if (ab.bottomFabric.isNotBlank()) add("Bottom: ${ab.bottomFabric}")
+                if (ab.sheilaFabric.isNotBlank()) add("Shawl: ${ab.sheilaFabric}")
+            }.joinToString(" | ")
             "<tr style=\"border-top:1px solid #cbd5e1;\">" +
-                "<td style=\"padding:6px;\"><b>[${escapeHtml(ab.modelNumber)}]</b> Abaya #${idx + 1} — ${escapeHtml(ab.fabric)}</td>" +
+                "<td style=\"padding:6px;\"><b>[${escapeHtml(ab.modelNumber)}]</b> Abaya #${idx + 1} — ${escapeHtml(clothParts)}</td>" +
                 "<td style=\"padding:6px; text-align:center;\">1</td>" +
                 "<td style=\"padding:6px; text-align:right;\">${String.format(Locale.US, "%.2f", ab.price)}</td>" +
                 "</tr>"
@@ -605,6 +610,12 @@ object AtelierPrintManager {
                     } + "</div>"
             } else ""
             val pageBreakStyle = if (idx < abayas.lastIndex && visualCards.size >= 2) " page-break-after:always;" else ""
+            val pantHtml = ab.m.pantSummary().takeIf { it.isNotEmpty() }?.let {
+                "<div style=\"font-size:11.5px; margin-bottom:4px; color:#065f46;\"><b>Pant Sizes:</b> ${escapeHtml(it)}</div>"
+            }.orEmpty()
+            val extraMeasHtml = ab.m.extraSummary().takeIf { it.isNotEmpty() }?.let {
+                "<div style=\"font-size:11.5px; margin-bottom:4px; color:#1e40af;\"><b>Additional Sizes:</b> ${escapeHtml(it)}</div>"
+            }.orEmpty()
             """
             <div style="border:1.5px solid #334155; border-radius:8px; padding:12px; margin-bottom:12px; page-break-inside:avoid;$pageBreakStyle">
               <div style="display:flex; justify-content:space-between; font-size:12.5px; font-weight:900; background:#e2e8f0; padding:6px 10px; border-radius:4px; margin-bottom:8px;">
@@ -612,13 +623,15 @@ object AtelierPrintManager {
                 <span>🧵 ${escapeHtml(ab.assignedTailor)} | Wage: ${String.format(Locale.US, "%.0f", ab.tailorPieceRate)} AED</span>
               </div>
               <table style="width:100%; text-align:center; font-size:10.5px; border-collapse:collapse; border:1px solid #94a3b8; margin-bottom:8px;">
-                <thead><tr style="background:#f8fafc;"><th>1.Full Length</th><th>2.Sleeve Length</th><th>3.Regal</th><th>4.Sleeve Opening</th><th>5.Chest</th><th>6.Hip</th><th>7.Bottom</th><th>8.Neck</th><th style="min-width:44px;">9.</th></tr></thead>
+                <thead><tr style="background:#f8fafc;"><th>1.Full Length</th><th>2.Sleeve Length</th><th>3.Regal</th><th>4.Sleeve Opening</th><th>5.Chest</th><th>6.Hip</th><th>7.Bottom</th><th>8.Neck</th><th style="min-width:44px;">${escapeHtml(ab.m.ninthHeaderLabel())}</th></tr></thead>
                 <tbody><tr style="font-weight:900; font-size:13px;">
                   <td>${escapeHtml(ab.m.length)}</td><td>${escapeHtml(ab.m.sleeve)}</td><td>${escapeHtml(ab.m.armhole)}</td><td>${escapeHtml(ab.m.sleeveEnd)}</td>
                   <td>${escapeHtml(ab.m.chest)}</td><td>${escapeHtml(ab.m.hip)}</td><td>${escapeHtml(ab.m.tapClose.ifBlank { "-" })}</td><td>${escapeHtml(ab.m.neckShoulder)}</td><td>${escapeHtml(ab.m.customBox)}</td>
                 </tr></tbody>
               </table>
-              <div style="font-size:11.5px; margin-bottom:4px;"><b>Sheila:</b> ${escapeHtml(ab.sheilaLength)} × ${escapeHtml(ab.sheilaWidth)}${if (ab.sheilaCustom.isNotBlank()) " • <b>Custom:</b> ${escapeHtml(ab.sheilaCustom)}" else ""}${if (shawlFlags.isNotBlank()) " <b>($shawlFlags)</b>" else ""} ${if (ab.notes.isNotBlank()) "| <b>Notes:</b> ${escapeHtml(ab.notes)}" else ""}</div>
+              $pantHtml
+              $extraMeasHtml
+              <div style="font-size:11.5px; margin-bottom:4px;"><b>Sheila:</b> ${escapeHtml(ab.sheilaLength)} × ${escapeHtml(ab.sheilaWidth)}${if (ab.sheilaFabric.isNotBlank()) " • <b>Shawl Cloth:</b> ${escapeHtml(ab.sheilaFabric)}" else ""}${if (ab.bottomFabric.isNotBlank()) " • <b>Bottom/Pant Cloth:</b> ${escapeHtml(ab.bottomFabric)}" else ""}${if (ab.sheilaCustom.isNotBlank()) " • <b>Custom:</b> ${escapeHtml(ab.sheilaCustom)}" else ""}${if (shawlFlags.isNotBlank()) " <b>($shawlFlags)</b>" else ""} ${if (ab.notes.isNotBlank()) "| <b>Notes:</b> ${escapeHtml(ab.notes)}" else ""}</div>
               $workTicksHtml
               $drawNotesHtml
               $visualsHtml

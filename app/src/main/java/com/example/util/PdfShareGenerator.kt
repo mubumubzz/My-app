@@ -557,7 +557,12 @@ object PdfShareGenerator {
         val cellPaint = textPaint(10.5f, Color.parseColor("#0F172A"))
         val pricePaint = textPaint(10.5f, Color.parseColor("#0F172A"), bold = true)
         abayas.forEachIndexed { idx, ab ->
-            val desc = "[${ab.modelNumber}] Abaya #${idx + 1} — ${ab.fabric}"
+            val clothSummary = buildList {
+                if (ab.fabric.isNotBlank()) add(ab.fabric)
+                if (ab.bottomFabric.isNotBlank()) add("Bottom: ${ab.bottomFabric}")
+                if (ab.sheilaFabric.isNotBlank()) add("Shawl: ${ab.sheilaFabric}")
+            }.joinToString(" | ")
+            val desc = "[${ab.modelNumber}] Abaya #${idx + 1} — $clothSummary"
             val rowH = maxOf(22f, measureTextHeight(desc, 336, cellPaint) + 10f)
             cursor.ensureSpace(rowH + 60f) {
                 drawShopHeader(cursor, logo, shop, "CUSTOMER COPY — #${order.invoiceNo} (CONT.)")
@@ -663,7 +668,7 @@ object PdfShareGenerator {
         val footerTop = cursor.y
         Code39Barcode.drawOnCanvas(
             canvas = fc,
-            rawCode = order.invoiceNo,
+            raw = order.invoiceNo,
             left = MARGIN,
             top = footerTop + 8f,
             width = 200f,
@@ -794,7 +799,13 @@ object PdfShareGenerator {
                 if (ab.shawlWorkSide) "Work Side" else null
             ).joinToString(" • ")
             val infoLine = buildString {
+                val pantTxt = ab.m.pantSummary()
+                if (pantTxt.isNotEmpty()) append("Pant Sizes: $pantTxt\n")
+                val extraTxt = ab.m.extraSummary()
+                if (extraTxt.isNotEmpty()) append("Additional Sizes: $extraTxt\n")
+                if (ab.bottomFabric.isNotBlank()) append("Bottom/Pant Cloth: ${ab.bottomFabric}\n")
                 append("Sheila: ${ab.sheilaLength} × ${ab.sheilaWidth}")
+                if (ab.sheilaFabric.isNotBlank()) append(" • Shawl Cloth: ${ab.sheilaFabric}")
                 if (ab.sheilaCustom.isNotBlank()) append(" • Custom: ${ab.sheilaCustom}")
                 if (shawlFlags.isNotBlank()) append(" ($shawlFlags)")
                 if (ab.workTags.isNotEmpty()) append("\nWork Ticks: ${ab.workTags.joinToString(", ")}")
@@ -847,7 +858,7 @@ object PdfShareGenerator {
             cy += 28f
 
             // Exact 9-Column UAE Measurement Grid (1-8 + Blank Box)
-            val headers = listOf("1.FullLen", "2.SlvLen", "3.Regal", "4.SlvOpen", "5.Chest", "6.Hip", "7.Bottom", "8.Neck", "9.")
+            val headers = listOf("1.FullLen", "2.SlvLen", "3.Regal", "4.SlvOpen", "5.Chest", "6.Hip", "7.Bottom", "8.Neck", ab.m.ninthHeaderLabel())
             val values = listOf(
                 ab.m.length,
                 ab.m.sleeve,
@@ -1042,7 +1053,7 @@ object PdfShareGenerator {
         val footerTop = cursor.y
         Code39Barcode.drawOnCanvas(
             canvas = fc,
-            rawCode = order.invoiceNo,
+            raw = order.invoiceNo,
             left = MARGIN,
             top = footerTop + 8f,
             width = 200f,
@@ -1174,7 +1185,7 @@ object PdfShareGenerator {
         val barcodeLeft = (PAGE_W - barcodeW) / 2f
         Code39Barcode.drawOnCanvas(
             canvas = rc,
-            rawCode = sale.receiptNo,
+            raw = sale.receiptNo,
             left = barcodeLeft,
             top = cursor.y,
             width = barcodeW,

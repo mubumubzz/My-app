@@ -18,6 +18,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -25,9 +26,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -112,6 +115,7 @@ import com.example.data.CustomerCallRecord
 import com.example.data.ExpenseEntity
 import com.example.data.OrderEntity
 import com.example.data.OrderStatus
+import com.example.data.PaymentModeReport
 import com.example.data.ProductEntity
 import com.example.data.RetailCartItem
 import com.example.data.RetailSaleEntity
@@ -179,6 +183,7 @@ fun DashboardScreen(
     cashSessions: List<CashSessionRecord> = emptyList(),
     openCashSession: CashSessionRecord? = null,
     expectedCashForOpenSession: Double = 0.0,
+    cashBreakdown: PaymentModeReport? = null,
     parseAbayas: (OrderEntity) -> List<BespokeAbayaItem>,
     parseSaleItems: (RetailSaleEntity) -> List<RetailCartItem>,
     onAddModel: () -> Unit,
@@ -383,13 +388,16 @@ fun DashboardScreen(
             .take(5)
     }
 
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-        contentPadding = PaddingValues(bottom = 24.dp)
-    ) {
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val sidePad = if (maxWidth > 1120.dp) ((maxWidth - 1120.dp) / 2) + 14.dp else 14.dp
+
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .imePadding(),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(start = sidePad, end = sidePad, top = 14.dp, bottom = 24.dp)
+        ) {
         // Header + Sub-Section Switcher
         item {
             Surface(
@@ -1247,7 +1255,7 @@ fun DashboardScreen(
                                                 }
                                             }
                                         }
-                                        Text("Bespoke • ${o.status} • ${AtelierPrintManager.formatDateTime(o.dateIso)}", fontSize = 10.5.sp, color = kc.textMuted)
+                                        Text("Bespoke • ${o.status} • ${AtelierPrintManager.formatDateTime(o.dateIso, o.createdAtMillis)}", fontSize = 10.5.sp, color = kc.textMuted)
                                     }
                                     Text(
                                         AtelierPrintManager.formatMoney(o.grossTotal),
@@ -1280,7 +1288,7 @@ fun DashboardScreen(
                                                 }
                                             }
                                         }
-                                        Text("Cashier: ${r.staff} • ${AtelierPrintManager.formatDateTime(r.dateIso)}", fontSize = 10.5.sp, color = kc.textMuted)
+                                        Text("Cashier: ${r.staff} • ${AtelierPrintManager.formatDateTime(r.dateIso, r.createdAtMillis)}", fontSize = 10.5.sp, color = kc.textMuted)
                                     }
                                     Text(
                                         AtelierPrintManager.formatMoney(r.grossTotal),
@@ -1586,6 +1594,7 @@ fun DashboardScreen(
             }
         }
     }
+    }
 
     if (showAddExpenseDialog) {
         AddExpenseDialog(
@@ -1597,6 +1606,7 @@ fun DashboardScreen(
         CashDrawerActionDialog(
             openSession = openCashSession,
             expectedCash = expectedCashForOpenSession,
+            cashBreakdown = cashBreakdown,
             onDismiss = { showCashDrawerDialog = false },
             onOpenShift = { amt, notes ->
                 onOpenCashRegister(amt, notes)
@@ -1621,9 +1631,37 @@ private fun shiftDayIso(dayIso: String, deltaDays: Int): String {
 }
 
 @Composable
+private fun CashSummaryLine(
+    label: String,
+    value: String,
+    valueColor: Color,
+    bold: Boolean = false
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            fontSize = if (bold) 12.5.sp else 11.5.sp,
+            fontWeight = if (bold) FontWeight.Black else FontWeight.Medium,
+            color = if (bold) LocalKifafColors.current.textPrimary else LocalKifafColors.current.textMuted
+        )
+        Text(
+            text = value,
+            fontSize = if (bold) 13.sp else 11.5.sp,
+            fontWeight = if (bold) FontWeight.Black else FontWeight.Bold,
+            color = valueColor
+        )
+    }
+}
+
+@Composable
 fun CashDrawerActionDialog(
     openSession: CashSessionRecord?,
     expectedCash: Double,
+    cashBreakdown: PaymentModeReport? = null,
     onDismiss: () -> Unit,
     onOpenShift: (openingCashInput: String, notes: String) -> Unit,
     onCloseShift: (closingCashInput: String, notes: String) -> Unit
@@ -1642,13 +1680,58 @@ fun CashDrawerActionDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                text = if (isClosing) "Close Cash Register & Count Drawer" else "Open Shop & Enter Opening Cash",
+                text = if (isClosing) "Closing Cash Balance & Register" else "Opening Cash Balance & Register",
                 fontWeight = FontWeight.Black
             )
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 if (isClosing && openSession != null) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = kc.subtleBg,
+                        border = BorderStroke(1.dp, kc.sandBorder)
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Text(
+                                text = "Opened by ${openSession.staffName} on ${openSession.dateIso}",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = kc.textPrimary
+                            )
+                            CashSummaryLine(
+                                label = "Opening Balance",
+                                value = AtelierPrintManager.formatMoney(openSession.openingCash),
+                                valueColor = kc.textPrimary
+                            )
+                            if (cashBreakdown != null) {
+                                CashSummaryLine(
+                                    label = "+ Cash Inflow",
+                                    value = "+${AtelierPrintManager.formatMoney(cashBreakdown.cashInflow)}",
+                                    valueColor = kc.emerald
+                                )
+                                CashSummaryLine(
+                                    label = "- Cash Expenses",
+                                    value = "-${AtelierPrintManager.formatMoney(cashBreakdown.cashExpenses)}",
+                                    valueColor = kc.crimson
+                                )
+                            }
+                            HorizontalDivider(color = kc.sandBorder)
+                            CashSummaryLine(
+                                label = "Expected Closing Balance",
+                                value = AtelierPrintManager.formatMoney(expectedCash),
+                                valueColor = kc.emerald,
+                                bold = true
+                            )
+                        }
+                    }
+                } else if (cashBreakdown != null) {
                     Surface(
                         shape = RoundedCornerShape(10.dp),
                         color = kc.subtleBg,
@@ -1658,22 +1741,15 @@ fun CashDrawerActionDialog(
                             modifier = Modifier.fillMaxWidth().padding(10.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Text(
-                                text = "Opened by ${openSession.staffName} on ${openSession.dateIso}",
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = kc.textPrimary
+                            CashSummaryLine(
+                                label = "Cash Inflow Today",
+                                value = AtelierPrintManager.formatMoney(cashBreakdown.cashInflow),
+                                valueColor = kc.emerald
                             )
-                            Text(
-                                text = "Opening Cash: ${AtelierPrintManager.formatMoney(openSession.openingCash)}",
-                                fontSize = 11.5.sp,
-                                color = kc.textMuted
-                            )
-                            Text(
-                                text = "Expected Cash in Drawer: ${AtelierPrintManager.formatMoney(expectedCash)}",
-                                fontSize = 12.5.sp,
-                                fontWeight = FontWeight.Black,
-                                color = kc.emerald
+                            CashSummaryLine(
+                                label = "Cash Expenses Today",
+                                value = AtelierPrintManager.formatMoney(cashBreakdown.cashExpenses),
+                                valueColor = kc.crimson
                             )
                         }
                     }
@@ -1682,7 +1758,7 @@ fun CashDrawerActionDialog(
                     value = amountInput,
                     onValueChange = { amountInput = it },
                     label = {
-                        Text(if (isClosing) "Actual Counted Closing Cash (AED)" else "Opening Cash in Drawer (AED)")
+                        Text(if (isClosing) "Actual Closing Cash Balance (AED)" else "Opening Cash Balance (AED)")
                     },
                     placeholder = { Text("0.00") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -1733,6 +1809,161 @@ fun CashDrawerActionDialog(
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
+}
+
+@Composable
+fun LogoutClosingCashDialog(
+    staffName: String,
+    openSession: CashSessionRecord?,
+    cashBreakdown: PaymentModeReport,
+    expectedCash: Double,
+    onDismiss: () -> Unit,
+    onCloseShiftAndLogout: (closingCashInput: String, notes: String) -> Unit,
+    onQuickLockOnly: () -> Unit
+) {
+    val kc = LocalKifafColors.current
+    var amountInput by remember(expectedCash) {
+        mutableStateOf(String.format(Locale.US, "%.2f", expectedCash))
+    }
+    var notesInput by remember { mutableStateOf("") }
+    val countedVal = amountInput.toDoubleOrNull()
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = "Logout & Closing Cash Balance",
+                fontWeight = FontWeight.Black
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = kc.subtleBg,
+                    border = BorderStroke(1.dp, kc.sandBorder)
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Text(
+                            text = if (openSession != null) {
+                                "Active Shift • Opened by ${openSession.staffName} (${openSession.dateIso})"
+                            } else {
+                                "Staff: $staffName • Today's Cash Summary"
+                            },
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = kc.textPrimary
+                        )
+                        CashSummaryLine(
+                            label = "Opening Balance",
+                            value = AtelierPrintManager.formatMoney(openSession?.openingCash ?: 0.0),
+                            valueColor = kc.textPrimary
+                        )
+                        CashSummaryLine(
+                            label = "+ Cash Inflow Today",
+                            value = "+${AtelierPrintManager.formatMoney(cashBreakdown.cashInflow)}",
+                            valueColor = kc.emerald
+                        )
+                        CashSummaryLine(
+                            label = "- Cash Expenses Today",
+                            value = "-${AtelierPrintManager.formatMoney(cashBreakdown.cashExpenses)}",
+                            valueColor = kc.crimson
+                        )
+                        HorizontalDivider(color = kc.sandBorder)
+                        CashSummaryLine(
+                            label = "Expected Closing Balance",
+                            value = AtelierPrintManager.formatMoney(expectedCash),
+                            valueColor = kc.emerald,
+                            bold = true
+                        )
+                        Text(
+                            text = "Card: ${AtelierPrintManager.formatMoney(cashBreakdown.cardInflow)} • Bank: ${AtelierPrintManager.formatMoney(cashBreakdown.bankInflow)}",
+                            fontSize = 10.5.sp,
+                            color = kc.textMuted
+                        )
+                    }
+                }
+
+                OutlinedTextField(
+                    value = amountInput,
+                    onValueChange = { amountInput = it },
+                    label = { Text("Actual Closing Cash Balance (AED)") },
+                    placeholder = { Text("0.00") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("logout_closing_cash_input")
+                )
+
+                if (countedVal != null) {
+                    val diff = kotlin.math.round((countedVal - expectedCash) * 100.0) / 100.0
+                    Text(
+                        text = when {
+                            kotlin.math.abs(diff) < 0.01 -> "Difference: 0.00 AED (Balanced)"
+                            diff > 0 -> "Difference: +${AtelierPrintManager.formatMoney(diff)} Over"
+                            else -> "Difference: -${AtelierPrintManager.formatMoney(-diff)} Short"
+                        },
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Black,
+                        color = when {
+                            kotlin.math.abs(diff) < 0.01 -> kc.emerald
+                            diff > 0 -> kc.blue
+                            else -> kc.crimson
+                        },
+                        modifier = Modifier.testTag("logout_cash_diff_text")
+                    )
+                }
+
+                OutlinedTextField(
+                    value = notesInput,
+                    onValueChange = { notesInput = it },
+                    label = { Text("Closing Notes (Optional)") },
+                    placeholder = { Text("Handover or cash count remarks...") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("logout_closing_notes_input")
+                )
+
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = { onCloseShiftAndLogout(amountInput, notesInput) },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = CrimsonError,
+                            contentColor = PureWhite
+                        ),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth().testTag("logout_close_shift_btn")
+                    ) {
+                        Text("Close Shop & Logout", fontWeight = FontWeight.Black)
+                    }
+                    OutlinedButton(
+                        onClick = onQuickLockOnly,
+                        border = BorderStroke(1.dp, kc.sandBorder),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth().testTag("logout_quick_lock_btn")
+                    ) {
+                        Text("Switch Staff Only (Keep Shift Open)", fontWeight = FontWeight.Bold, color = kc.textPrimary)
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("logout_cancel_btn")
+            ) {
+                Text("Cancel")
+            }
         }
     )
 }
@@ -2014,13 +2245,21 @@ fun SettingsScreen(
         }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .imePadding()
+                .padding(14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 1040.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
         // Appearance / Theme Switcher Card (Light / Dark Mode)
         Surface(
             shape = RoundedCornerShape(14.dp),
@@ -2741,6 +2980,8 @@ fun SettingsScreen(
         }
 
         Spacer(modifier = Modifier.height(24.dp))
+            }
+        }
     }
 
     pendingRestore?.let { (rawJson, summary) ->

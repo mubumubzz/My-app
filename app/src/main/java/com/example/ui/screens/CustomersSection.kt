@@ -705,7 +705,7 @@ fun CustomerDetailsDialog(
                                             color = kc.textPrimary
                                         )
                                         Text(
-                                            text = "Ordered: ${AtelierPrintManager.formatDateTime(o.dateIso)} • Due: ${o.deliveryDate.ifBlank { "-" }}",
+                                            text = "Ordered: ${AtelierPrintManager.formatDateTime(o.dateIso, o.createdAtMillis)} • Due: ${o.deliveryDate.ifBlank { "-" }}",
                                             fontSize = 10.5.sp,
                                             color = kc.textMuted
                                         )
@@ -777,14 +777,23 @@ fun CustomerDetailsDialog(
                                                     color = kc.textPrimary
                                                 )
                                             }
+                                            val clothExtra = listOfNotNull(
+                                                ab.bottomFabric.trim().takeIf { it.isNotBlank() }?.let { "Bottom: $it" },
+                                                ab.sheilaFabric.trim().takeIf { it.isNotBlank() }?.let { "Shawl Cloth: $it" }
+                                            ).joinToString(" | ")
                                             Text(
-                                                text = "Tailor: ${ab.assignedTailor}",
+                                                text = "Tailor: ${ab.assignedTailor}" + (if (clothExtra.isNotBlank()) " • $clothExtra" else ""),
                                                 fontSize = 10.5.sp,
                                                 color = kc.textMuted
                                             )
+                                            val ninthVal = if (ab.m.customBox.isNotBlank() || ab.m.customBoxLabel.isNotBlank()) {
+                                                " | ${ab.m.ninthHeaderLabel()} ${ab.m.customBox.ifBlank { "-" }}"
+                                            } else ""
+                                            val pantLine = ab.m.pantSummary().takeIf { it.isNotEmpty() }?.let { "\nPant: $it" }.orEmpty()
+                                            val extraLine = ab.m.extraSummary().takeIf { it.isNotEmpty() }?.let { "\nExtra: $it" }.orEmpty()
                                             Text(
                                                 text = "Sizes: 1. Full Len ${ab.m.length} | 2. Slv Len ${ab.m.sleeve} | 3. Regal ${ab.m.armhole} | 4. Slv Open ${ab.m.sleeveEnd} | 5. Chest ${ab.m.chest} | 6. Hip ${ab.m.hip} | 7. Bottom ${ab.m.tapClose.ifBlank { "-" }} | 8. Neck ${ab.m.neckShoulder}" +
-                                                    if (ab.m.customBox.isNotBlank()) " | 9. ${ab.m.customBox}" else "",
+                                                    ninthVal + pantLine + extraLine,
                                                 fontSize = 10.5.sp,
                                                 fontWeight = FontWeight.SemiBold,
                                                 color = kc.textPrimary

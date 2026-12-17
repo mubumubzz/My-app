@@ -96,13 +96,16 @@
     padding: 18px; overflow-y: auto;
   }
   .pin-card {
-    width: 100%; max-width: 420px;
+    width: 100%; max-width: 440px;
     background: rgba(255, 255, 255, 0.04);
     border: 1.5px solid rgba(197, 160, 89, 0.45);
     border-radius: 22px; padding: 22px 18px;
     backdrop-filter: blur(10px);
     box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
     display: flex; flex-direction: column; align-items: center; gap: 14px;
+  }
+  @media (min-width: 768px) {
+    .pin-card { max-width: 560px; padding: 26px 24px; }
   }
   .pin-logo-wrap {
     width: 76px; height: 76px; border-radius: 16px; overflow: hidden;
@@ -228,13 +231,16 @@
   nav.bottom-nav .nav-btn { flex: 1; padding: 7px 2px; font-size: 10.5px; }
   nav.bottom-nav .nav-badge { top: 2px; right: 18%; }
 
-  @media (max-width: 860px) {
+  @media (max-width: 680px) {
     nav.side-rail { display: none; }
     nav.bottom-nav { display: flex; }
   }
 
   main#workspace-container {
     flex: 1; overflow-y: auto; padding: 14px; min-width: 0;
+  }
+  @media (min-width: 768px) {
+    main#workspace-container { padding: 18px 22px; }
   }
 
   /* COMMON CARDS & CONTROLS */
@@ -312,8 +318,11 @@
   }
 
   /* POS LAYOUT */
-  .pos-layout { display: grid; grid-template-columns: 1.45fr 1fr; gap: 14px; align-items: start; }
-  @media (max-width: 960px) { .pos-layout { grid-template-columns: 1fr; } }
+  .pos-layout { display: grid; grid-template-columns: 1.4fr 1fr; gap: 14px; align-items: start; }
+  @media (min-width: 768px) {
+    .pos-layout > div:last-child { position: sticky; top: 0; }
+  }
+  @media (max-width: 760px) { .pos-layout { grid-template-columns: 1fr; } }
   .product-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(175px, 1fr)); gap: 10px; }
   .prod-card {
     background: var(--ivory); border: 1.2px solid var(--sand); border-radius: 12px; color: var(--text);
@@ -529,6 +538,8 @@
       <div id="pin-last-opened" style="font-size:11px;color:#E2E8F0;margin-top:4px;font-weight:600;"></div>
     </div>
 
+    <div id="pin-cash-box" style="width:100%;"></div>
+
     <div class="pin-staff-strip" id="pin-staff-list"></div>
 
     <div class="pin-dots" id="pin-dots">
@@ -699,7 +710,36 @@
     return 'data:image/svg+xml;utf8,' + encodeURIComponent(svg);
   }
 
+  const HOSTED_APP_URL = 'https://ais-pre-v4rgxmukhbtgkpkjeiaohr-1033816176095.europe-west2.run.app';
   const DEFAULT_WORK_TICKS = ['TT', 'HW', 'Hand Work Only', 'Front Work Only', 'Back Work Only', 'Front & Back'];
+  const DEFAULT_GARMENT_CLOTHS = [
+    'Japanese Royal Nada',
+    'Korean Zoom Crepe',
+    'Premium Emirati Linen',
+    'Silk Velvet & Crepe',
+    'Matte Nida',
+    'Silk Organza',
+    'Internet Nida',
+    'Salona Crepe'
+  ];
+  const DEFAULT_BOTTOM_CLOTHS = [
+    'Same as Main',
+    'Korean Zoom Crepe',
+    'Japanese Royal Nada',
+    'Cotton Poplin',
+    'Satin Silk Lining',
+    'Soft Crepe',
+    'Linen Blend'
+  ];
+  const DEFAULT_SHAWL_CLOTHS = [
+    'Japanese Chiffon',
+    'Laser Chiffon',
+    'Georgette',
+    'Duble Georgette',
+    'Silk Chiffon',
+    'Soft Crinkle',
+    'Same as Abaya'
+  ];
   const CORE_CATEGORY_IDS = ['cat_abayas', 'cat_readymade', 'cat_clothing', 'cat_accessories'];
 
   function createInitialState() {
@@ -733,6 +773,11 @@
         { id: 'cat_accessories', name: 'Accessories' }
       ],
       workTickOptions: [...DEFAULT_WORK_TICKS],
+      clothOptions: {
+        garment: [...DEFAULT_GARMENT_CLOTHS],
+        bottom: [...DEFAULT_BOTTOM_CLOTHS],
+        shawl: [...DEFAULT_SHAWL_CLOTHS]
+      },
       callLogs: [],
       appAccessLogs: [],
       cashSessions: [],
@@ -813,6 +858,20 @@
       });
     }
     state.workTickOptions = [...tickSet];
+    const co = (state.clothOptions && typeof state.clothOptions === 'object') ? state.clothOptions : {};
+    const mergeClothSlot = (defaults, list) => {
+      const s = new Set(defaults);
+      (Array.isArray(list) ? list : []).forEach(v => {
+        const clean = String(v || '').trim();
+        if (clean) s.add(clean);
+      });
+      return [...s];
+    };
+    state.clothOptions = {
+      garment: mergeClothSlot(DEFAULT_GARMENT_CLOTHS, co.garment),
+      bottom: mergeClothSlot(DEFAULT_BOTTOM_CLOTHS, co.bottom),
+      shawl: mergeClothSlot(DEFAULT_SHAWL_CLOTHS, co.shawl)
+    };
     state.callLogs = (Array.isArray(state.callLogs) ? state.callLogs : [])
       .filter(c => c && typeof c === 'object' && c.mobile)
       .sort((a, b) => (Number(b.calledAtMillis) || 0) - (Number(a.calledAtMillis) || 0))
@@ -960,6 +1019,16 @@
       ...(Array.isArray(baseState.workTickOptions) ? baseState.workTickOptions : []),
       ...(Array.isArray(imp.workTickOptions) ? imp.workTickOptions : [])
     ].map(x => String(x || '').trim()).filter(Boolean));
+    const mergeSlot = (defaults, a, b) => [...new Set([
+      ...defaults,
+      ...(Array.isArray(a) ? a : []),
+      ...(Array.isArray(b) ? b : [])
+    ].map(x => String(x || '').trim()).filter(Boolean))];
+    const mergedClothOptions = {
+      garment: mergeSlot(DEFAULT_GARMENT_CLOTHS, baseState.clothOptions?.garment, imp.clothOptions?.garment),
+      bottom: mergeSlot(DEFAULT_BOTTOM_CLOTHS, baseState.clothOptions?.bottom, imp.clothOptions?.bottom),
+      shawl: mergeSlot(DEFAULT_SHAWL_CLOTHS, baseState.clothOptions?.shawl, imp.clothOptions?.shawl)
+    };
     const callMap = new Map();
     [...(Array.isArray(baseState.callLogs) ? baseState.callLogs : []), ...(Array.isArray(imp.callLogs) ? imp.callLogs : [])]
       .forEach(c => {
@@ -986,6 +1055,7 @@
       tailors: mergedTailors,
       categories: mergedCats,
       workTickOptions: [...mergedTickSet],
+      clothOptions: mergedClothOptions,
       callLogs: [...callMap.values()].sort((a, b) => (Number(b.calledAtMillis) || 0) - (Number(a.calledAtMillis) || 0)).slice(0, 500),
       appAccessLogs: [...accessMap.values()].sort((a, b) => (Number(b.openedAtMillis) || 0) - (Number(a.openedAtMillis) || 0)).slice(0, 100),
       cashSessions: mergedCashSessions,
@@ -1007,6 +1077,10 @@
   let pinSelectedStaffId = db.staff[0]?.id || 'st1';
   let pinBuffer = '';
   let pinError = '';
+  let pinOpeningCashDraft = '';
+  let pinCashBoxRenderKey = '';
+  let editingNinthMap = {};
+  let pantOpenMap = {};
 
   // UI Session State
   let posSearch = '';
@@ -1042,6 +1116,7 @@
           tailors: parsed.tailors?.length ? parsed.tailors : def.tailors,
           categories: parsed.categories?.length ? parsed.categories : def.categories,
           workTickOptions: Array.isArray(parsed.workTickOptions) ? parsed.workTickOptions : def.workTickOptions,
+          clothOptions: (parsed.clothOptions && typeof parsed.clothOptions === 'object') ? parsed.clothOptions : def.clothOptions,
           callLogs: Array.isArray(parsed.callLogs) ? parsed.callLogs : [],
           appAccessLogs: Array.isArray(parsed.appAccessLogs) ? parsed.appAccessLogs : [],
           cashSessions: Array.isArray(parsed.cashSessions) ? parsed.cashSessions : [],
@@ -1693,11 +1768,26 @@
     return summaryHtml + bannerHtml + dueColHtml;
   }
 
-  function formatDateTime(iso) {
-    if (!iso) return '-';
-    const d = new Date(iso);
-    if (isNaN(d.getTime())) return String(iso).slice(0, 16);
-    return d.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  function formatDateTime(iso, fallbackMs = 0) {
+    let d = null;
+    if (typeof iso === 'number' && iso > 0) {
+      d = new Date(iso);
+    } else if (iso) {
+      const parsed = new Date(iso);
+      if (!isNaN(parsed.getTime())) d = parsed;
+    }
+    if ((!d || isNaN(d.getTime())) && fallbackMs > 0) {
+      d = new Date(fallbackMs);
+    }
+    if (!d || isNaN(d.getTime())) return iso ? String(iso).slice(0, 16) : '-';
+    const dd = String(d.getDate()).padStart(2, '0');
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const yyyy = d.getFullYear();
+    const h24 = d.getHours();
+    const ampm = h24 >= 12 ? 'PM' : 'AM';
+    const h12 = String(h24 % 12 === 0 ? 12 : h24 % 12).padStart(2, '0');
+    const min = String(d.getMinutes()).padStart(2, '0');
+    return `${dd}/${mm}/${yyyy}, ${h12}:${min} ${ampm}`;
   }
 
   function toast(msg) {
@@ -1802,6 +1892,19 @@
     return [...merged];
   }
 
+  function getClothOptions(slot) {
+    const defaults = slot === 'bottom'
+      ? DEFAULT_BOTTOM_CLOTHS
+      : (slot === 'shawl' ? DEFAULT_SHAWL_CLOTHS : DEFAULT_GARMENT_CLOTHS);
+    const saved = Array.isArray(db?.clothOptions?.[slot]) ? db.clothOptions[slot] : [];
+    const merged = new Set(defaults);
+    saved.forEach(c => {
+      const clean = String(c || '').trim();
+      if (clean) merged.add(clean);
+    });
+    return [...merged];
+  }
+
   // CUSTOMER SUMMARIES, CALL LOG & VIP TIER
   function normalizePhone(p) {
     const digits = String(p || '').replace(/\D/g, '');
@@ -1864,6 +1967,12 @@
 
   function getOpenCashSession() {
     return (db?.cashSessions || []).find(s => s && s.status === 'OPEN' && (s.closingCash === null || s.closingCash === undefined)) || null;
+  }
+
+  function getDefaultOpeningCashSuggestion() {
+    const lastClosed = (db?.cashSessions || []).find(s => s && s.status === 'CLOSED' && s.closingCash !== null && s.closingCash !== undefined);
+    const amt = Number(lastClosed?.closingCash) || 0;
+    return amt > 0 ? amt.toFixed(2) : '';
   }
 
   function classifyPayMode(raw) {
@@ -2298,6 +2407,542 @@
     return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${(x+4).toFixed(1)} ${height}" style="width:100%;max-width:220px;height:${height}px;display:block;margin:0 auto;">${bars.join('')}</svg>`;
   }
 
+  function drawCode39OnCanvas(ctx, code, centerX, topY, maxW = 420, bh = 54) {
+    const clean = '*' + String(code || 'KFF').toUpperCase().replace(/[^0-9A-Z\-. $/+%]/g, '') + '*';
+    let units = 0;
+    for (let i = 0; i < clean.length; i++) {
+      const pat = CODE39[clean[i]] || CODE39[' '];
+      for (let j = 0; j < 9; j++) units += (pat[j] === 'w' ? 3 : 1.3);
+      units += 1.6;
+    }
+    const scaleX = Math.min(2.6, maxW / Math.max(1, units));
+    const totalW = units * scaleX;
+    let bx = centerX - totalW / 2;
+    ctx.fillStyle = '#0F172A';
+    for (let i = 0; i < clean.length; i++) {
+      const pat = CODE39[clean[i]] || CODE39[' '];
+      for (let j = 0; j < 9; j++) {
+        const w = (pat[j] === 'w' ? 3 : 1.3) * scaleX;
+        if (j % 2 === 0) ctx.fillRect(bx, topY, w, bh);
+        bx += w;
+      }
+      bx += 1.6 * scaleX;
+    }
+    return totalW;
+  }
+
+  // OFFLINE PURE-JS QR CODE ENCODER (ISO 18004 Level L, Versions 1..30, Byte Mode)
+  const QR_ALIGN_POS = [
+    null,
+    [], [6,18], [6,22], [6,26], [6,30], [6,34],
+    [6,22,38], [6,24,42], [6,26,46], [6,28,50], [6,30,54], [6,32,58], [6,34,62],
+    [6,26,46,66], [6,26,48,70], [6,26,50,74], [6,30,54,78], [6,30,56,82], [6,30,58,86], [6,34,62,90],
+    [6,28,50,72,94], [6,26,50,74,98], [6,30,54,78,102], [6,28,54,80,106], [6,32,58,84,110],
+    [6,30,58,86,114], [6,34,62,90,118], [6,26,50,74,98,122], [6,30,54,78,102,126], [6,26,52,78,104,130]
+  ];
+  // [ecPerBlock, g1Blocks, g1Data, g2Blocks] (g2Data = g1Data + 1)
+  const QR_L_SPEC = [
+    null,
+    [7,1,19,0], [10,1,34,0], [15,1,55,0], [20,1,80,0], [26,1,108,0],
+    [18,2,68,0], [20,2,78,0], [24,2,97,0], [30,2,116,0], [18,2,68,2],
+    [20,4,81,0], [24,2,92,2], [26,4,107,0], [30,3,115,1], [22,5,87,1],
+    [24,5,98,1], [28,1,107,5], [30,5,120,1], [28,3,113,4], [28,3,107,5],
+    [28,4,116,4], [28,2,111,7], [30,4,121,5], [30,6,117,4], [26,8,106,4],
+    [28,10,114,2], [30,8,122,4], [30,3,117,10], [30,7,116,7], [30,5,115,10]
+  ];
+  const QR_GF_EXP = new Uint8Array(512);
+  const QR_GF_LOG = new Uint8Array(256);
+  (() => {
+    let x = 1;
+    for (let i = 0; i < 255; i++) {
+      QR_GF_EXP[i] = x;
+      QR_GF_LOG[x] = i;
+      x <<= 1;
+      if (x & 256) x ^= 0x11D;
+    }
+    for (let i = 255; i < 512; i++) QR_GF_EXP[i] = QR_GF_EXP[i - 255];
+  })();
+  function qrGfMul(a, b) {
+    return (a === 0 || b === 0) ? 0 : QR_GF_EXP[QR_GF_LOG[a] + QR_GF_LOG[b]];
+  }
+  function qrRsDivisor(deg) {
+    let res = new Uint8Array(deg);
+    res[deg - 1] = 1;
+    let root = 1;
+    for (let i = 0; i < deg; i++) {
+      for (let j = 0; j < deg; j++) {
+        res[j] = qrGfMul(res[j], root);
+        if (j + 1 < deg) res[j] ^= res[j + 1];
+      }
+      root = qrGfMul(root, 2);
+    }
+    return res;
+  }
+  function qrRsRemainder(data, ecLen) {
+    const div = qrRsDivisor(ecLen);
+    const res = new Uint8Array(ecLen);
+    for (let i = 0; i < data.length; i++) {
+      const factor = data[i] ^ res[0];
+      res.copyWithin(0, 1);
+      res[ecLen - 1] = 0;
+      for (let j = 0; j < ecLen; j++) res[j] ^= qrGfMul(div[j], factor);
+    }
+    return res;
+  }
+  function encodeQrMatrix(text) {
+    try {
+      const utf8 = new TextEncoder().encode(String(text || ''));
+      if (!utf8.length) return null;
+      let ver = 0;
+      for (let v = 1; v <= 30; v++) {
+        const [, g1B, g1D, g2B] = QR_L_SPEC[v];
+        const totalData = g1B * g1D + g2B * (g1D + 1);
+        const ccBits = v < 10 ? 8 : 16;
+        const neededBits = 4 + ccBits + utf8.length * 8;
+        if (Math.ceil(neededBits / 8) <= totalData) { ver = v; break; }
+      }
+      if (!ver) return null;
+      const [ecLen, g1B, g1D, g2B] = QR_L_SPEC[ver];
+      const totalData = g1B * g1D + g2B * (g1D + 1);
+
+      const bitBuf = [];
+      const pushBits = (val, n) => { for (let i = n - 1; i >= 0; i--) bitBuf.push((val >> i) & 1); };
+      pushBits(4, 4);
+      pushBits(utf8.length, ver < 10 ? 8 : 16);
+      for (let i = 0; i < utf8.length; i++) pushBits(utf8[i], 8);
+      const capBits = totalData * 8;
+      pushBits(0, Math.min(4, capBits - bitBuf.length));
+      while (bitBuf.length % 8 !== 0) bitBuf.push(0);
+      const padBytes = [0xEC, 0x11];
+      let pi = 0;
+      while (bitBuf.length < capBits) { pushBits(padBytes[pi++ & 1], 8); }
+
+      const dataBytes = new Uint8Array(totalData);
+      for (let i = 0; i < totalData; i++) {
+        let b = 0;
+        for (let k = 0; k < 8; k++) b = (b << 1) | bitBuf[i * 8 + k];
+        dataBytes[i] = b;
+      }
+
+      const blocks = [];
+      const ecs = [];
+      let off = 0;
+      const totalBlocks = g1B + g2B;
+      for (let b = 0; b < totalBlocks; b++) {
+        const len = b < g1B ? g1D : (g1D + 1);
+        const slice = dataBytes.subarray(off, off + len);
+        off += len;
+        blocks.push(slice);
+        ecs.push(qrRsRemainder(slice, ecLen));
+      }
+
+      const allBytes = [];
+      const maxDataLen = g2B > 0 ? g1D + 1 : g1D;
+      for (let i = 0; i < maxDataLen; i++) {
+        for (let b = 0; b < totalBlocks; b++) {
+          if (i < blocks[b].length) allBytes.push(blocks[b][i]);
+        }
+      }
+      for (let i = 0; i < ecLen; i++) {
+        for (let b = 0; b < totalBlocks; b++) allBytes.push(ecs[b][i]);
+      }
+
+      const n = ver * 4 + 17;
+      const mod = new Uint8Array(n * n);
+      const isFunc = new Uint8Array(n * n);
+      const setF = (x, y, v) => { if (x >= 0 && y >= 0 && x < n && y < n) { mod[y * n + x] = v ? 1 : 0; isFunc[y * n + x] = 1; } };
+      const drawFinder = (cx, cy) => {
+        for (let dy = -4; dy <= 4; dy++) {
+          for (let dx = -4; dx <= 4; dx++) {
+            const d = Math.max(Math.abs(dx), Math.abs(dy));
+            setF(cx + dx, cy + dy, d === 0 || d === 1 || d === 3);
+          }
+        }
+      };
+      drawFinder(3, 3);
+      drawFinder(n - 4, 3);
+      drawFinder(3, n - 4);
+
+      for (let i = 8; i < n - 8; i++) {
+        setF(6, i, i % 2 === 0);
+        setF(i, 6, i % 2 === 0);
+      }
+      setF(8, n - 8, 1);
+
+      const ap = QR_ALIGN_POS[ver] || [];
+      for (let i = 0; i < ap.length; i++) {
+        for (let j = 0; j < ap.length; j++) {
+          if ((i === 0 && j === 0) || (i === 0 && j === ap.length - 1) || (i === ap.length - 1 && j === 0)) continue;
+          const ax = ap[i], ay = ap[j];
+          for (let dy = -2; dy <= 2; dy++) {
+            for (let dx = -2; dx <= 2; dx++) {
+              setF(ax + dx, ay + dy, Math.max(Math.abs(dx), Math.abs(dy)) !== 1);
+            }
+          }
+        }
+      }
+
+      // Reserve format & version bits
+      for (let i = 0; i < 9; i++) {
+        if (i !== 6) { setF(8, i, 0); setF(i, 8, 0); }
+      }
+      for (let i = 0; i < 8; i++) {
+        setF(n - 1 - i, 8, 0);
+        if (i < 7) setF(8, n - 1 - i, 0);
+      }
+      if (ver >= 7) {
+        let rem = ver << 12;
+        for (let i = 17; i >= 12; i--) if ((rem >> i) & 1) rem ^= (0x1F25 << (i - 12));
+        const vbits = (ver << 12) | rem;
+        for (let i = 0; i < 18; i++) {
+          const bit = (vbits >> i) & 1;
+          const a = Math.floor(i / 3), b = i % 3;
+          setF(a, n - 11 + b, bit);
+          setF(n - 11 + b, a, bit);
+        }
+      }
+
+      // Place data bits zig-zag
+      let bitIdx = 0;
+      const totalBits = allBytes.length * 8;
+      for (let right = n - 1; right >= 1; right -= 2) {
+        if (right === 6) right = 5;
+        for (let vert = 0; vert < n; vert++) {
+          const y = ((right + 1) & 2) === 0 ? (n - 1 - vert) : vert;
+          for (let j = 0; j < 2; j++) {
+            const x = right - j;
+            if (!isFunc[y * n + x]) {
+              let bit = 0;
+              if (bitIdx < totalBits) {
+                bit = (allBytes[bitIdx >> 3] >> (7 - (bitIdx & 7))) & 1;
+                bitIdx++;
+              }
+              mod[y * n + x] = bit;
+            }
+          }
+        }
+      }
+
+      // Choose best mask 0..7
+      const maskFn = [
+        (x, y) => ((x + y) % 2) === 0,
+        (x, y) => (y % 2) === 0,
+        (x, y) => (x % 3) === 0,
+        (x, y) => ((x + y) % 3) === 0,
+        (x, y) => ((Math.floor(y / 2) + Math.floor(x / 3)) % 2) === 0,
+        (x, y) => ((x * y) % 2 + (x * y) % 3) === 0,
+        (x, y) => ((((x * y) % 2) + ((x * y) % 3)) % 2) === 0,
+        (x, y) => ((((x + y) % 2) + ((x * y) % 3)) % 2) === 0
+      ];
+      let bestMask = 0, bestPen = Infinity;
+      const applyFormat = (arr, m) => {
+        const d = (1 << 3) | m;
+        let r = d << 10;
+        for (let i = 14; i >= 10; i--) if ((r >> i) & 1) r ^= (0x537 << (i - 10));
+        const fb = ((d << 10) | r) ^ 0x5412;
+        for (let i = 0; i <= 5; i++) arr[8 * n + i] = (fb >> i) & 1;
+        arr[8 * n + 7] = (fb >> 6) & 1;
+        arr[8 * n + 8] = (fb >> 7) & 1;
+        arr[7 * n + 8] = (fb >> 8) & 1;
+        for (let i = 9; i < 15; i++) arr[(14 - i) * n + 8] = (fb >> i) & 1;
+        for (let i = 0; i < 8; i++) arr[(n - 1 - i) * n + 8] = (fb >> i) & 1;
+        for (let i = 8; i < 15; i++) arr[8 * n + (n - 15 + i)] = (fb >> i) & 1;
+      };
+      for (let m = 0; m < 8; m++) {
+        const cand = new Uint8Array(mod);
+        const fn = maskFn[m];
+        for (let y = 0; y < n; y++) {
+          for (let x = 0; x < n; x++) {
+            if (!isFunc[y * n + x] && fn(x, y)) cand[y * n + x] ^= 1;
+          }
+        }
+        applyFormat(cand, m);
+        let pen = 0;
+        for (let y = 0; y < n; y++) {
+          let run = 1, prev = cand[y * n];
+          for (let x = 1; x < n; x++) {
+            const v = cand[y * n + x];
+            if (v === prev) { run++; if (run === 5) pen += 3; else if (run > 5) pen++; }
+            else { prev = v; run = 1; }
+          }
+        }
+        for (let x = 0; x < n; x++) {
+          let run = 1, prev = cand[x];
+          for (let y = 1; y < n; y++) {
+            const v = cand[y * n + x];
+            if (v === prev) { run++; if (run === 5) pen += 3; else if (run > 5) pen++; }
+            else { prev = v; run = 1; }
+          }
+        }
+        if (pen < bestPen) { bestPen = pen; bestMask = m; }
+      }
+      const fn = maskFn[bestMask];
+      for (let y = 0; y < n; y++) {
+        for (let x = 0; x < n; x++) {
+          if (!isFunc[y * n + x] && fn(x, y)) mod[y * n + x] ^= 1;
+        }
+      }
+      applyFormat(mod, bestMask);
+      return { size: n, modules: mod };
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function renderQrSvg(content, sizePx = 112) {
+    const qr = encodeQrMatrix(content);
+    if (!qr) return '';
+    const n = qr.size;
+    const pad = 2;
+    const dim = n + pad * 2;
+    const rects = [`<rect x="0" y="0" width="${dim}" height="${dim}" fill="#FFFFFF"/>`];
+    for (let y = 0; y < n; y++) {
+      let x = 0;
+      while (x < n) {
+        if (qr.modules[y * n + x]) {
+          let run = 1;
+          while (x + run < n && qr.modules[y * n + x + run]) run++;
+          rects.push(`<rect x="${x + pad}" y="${y + pad}" width="${run}" height="1" fill="#000000"/>`);
+          x += run;
+        } else {
+          x++;
+        }
+      }
+    }
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${dim} ${dim}" width="${sizePx}" height="${sizePx}" shape-rendering="crispEdges" style="display:block;border:1px solid #E2E8F0;border-radius:6px;background:#fff;">${rects.join('')}</svg>`;
+  }
+
+  function drawQrOnCanvas(ctx, content, left, top, sizePx) {
+    const qr = encodeQrMatrix(content);
+    if (!qr) return false;
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(left, top, sizePx, sizePx);
+    const pad = 2;
+    const cell = sizePx / (qr.size + pad * 2);
+    ctx.fillStyle = '#000000';
+    for (let y = 0; y < qr.size; y++) {
+      for (let x = 0; x < qr.size; x++) {
+        if (qr.modules[y * qr.size + x]) {
+          ctx.fillRect(left + (x + pad) * cell, top + (y + pad) * cell, cell + 0.35, cell + 0.35);
+        }
+      }
+    }
+    return true;
+  }
+
+  function base64UrlEncodeUtf8(str) {
+    const bytes = new TextEncoder().encode(String(str || ''));
+    let bin = '';
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+
+  function base64UrlDecodeUtf8(token) {
+    let b64 = String(token || '').replace(/-/g, '+').replace(/_/g, '/');
+    while (b64.length % 4 !== 0) b64 += '=';
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new TextDecoder().decode(bytes);
+  }
+
+  function buildPosBillQrUrl(s) {
+    const items = Array.isArray(s?.items) ? s.items : [];
+    const rawSum = items.reduce((acc, i) => acc + (Number(i.price || 0) * Number(i.qty || 1)), 0);
+    const uScale = (rawSum > 0 && Math.abs((Number(s.grossTotal) || 0) - rawSum) > 0.1 && Math.abs((Number(s.subtotal) || 0) - rawSum) <= 0.25) ? 1.05 : 1;
+    const itArr = items.slice(0, 8).map(i => [
+      (String(i.name || '').slice(0, 28) + (i.modelNumber ? ` (${String(i.modelNumber).slice(0, 14)})` : '')),
+      Number(i.qty) || 1,
+      round2(Number(i.price || 0) * uScale * Number(i.qty || 1))
+    ]);
+    if (items.length > 8) itArr.push([`+${items.length - 8} more item(s)`, 1, 0]);
+    const payload = {
+      v: 1, t: 'POS',
+      sh: String(db.shop.name || 'KIFAF COUTURE').slice(0, 32),
+      ph: String(db.shop.phone || '').slice(0, 20),
+      trn: String(db.shop.trn || '').slice(0, 24),
+      no: String(s.receiptNo || ''),
+      dt: formatDateTime(s.dateIso, s.createdAtMillis),
+      st: String(s.staff || '').slice(0, 20),
+      pm: String(s.paymentMode || 'Cash').slice(0, 20),
+      nt: Number(s.subtotal || 0).toFixed(2),
+      vt: Number(s.vat || 0).toFixed(2),
+      gt: Number(s.grossTotal || 0).toFixed(2),
+      ss: s.status === 'Refunded' ? 'Refunded' : 'Paid',
+      it: itArr
+    };
+    return `${HOSTED_APP_URL}/#billpdf=j.${base64UrlEncodeUtf8(JSON.stringify(payload))}`;
+  }
+
+  function buildBespokeBillQrUrl(o) {
+    const abayas = Array.isArray(o?.abayas) ? o.abayas : [];
+    const rawSum = abayas.reduce((s, x) => s + (Number(x.price) || 0), 0);
+    const scale = (rawSum > 0 && Math.abs(rawSum - (Number(o.netTotal) || 0)) < 0.5 && Math.abs((Number(o.grossTotal) || 0) - rawSum) > 0.5) ? 1.05 : 1;
+    const itArr = abayas.slice(0, 8).map((a, idx) => [
+      `#${idx + 1} ${a.modelNumber || 'Custom'} (${a.fabric || 'Abaya'})`.slice(0, 36),
+      1,
+      round2((Number(a.price) || 0) * scale)
+    ]);
+    if (abayas.length > 8) itArr.push([`+${abayas.length - 8} more piece(s)`, 1, 0]);
+    const payload = {
+      v: 1, t: 'BESPOKE',
+      sh: String(db.shop.name || 'KIFAF COUTURE').slice(0, 32),
+      ph: String(db.shop.phone || '').slice(0, 20),
+      trn: String(db.shop.trn || '').slice(0, 24),
+      no: String(o.invoiceNo || ''),
+      dt: formatDateTime(o.dateIso, o.createdAtMillis),
+      du: String(o.dueDate || '').slice(0, 16),
+      cu: String(o.customerName || '').slice(0, 28),
+      cm: String(o.mobile || '').slice(0, 20),
+      st: String(o.staff || '').slice(0, 20),
+      nt: Number(o.netTotal || 0).toFixed(2),
+      vt: Number(o.vat || 0).toFixed(2),
+      gt: Number(o.grossTotal || 0).toFixed(2),
+      ad: Number(o.advancePaid || 0).toFixed(2),
+      bl: Number(o.balanceDue || 0).toFixed(2),
+      ss: o.status === 'Refunded' ? 'Refunded' : (o.balanceDue <= 0.01 ? 'Paid' : o.status),
+      it: itArr
+    };
+    return `${HOSTED_APP_URL}/#billpdf=j.${base64UrlEncodeUtf8(JSON.stringify(payload))}`;
+  }
+
+  function parseBillScan(raw) {
+    const clean = String(raw || '').trim();
+    if (!clean) return null;
+    const markerIdx = clean.indexOf('#billpdf=');
+    if (markerIdx >= 0) {
+      const token = clean.slice(markerIdx + '#billpdf='.length).split('&')[0].trim();
+      if (token.startsWith('j.')) {
+        try {
+          const obj = JSON.parse(base64UrlDecodeUtf8(token.slice(2)));
+          if (obj && obj.no) {
+            return { ...obj, billNo: String(obj.no).trim(), isFromQrPayload: true };
+          }
+        } catch (_) {}
+      }
+    }
+    const upper = clean.replace(/^#/, '').trim().toUpperCase();
+    if (upper.startsWith('POS-') || upper.startsWith('POS')) {
+      const norm = upper.startsWith('POS-') ? upper : ('POS-' + upper.slice(3));
+      return { billNo: norm, t: 'POS', isFromQrPayload: false };
+    }
+    if (upper.startsWith('FF-')) {
+      return { billNo: upper, t: 'BESPOKE', isFromQrPayload: false };
+    }
+    return null;
+  }
+
+  function renderBarcodeAndQrBlockHtml(billCode, qrUrl) {
+    const barSvg = renderBarcodeSvg(billCode, 40);
+    const qrSvg = renderQrSvg(qrUrl, 90);
+    return `
+      <div style="margin-top:10px;padding-top:8px;border-top:1px dashed #CBD5E1;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+        <div style="flex:1;min-width:170px;text-align:center;">
+          ${barSvg}
+          <div style="font-size:10px;font-weight:800;letter-spacing:1.8px;color:#0F172A;margin-top:2px;">${esc(billCode)}</div>
+          <div style="font-size:9px;color:#64748B;">Scan barcode to re-open bill</div>
+        </div>
+        ${qrSvg ? `
+          <div style="text-align:center;flex-shrink:0;">
+            ${qrSvg}
+            <div style="font-size:9px;font-weight:800;color:#0F172A;margin-top:2px;">Scan for Bill PDF</div>
+          </div>
+        ` : ''}
+      </div>
+    `;
+  }
+
+  function openStandaloneQrBillModal(qrData) {
+    if (!qrData) return;
+    const isPos = String(qrData.t || '').toUpperCase() === 'POS';
+    const items = Array.isArray(qrData.it) ? qrData.it : [];
+    const billHtml = `
+      <div class="print-doc" style="max-width:460px;margin:0 auto;">
+        <div style="text-align:center;border-bottom:2px solid #0F172A;padding-bottom:8px;margin-bottom:8px;">
+          <strong style="font-size:17px;">${esc(qrData.sh || 'KIFAF COUTURE')}</strong><br/>
+          ${qrData.ph ? `<span style="font-size:11px;">Tel: ${esc(qrData.ph)}</span>` : ''}
+          ${qrData.trn ? `<span style="font-size:11px;"> • TRN: ${esc(qrData.trn)}</span>` : ''}<br/>
+          <strong style="font-size:13px;color:#0F172A;">${isPos ? 'POS TAX RECEIPT' : 'BESPOKE TAX INVOICE'} #${esc(qrData.no)}</strong>
+        </div>
+        <div style="font-size:12px;margin-bottom:8px;line-height:1.5;">
+          ${qrData.dt ? `<div>Billed: <strong>${esc(qrData.dt)}</strong></div>` : ''}
+          ${qrData.cu ? `<div>Customer: <strong>${esc(qrData.cu)}</strong>${qrData.cm ? ' • ' + esc(qrData.cm) : ''}</div>` : ''}
+          ${qrData.du ? `<div>Due Date: <strong>${esc(qrData.du)}</strong></div>` : ''}
+          ${qrData.pm ? `<div>Payment: <strong>${esc(qrData.pm)}</strong></div>` : ''}
+          ${qrData.st ? `<div>Staff: ${esc(qrData.st)} • Status: <strong>${esc(qrData.ss || '-')}</strong></div>` : ''}
+        </div>
+        <table class="print-table">
+          <tr><th>Item</th><th style="text-align:center;">Qty</th><th style="text-align:right;">Amount (AED)</th></tr>
+          ${items.map(([lbl, q, amt]) => `<tr><td>${esc(lbl)}</td><td style="text-align:center;">${q}</td><td style="text-align:right;">${Number(amt || 0).toFixed(2)}</td></tr>`).join('') || '<tr><td colspan="3">Bill Summary</td></tr>'}
+        </table>
+        <div style="margin-top:10px;border-top:1.5px solid #0F172A;padding-top:8px;font-size:12.5px;line-height:1.6;">
+          <div style="display:flex;justify-content:space-between;"><span>Taxable Net (Excl. VAT)</span><span>AED ${esc(qrData.nt || '0.00')}</span></div>
+          <div style="display:flex;justify-content:space-between;"><span>Included UAE 5% VAT</span><span>AED ${esc(qrData.vt || '0.00')}</span></div>
+          <div style="display:flex;justify-content:space-between;font-weight:900;font-size:14px;"><span>Total (Incl. 5% VAT)</span><span>AED ${esc(qrData.gt || '0.00')}</span></div>
+          ${qrData.ad !== undefined ? `<div style="display:flex;justify-content:space-between;"><span>Advance Paid</span><span>AED ${esc(qrData.ad)}</span></div>` : ''}
+          ${qrData.bl !== undefined ? `<div style="display:flex;justify-content:space-between;font-weight:800;"><span>Balance Due</span><span>AED ${esc(qrData.bl)}</span></div>` : ''}
+        </div>
+        <div style="text-align:center;margin-top:10px;">
+          ${renderBarcodeSvg(qrData.no, 36)}
+          <div style="font-size:10px;font-weight:800;letter-spacing:1.6px;">${esc(qrData.no)}</div>
+        </div>
+      </div>
+    `;
+    window._lastQrBillHtml = billHtml;
+    window._lastQrBillTitle = 'KIFAF_Bill_' + (qrData.no || 'PDF');
+    showModal(`
+      <div class="modal-head"><h3>📄 Scanned Bill PDF • #${esc(qrData.no)}</h3><button class="btn btn-sm btn-outline" onclick="app.closeModal()">✕</button></div>
+      <div class="modal-body">
+        <div class="print-paper">${billHtml}</div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-outline" onclick="app.closeModal()">Close</button>
+        <button class="btn btn-gold" onclick="app.printStandaloneQrBill()">🖨 Print / Save PDF</button>
+      </div>
+    `, true);
+  }
+
+  function checkBillPdfUrlHash() {
+    try {
+      const h = window.location.hash || '';
+      if (!h.includes('#billpdf=')) return;
+      const parsed = parseBillScan(h);
+      if (!parsed) return;
+      if (!lookupAndOpenBill(h, true)) {
+        openStandaloneQrBillModal(parsed);
+      }
+    } catch (_) {}
+  }
+
+  function lookupAndOpenBill(rawCode, quiet = false) {
+    const parsed = parseBillScan(rawCode);
+    const key = normalizeBillKey(parsed?.billNo || rawCode);
+    if (!key) return false;
+    const sale = db.retailSales.find(s => normalizeBillKey(s.receiptNo) === key || normalizeBillKey(s.id) === key);
+    if (sale) {
+      playScanBeep();
+      app.openPosReceiptModal(sale.id);
+      toast('Opened POS Bill #' + sale.receiptNo);
+      return true;
+    }
+    const ord = db.orders.find(o => normalizeBillKey(o.invoiceNo) === key || normalizeBillKey(o.id) === key);
+    if (ord) {
+      playScanBeep();
+      app.openDocPrintCenter(ord.id, 'customer');
+      toast('Opened Bespoke Order #' + ord.invoiceNo);
+      return true;
+    }
+    if (parsed?.isFromQrPayload) {
+      playScanBeep();
+      openStandaloneQrBillModal(parsed);
+      return true;
+    }
+    if (!quiet && (parsed || key.startsWith('POS-') || key.startsWith('FF-'))) {
+      toast('Bill not found: ' + (parsed?.billNo || key));
+    }
+    return false;
+  }
+
   // OFFLINE PURE-JS BARCODE DECODER (Code 39 + Code 128 + EAN-13/UPC-A + EAN-8 for iPhone/Safari/Windows/Chrome)
   const REVERSE_CODE39 = Object.fromEntries(Object.entries(CODE39).map(([k, v]) => [v, k]));
   const EAN_L_CODES = { '3211':'0','2221':'1','2122':'2','1411':'3','1132':'4','1231':'5','1114':'6','1312':'7','1213':'8','3112':'9' };
@@ -2713,6 +3358,8 @@
       barcode: '',
       selectedModelLabel: '',
       fabric: 'Japanese Royal Nada',
+      bottomFabric: '',
+      sheilaFabric: '',
       price: 680,
       assignedTailor: tailor.name,
       tailorPieceRate: tailor.pieceRate,
@@ -2724,7 +3371,7 @@
       drawingNotes: '',
       workTags: [],
       status: 'In Cutting',
-      length: '', sleeve: '', armhole: '', sleeveEnd: '', chest: '', hip: '', tapClose: '', neckShoulder: '', customBox: '', waist: '',
+      length: '', sleeve: '', armhole: '', sleeveEnd: '', chest: '', hip: '', tapClose: '', neckShoulder: '', customBox: '', customBoxLabel: '', pantLength: '', pantWaist: '', pantHip: '', pantBottom: '', extraMeasurements: [], waist: '',
       photoDataUri: '',
       workPhotoDataUri: '',
       additionalPhotosDataUris: [],
@@ -2736,6 +3383,58 @@
       shawlPenDataUri: '',
       shawlFlatDataUri: ''
     };
+  }
+
+  function getCustomerMobileInlineError(raw) {
+    const trimmed = String(raw || '').trim();
+    if (!trimmed) return '';
+    const digits = trimmed.replace(/\D/g, '');
+    if (digits.length === 9) return 'Incorrect number (10 digits required)';
+    if (digits.startsWith('971') && digits.length === 11) return 'Incorrect number (enter 9 digits after +971)';
+    if (digits.startsWith('00971') && digits.length === 13) return 'Incorrect number (enter 9 digits after 00971)';
+    if (digits.length > 15) return 'Incorrect number (too many digits)';
+    return '';
+  }
+
+  function getCustomerMobileSubmitError(raw) {
+    const trimmed = String(raw || '').trim();
+    if (!trimmed) return 'Please enter Customer Name & Mobile';
+    const inlineErr = getCustomerMobileInlineError(trimmed);
+    if (inlineErr) return inlineErr;
+    const digits = trimmed.replace(/\D/g, '');
+    if (digits.length < 10) return 'Incorrect number (enter at least 10 digits)';
+    if (digits.startsWith('971') && digits.length < 12) return 'Incorrect number (enter full +971 number)';
+    if (digits.startsWith('00971') && digits.length < 14) return 'Incorrect number (enter full 00971 number)';
+    return '';
+  }
+
+  function getNinthHeaderLabel(ab) {
+    const clean = String(ab?.customBoxLabel || '').trim();
+    if (!clean) return '9.';
+    return clean.startsWith('9.') ? clean : ('9. ' + clean);
+  }
+
+  function hasPantMeasurements(ab) {
+    return !!(String(ab?.pantLength || '').trim() || String(ab?.pantWaist || '').trim() || String(ab?.pantHip || '').trim() || String(ab?.pantBottom || '').trim());
+  }
+
+  function formatPantSummary(ab) {
+    return [
+      String(ab?.pantLength || '').trim() ? `Pant Len: ${ab.pantLength}` : '',
+      String(ab?.pantWaist || '').trim() ? `Waist: ${ab.pantWaist}` : '',
+      String(ab?.pantHip || '').trim() ? `Hip: ${ab.pantHip}` : '',
+      String(ab?.pantBottom || '').trim() ? `Pant Bottom: ${ab.pantBottom}` : ''
+    ].filter(Boolean).join(' | ');
+  }
+
+  function formatExtraMeasurementsSummary(ab) {
+    const list = Array.isArray(ab?.extraMeasurements) ? ab.extraMeasurements : [];
+    return list.map(e => {
+      const lbl = String(e?.label || '').trim();
+      const val = String(e?.value || '').trim();
+      if (!lbl && !val) return '';
+      return `${lbl || 'Extra'}: ${val || '-'}`;
+    }).filter(Boolean).join(' | ');
   }
 
   function createFreshDraft(overrideNextNumber) {
@@ -3097,6 +3796,8 @@
               barcode: a.barcode || exAb.barcode || '',
               selectedModelLabel: a.selectedModelLabel || exAb.selectedModelLabel || a.modelNumber || '',
               fabric: a.fabric || exAb.fabric || 'Japanese Royal Nada',
+              bottomFabric: a.bottomFabric || exAb.bottomFabric || '',
+              sheilaFabric: a.sheilaFabric || exAb.sheilaFabric || '',
               price: Number(a.price) || exAb.price || 0,
               assignedTailor: a.assignedTailor || exAb.assignedTailor || '',
               tailorPieceRate: Number(a.tailorPieceRate) || exAb.tailorPieceRate || 45,
@@ -3117,6 +3818,12 @@
               tapClose: mObj.tapClose ?? exAb.tapClose ?? '',
               neckShoulder: mObj.neckShoulder ?? exAb.neckShoulder ?? '',
               customBox: mObj.customBox ?? mObj.blankBox ?? exAb.customBox ?? '',
+              customBoxLabel: mObj.customBoxLabel ?? a.customBoxLabel ?? exAb.customBoxLabel ?? '',
+              pantLength: mObj.pantLength ?? a.pantLength ?? exAb.pantLength ?? '',
+              pantWaist: mObj.pantWaist ?? a.pantWaist ?? exAb.pantWaist ?? '',
+              pantHip: mObj.pantHip ?? a.pantHip ?? exAb.pantHip ?? '',
+              pantBottom: mObj.pantBottom ?? a.pantBottom ?? exAb.pantBottom ?? '',
+              extraMeasurements: Array.isArray(mObj.extraMeasurements) ? mObj.extraMeasurements : (Array.isArray(a.extraMeasurements) ? a.extraMeasurements : (Array.isArray(exAb.extraMeasurements) ? exAb.extraMeasurements : [])),
               waist: mObj.waist ?? exAb.waist ?? '',
               photoDataUri: toDataUriJpeg(a.photoB64) || exAb.photoDataUri || '',
               workPhotoDataUri: toDataUriJpeg(a.workPhotoB64) || exAb.workPhotoDataUri || '',
@@ -3244,21 +3951,34 @@
         })();
       }
 
+      const nextSyncSig = JSON.stringify([
+        db.orders.map(o => o.invoiceNo + ':' + o.status + ':' + o.advancePaid + ':' + o.balanceDue),
+        db.retailSales.map(s => s.receiptNo + ':' + s.status),
+        db.expenses.map(e => e.id),
+        (db.intercomCalls || []).slice(0, 5).map(c => c.id),
+        (db.callLogs || []).slice(0, 5).map(c => c.id),
+        (db.cashSessions || []).slice(0, 5).map(c => c.id + ':' + c.status + ':' + c.closingCash)
+      ]);
+      const dataChanged = nextSyncSig !== window._lastCloudSyncSig;
+      window._lastCloudSyncSig = nextSyncSig;
+
       db.cloudSync = {
         status: `Synced ${db.orders.length} orders, ${db.retailSales.length} POS bills`,
         lastSyncedAt: new Date().toLocaleTimeString(),
         isError: false
       };
-      saveState();
-      if (isIntercomModalOpen) renderIntercomModalBody();
+      if (dataChanged || !silent) saveState();
+      if (isIntercomModalOpen && dataChanged) renderIntercomModalBody();
       if (!activeStaff) {
-        renderPinScreen();
+        if (dataChanged || !silent) renderPinScreen();
       } else if (isUserBusyOrEditing()) {
-        pendingSyncRender = true;
+        if (dataChanged) pendingSyncRender = true;
         renderTopHeader();
-      } else {
+      } else if (dataChanged || !silent) {
         pendingSyncRender = false;
         renderApp();
+      } else {
+        renderTopHeader();
       }
       checkAndToastDueAlerts(false);
       if (!silent) toast('Cloud sync completed');
@@ -3297,6 +4017,12 @@
         tapClose: a.tapClose || '',
         neckShoulder: a.neckShoulder || '',
         customBox: a.customBox || '',
+        customBoxLabel: a.customBoxLabel || '',
+        pantLength: a.pantLength || '',
+        pantWaist: a.pantWaist || '',
+        pantHip: a.pantHip || '',
+        pantBottom: a.pantBottom || '',
+        extraMeasurements: Array.isArray(a.extraMeasurements) ? a.extraMeasurements : [],
         waist: a.waist || ''
       };
       const item = {
@@ -3304,6 +4030,8 @@
         barcode: a.barcode,
         selectedModelLabel: a.selectedModelLabel,
         fabric: a.fabric,
+        bottomFabric: a.bottomFabric || '',
+        sheilaFabric: a.sheilaFabric || '',
         price: a.price,
         assignedTailor: a.assignedTailor,
         tailorPieceRate: a.tailorPieceRate,
@@ -3452,6 +4180,63 @@
       </button>
     `).join('');
 
+    const cashBox = document.getElementById('pin-cash-box');
+    if (cashBox) {
+      const selStaff = db.staff.find(s => s.id === pinSelectedStaffId);
+      const selWorkshop = selStaff && (selStaff.role === 'cutting_master' || selStaff.role === 'tailor');
+      const openSess = getOpenCashSession();
+      const expCash = openSess ? computeExpectedCashForSession(openSess) : 0;
+      const lastClosed = (db.cashSessions || []).find(s => s && s.status === 'CLOSED' && s.closingCash !== null && s.closingCash !== undefined);
+      if (selWorkshop) {
+        pinCashBoxRenderKey = 'workshop';
+        cashBox.innerHTML = '';
+      } else if (openSess) {
+        const key = 'open_' + openSess.id + '_' + expCash.toFixed(2);
+        if (pinCashBoxRenderKey !== key) {
+          pinCashBoxRenderKey = key;
+          cashBox.innerHTML = `
+            <div style="background:rgba(16,185,129,0.16);border:1px solid rgba(52,211,153,0.55);border-radius:12px;padding:10px 12px;display:flex;justify-content:space-between;align-items:center;gap:8px;color:#ECFDF5;">
+              <div style="min-width:0;">
+                <div style="font-size:11.5px;font-weight:800;color:#6EE7B7;">💵 Shop Cash Open (${esc(openSess.staffName)})</div>
+                <div style="font-size:12px;font-weight:700;color:#fff;">Opening Balance: ${money(openSess.openingCash)}</div>
+              </div>
+              <div style="text-align:right;flex-shrink:0;">
+                <div style="font-size:9.5px;color:#A7F3D0;font-weight:800;letter-spacing:0.4px;">EXPECTED NOW</div>
+                <div style="font-size:13.5px;font-weight:900;color:#fff;">${money(expCash)}</div>
+              </div>
+            </div>
+          `;
+        }
+      } else {
+        if (!pinOpeningCashDraft && lastClosed && Number(lastClosed.closingCash) > 0) {
+          pinOpeningCashDraft = Number(lastClosed.closingCash).toFixed(2);
+        }
+        const key = 'closed_' + (lastClosed ? lastClosed.closingCash : 'none');
+        if (pinCashBoxRenderKey !== key) {
+          pinCashBoxRenderKey = key;
+          cashBox.innerHTML = `
+            <div style="background:rgba(212,175,55,0.12);border:1px solid rgba(212,175,55,0.65);border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:6px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+                <span style="font-size:11.5px;font-weight:800;color:var(--gold-light);">💵 Shop Opening Balance (AED)</span>
+                ${lastClosed ? `<span style="font-size:10.5px;color:#E2E8F0;font-weight:600;">Last Close: ${money(lastClosed.closingCash)}</span>` : ''}
+              </div>
+              <div style="display:flex;align-items:center;gap:6px;">
+                <input id="pin-opening-cash-inp" type="number" step="0.01" min="0" placeholder="Enter opening cash before unlocking..."
+                  value="${esc(pinOpeningCashDraft)}"
+                  oninput="app.setPinOpeningCashDraft(this.value)"
+                  style="flex:1;min-width:0;padding:8px 10px;border-radius:8px;border:1px solid rgba(212,175,55,0.6);background:rgba(15,23,42,0.85);color:#fff;font-size:13.5px;font-weight:800;outline:none;"/>
+                <button type="button" onclick="app.clearPinOpeningCash()" title="Clear opening balance"
+                  style="min-width:48px;min-height:48px;border-radius:8px;border:1px solid rgba(255,255,255,0.25);background:rgba(255,255,255,0.08);color:var(--gold-light);font-weight:800;cursor:pointer;">CLR</button>
+              </div>
+            </div>
+          `;
+        } else {
+          const inp = document.getElementById('pin-opening-cash-inp');
+          if (inp && document.activeElement !== inp) inp.value = pinOpeningCashDraft;
+        }
+      }
+    }
+
     const dots = document.getElementById('pin-dots').children;
     for (let i = 0; i < 4; i++) {
       dots[i].classList.toggle('filled', i < pinBuffer.length);
@@ -3479,6 +4264,36 @@
     } else {
       sessionStorage.setItem(SESSION_KEY, JSON.stringify({ staffId: staff.id, keep: false }));
     }
+    const staffIsWorkshop = staff.role === 'cutting_master' || staff.role === 'tailor';
+    const rawOpeningStr = String(pinOpeningCashDraft || '').trim();
+    if (recordOpen && !staffIsWorkshop && !getOpenCashSession() && rawOpeningStr) {
+      const openingNum = Number(rawOpeningStr);
+      if (!isNaN(openingNum) && openingNum >= 0) {
+        const nowOpen = Date.now();
+        const sess = {
+          id: 'cash_' + nowOpen + '_' + Math.floor(100 + Math.random() * 900),
+          dateIso: todayIsoDate(),
+          staffName: staff.name || 'Staff',
+          deviceName: 'Web Browser',
+          openedAtMillis: nowOpen,
+          closedAtMillis: 0,
+          openingCash: round2(openingNum),
+          closingCash: null,
+          expectedCash: round2(openingNum),
+          difference: 0,
+          notes: 'Entered on Shop Open',
+          status: 'OPEN'
+        };
+        if (!Array.isArray(db.cashSessions)) db.cashSessions = [];
+        db.cashSessions.unshift(sess);
+        db.cashSessions = sortCashSessions(db.cashSessions);
+        saveState();
+        postCloudPayload({ type: 'CASH_SESSION', ...sess });
+        toast('Shop Opened — Opening Balance: ' + money(sess.openingCash));
+      }
+    }
+    pinOpeningCashDraft = '';
+    pinCashBoxRenderKey = '';
     if (recordOpen) {
       const now = Date.now();
       const rec = {
@@ -3704,7 +4519,12 @@
     inp.addEventListener('input', (e) => { posSearch = e.target.value; renderPos(container); setTimeout(() => { const n = document.getElementById('pos-search-inp'); if(n){ n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 0); });
     inp.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && posSearch.trim()) {
-        app.scanBarcodeCode(posSearch.trim(), true);
+        const qVal = posSearch.trim();
+        if (lookupAndOpenBill(qVal, true)) {
+          posSearch = '';
+          return;
+        }
+        app.scanBarcodeCode(qVal, true);
       }
     });
   }
@@ -3753,7 +4573,8 @@
             </div>
             <div class="field">
               <label>Mobile Number *</label>
-              <input id="cust-mobile-inp" class="input" value="${esc(bespokeDraft.mobile)}" placeholder="e.g. +971 50 ..." />
+              <input id="cust-mobile-inp" class="input" value="${esc(bespokeDraft.mobile)}" placeholder="e.g. 050 123 4567" style="${getCustomerMobileInlineError(bespokeDraft.mobile) ? 'border-color:var(--crimson);' : ''}" />
+              <div id="cust-mobile-err" style="font-size:11px;font-weight:800;color:var(--crimson-text);margin-top:3px;min-height:14px;">${esc(getCustomerMobileInlineError(bespokeDraft.mobile))}</div>
             </div>
           </div>
           ${(() => {
@@ -3792,11 +4613,24 @@
                   ${abayaModels.map(p => `<option value="${p.id}" ${ab.modelNumber === p.modelNumber ? 'selected' : ''}>${esc(p.modelNumber)} • ${esc(p.name)} (${money(round2((Number(p.sellPrice) || 0) * 1.05))} Incl. VAT)</option>`).join('')}
                 </select>
               </div>
-              <div class="field"><label>Fabric</label><input class="input" value="${esc(ab.fabric)}" oninput="app.updateAbaya(${idx}, 'fabric', this.value)"/></div>
+              <div class="field"><label>Top / Abaya / Shirt Cloth</label><input class="input" value="${esc(ab.fabric)}" placeholder="Select or type garment cloth..." oninput="app.updateAbaya(${idx}, 'fabric', this.value)"/></div>
               <div class="field"><label>Tailor Assigned</label>
                 <select class="input" onchange="app.updateAbayaTailor(${idx}, this.value)">
                   ${db.tailors.map(t => `<option value="${esc(t.name)}" ${ab.assignedTailor === t.name ? 'selected' : ''}>${esc(t.name)} (${t.pieceRate} AED)</option>`).join('')}
                 </select>
+              </div>
+            </div>
+
+            <div style="background:var(--ivory);border:1px solid var(--sand);border-radius:10px;padding:8px 10px;display:flex;flex-direction:column;gap:6px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+                <span style="font-size:11px;font-weight:800;color:var(--muted);">SELECT TOP / ABAYA / SHIRT CLOTH</span>
+                <button type="button" class="btn btn-sm btn-outline-blue" onclick="app.openAddClothPrompt(${idx}, 'garment')">+ Add Cloth</button>
+              </div>
+              <div class="pill-row">
+                ${getClothOptions('garment').map(cl => {
+                  const sel = String(ab.fabric || '').trim().toLowerCase() === cl.toLowerCase();
+                  return `<button type="button" class="pill gold ${sel ? 'active' : ''}" onclick="app.selectAbayaCloth(${idx}, 'garment', '${esc(cl)}')">${sel ? '✓ ' : ''}${esc(cl)}</button>`;
+                }).join('')}
               </div>
             </div>
 
@@ -3805,8 +4639,8 @@
               <div class="field"><label>Work Notes</label><input class="input" value="${esc(ab.notes)}" placeholder="Beading, piping, zip..." oninput="app.updateAbaya(${idx}, 'notes', this.value)"/></div>
             </div>
 
-            <div>
-              <div style="font-size:11px;font-weight:800;color:var(--muted);margin-bottom:5px;">9 UAE MEASUREMENTS (INCHES)</div>
+            <div style="background:var(--ivory);border:1px solid var(--sand);border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:8px;">
+              <div style="font-size:11px;font-weight:800;color:var(--blue-text);">9 UAE MEASUREMENTS (INCHES • 9th IS EDITABLE)</div>
               <div class="grid-measure-9">
                 ${[
                   ['length', '1. Full Length', '"'],
@@ -3816,12 +4650,78 @@
                   ['chest', '5. Chest', '"'],
                   ['hip', '6. Hip', '"'],
                   ['tapClose', '7. Bottom', '"'],
-                  ['neckShoulder', '8. Neck', '"'],
-                  ['customBox', '9.', '']
+                  ['neckShoulder', '8. Neck', '"']
                 ].map(([k, lbl, ph]) => `
                   <div class="field"><label>${lbl}</label><input class="input" value="${esc(ab[k] || '')}" placeholder="${ph}" oninput="app.updateAbaya(${idx}, '${k}', this.value)"/></div>
                 `).join('')}
+                <div class="field">
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:4px;">
+                    <label style="margin:0;">${esc(getNinthHeaderLabel(ab))}</label>
+                    <button type="button" onclick="app.toggleEditNinth(${idx})" title="Edit 9th measurement name & value" style="border:none;background:none;color:var(--gold-text);font-weight:900;font-size:11px;cursor:pointer;padding:2px 4px;">✎</button>
+                  </div>
+                  <input class="input" value="${esc(ab.customBox || '')}" placeholder="Size / Note" oninput="app.updateAbaya(${idx}, 'customBox', this.value)"/>
+                </div>
               </div>
+
+              ${editingNinthMap[idx] ? `
+                <div style="background:var(--card);border:1.5px solid var(--gold);border-radius:8px;padding:8px;display:flex;flex-direction:column;gap:6px;">
+                  <div style="display:flex;justify-content:space-between;align-items:center;">
+                    <strong style="font-size:11px;color:var(--gold-text);">Edit 9th Measurement Name &amp; Value</strong>
+                    <button type="button" class="btn btn-sm btn-emerald" onclick="app.toggleEditNinth(${idx})">Done</button>
+                  </div>
+                  <div class="grid-2">
+                    <div class="field"><label>9. Name (e.g. Shoulder)</label><input class="input" value="${esc(ab.customBoxLabel || '')}" placeholder="Measurement name..." oninput="app.updateAbaya(${idx}, 'customBoxLabel', this.value)"/></div>
+                    <div class="field"><label>Size / Value</label><input class="input" value="${esc(ab.customBox || '')}" placeholder="Value..." oninput="app.updateAbaya(${idx}, 'customBox', this.value)"/></div>
+                  </div>
+                </div>
+              ` : ''}
+
+              ${Array.isArray(ab.extraMeasurements) && ab.extraMeasurements.length ? `
+                <div style="border-top:1px solid var(--sand);padding-top:6px;display:flex;flex-direction:column;gap:6px;">
+                  <div style="font-size:10.5px;font-weight:900;color:var(--blue-text);">ADDITIONAL MEASUREMENTS</div>
+                  ${ab.extraMeasurements.map((em, emIdx) => `
+                    <div style="display:flex;gap:6px;align-items:center;">
+                      <input class="input" style="flex:1.2;min-width:0;" value="${esc(em.label || '')}" placeholder="Name (e.g. Band, Shoulder)" oninput="app.updateExtraMeasurement(${idx}, ${emIdx}, 'label', this.value)"/>
+                      <input class="input" style="flex:1;min-width:0;" value="${esc(em.value || '')}" placeholder="Size / Note" oninput="app.updateExtraMeasurement(${idx}, ${emIdx}, 'value', this.value)"/>
+                      <button type="button" class="btn btn-sm btn-outline-crimson" onclick="app.removeExtraMeasurement(${idx}, ${emIdx})" title="Remove">✕</button>
+                    </div>
+                  `).join('')}
+                </div>
+              ` : ''}
+
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button type="button" class="btn btn-sm btn-outline-blue" style="flex:1;" onclick="app.openAddExtraMeasurementPrompt(${idx})">+ Add Measurement</button>
+                <button type="button" class="btn btn-sm ${pantOpenMap[idx] || hasPantMeasurements(ab) ? 'btn-emerald' : 'btn-gold'}" style="flex:1;" onclick="app.togglePantMeasurements(${idx})">${pantOpenMap[idx] || hasPantMeasurements(ab) ? '✓ Pant Sizes Open' : '+ Pant Sizes'}</button>
+              </div>
+            </div>
+
+            <!-- Separate Bottom / Pant / Inner Cloth & Pant Measurements -->
+            <div style="background:var(--ivory);border:1px solid var(--sand);border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:7px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+                <span style="font-size:11.5px;font-weight:900;color:var(--text);">BOTTOM / PANT / INNER CLOTH</span>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                  <button type="button" class="btn btn-sm ${pantOpenMap[idx] || hasPantMeasurements(ab) ? 'btn-emerald' : 'btn-gold'}" onclick="app.togglePantMeasurements(${idx})">${pantOpenMap[idx] || hasPantMeasurements(ab) ? '✓ Pant Sizes' : '+ Pant Sizes'}</button>
+                  <button type="button" class="btn btn-sm btn-outline-blue" onclick="app.openAddClothPrompt(${idx}, 'bottom')">+ Add Cloth</button>
+                </div>
+              </div>
+              <input class="input" value="${esc(ab.bottomFabric || '')}" placeholder="Select or type bottom / pant / inner cloth..." oninput="app.updateAbaya(${idx}, 'bottomFabric', this.value)"/>
+              <div class="pill-row">
+                ${getClothOptions('bottom').map(cl => {
+                  const sel = String(ab.bottomFabric || '').trim().toLowerCase() === cl.toLowerCase();
+                  return `<button type="button" class="pill gold ${sel ? 'active' : ''}" onclick="app.selectAbayaCloth(${idx}, 'bottom', '${esc(cl)}')">${sel ? '✓ ' : ''}${esc(cl)}</button>`;
+                }).join('')}
+              </div>
+              ${(pantOpenMap[idx] || hasPantMeasurements(ab)) ? `
+                <div style="border-top:1px solid var(--sand);padding-top:8px;display:flex;flex-direction:column;gap:6px;">
+                  <div style="font-size:10.5px;font-weight:900;color:var(--emerald-text);">PANT / BAND MEASUREMENTS (INCHES)</div>
+                  <div class="grid-2">
+                    <div class="field"><label>Pant Length</label><input class="input" value="${esc(ab.pantLength || '')}" placeholder='"' oninput="app.updateAbaya(${idx}, 'pantLength', this.value)"/></div>
+                    <div class="field"><label>Pant Waist</label><input class="input" value="${esc(ab.pantWaist || '')}" placeholder='"' oninput="app.updateAbaya(${idx}, 'pantWaist', this.value)"/></div>
+                    <div class="field"><label>Pant Hip</label><input class="input" value="${esc(ab.pantHip || '')}" placeholder='"' oninput="app.updateAbaya(${idx}, 'pantHip', this.value)"/></div>
+                    <div class="field"><label>Pant Bottom</label><input class="input" value="${esc(ab.pantBottom || '')}" placeholder='"' oninput="app.updateAbaya(${idx}, 'pantBottom', this.value)"/></div>
+                  </div>
+                </div>
+              ` : ''}
             </div>
 
             <!-- Sheila / Shawl Details & Plain Drawing Canvas -->
@@ -3838,6 +4738,17 @@
                     <span>Work Side</span>
                   </label>
                 </div>
+              </div>
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+                <span style="font-size:11px;font-weight:800;color:var(--muted);">SHAWL / SHEILA CLOTH (SEPARATE)</span>
+                <button type="button" class="btn btn-sm btn-outline-blue" onclick="app.openAddClothPrompt(${idx}, 'shawl')">+ Add Cloth</button>
+              </div>
+              <input class="input" value="${esc(ab.sheilaFabric || '')}" placeholder="Select or type shawl / sheila cloth..." oninput="app.updateAbaya(${idx}, 'sheilaFabric', this.value)"/>
+              <div class="pill-row">
+                ${getClothOptions('shawl').map(cl => {
+                  const sel = String(ab.sheilaFabric || '').trim().toLowerCase() === cl.toLowerCase();
+                  return `<button type="button" class="pill gold ${sel ? 'active' : ''}" onclick="app.selectAbayaCloth(${idx}, 'shawl', '${esc(cl)}')">${sel ? '✓ ' : ''}${esc(cl)}</button>`;
+                }).join('')}
               </div>
               <div class="grid-3" style="align-items:start;">
                 <div style="display:flex;flex-direction:column;gap:8px;">
@@ -4025,7 +4936,14 @@
       sugBox.classList.remove('hidden');
     };
     nameInp.addEventListener('input', (e) => { bespokeDraft.customerName = e.target.value; showMatches(e.target.value); });
-    mobInp.addEventListener('input', (e) => { bespokeDraft.mobile = e.target.value; showMatches(e.target.value); });
+    mobInp.addEventListener('input', (e) => {
+      bespokeDraft.mobile = e.target.value;
+      const errMsg = getCustomerMobileInlineError(e.target.value);
+      const errEl = document.getElementById('cust-mobile-err');
+      if (errEl) errEl.textContent = errMsg;
+      mobInp.style.borderColor = errMsg ? 'var(--crimson)' : '';
+      showMatches(e.target.value);
+    });
     if (!window._custAcDocBound) {
       window._custAcDocBound = true;
       document.addEventListener('click', (e) => {
@@ -4483,8 +5401,9 @@
           </div>
 
           ${ordersSubTab !== 'weekly' ? `
-            <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;">
-              <input id="ord-search-inp" class="input" style="flex:1;min-width:200px;" value="${esc(ordersSearch)}" placeholder="Search Order #, Customer Name or Mobile..." />
+            <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;align-items:center;">
+              <input id="ord-search-inp" class="input" style="flex:1;min-width:200px;" value="${esc(ordersSearch)}" placeholder="Search Order #, Customer Name, Mobile or Scan Bill Barcode..." />
+              <button class="btn btn-sm btn-blue" onclick="app.openScannerModal(true)">📷 Scan Bill</button>
             </div>
           ` : ''}
 
@@ -4525,7 +5444,7 @@
                       ${vipBadgeHtml(tier)}
                     </div>
                     <div style="font-weight:800;margin-top:2px;">${esc(o.customerName)} • <span class="muted">${esc(o.mobile)}</span></div>
-                    <div class="muted" style="font-size:11px;">Due: ${esc(o.dueDate)} • ${(o.abayas||[]).length} piece(s) • Staff: ${esc(o.staff)}</div>
+                    <div class="muted" style="font-size:11px;">Billed: ${esc(formatDateTime(o.dateIso, o.createdAtMillis))} • Due: ${esc(o.dueDate)} • ${(o.abayas||[]).length} piece(s) • Staff: ${esc(o.staff)}</div>
                     ${lastCall ? `<div style="font-size:10.5px;font-weight:800;color:var(--emerald-text);margin-top:2px;">📞 Last Call: ${esc(lastCall.dateTimeDisplay)}${lastCall.calledBy ? ' • ' + esc(lastCall.calledBy) : ''}</div>` : ''}
                   </div>
                   <div style="text-align:right;">
@@ -4580,6 +5499,13 @@
         ordersSearch = e.target.value;
         renderOrders(container);
         setTimeout(() => { const n = document.getElementById('ord-search-inp'); if(n){ n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 0);
+      });
+      inp.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && ordersSearch.trim()) {
+          if (lookupAndOpenBill(ordersSearch.trim(), true)) {
+            ordersSearch = '';
+          }
+        }
       });
     }
   }
@@ -4648,7 +5574,7 @@
                   <span class="badge badge-blue">${esc(o.status)}</span>
                   ${dInfo ? `<span class="badge ${dInfo.badgeClass}">Due ${esc(dInfo.formattedDate)} • ${esc(dInfo.badgeText)}</span>` : ''}
                 </div>
-                <div style="font-weight:800;">${tailorMode ? `Assigned Pieces: ${visiblePieces.length}` : esc(o.customerName)} • Due Date: ${esc(o.dueDate || '-')}</div>
+                <div style="font-weight:800;">${tailorMode ? `Assigned Pieces: ${visiblePieces.length}` : esc(o.customerName)} • Ordered: ${esc(formatDateTime(o.dateIso, o.createdAtMillis))} • Due: ${esc(o.dueDate || '-')}</div>
               </div>
               <div style="display:flex;gap:6px;flex-wrap:wrap;">
                 ${o.status === 'In Cutting' ? `<button class="btn btn-sm btn-blue" onclick="app.advanceStatus('${o.id}', 'In Stitching')">Start Stitching</button>` : ''}
@@ -4661,14 +5587,16 @@
             ${visiblePieces.map(({ ab, idx }) => `
               <div style="background:var(--ivory);border:1px solid var(--sand);border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:8px;">
                 <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;">
-                  <strong>Piece #${idx+1}: ${esc(ab.modelNumber)} (${esc(ab.fabric)})</strong>
+                  <strong>Piece #${idx+1}: ${esc(ab.modelNumber)} (${esc(ab.fabric)}${ab.bottomFabric ? ' • Bottom: ' + esc(ab.bottomFabric) : ''})</strong>
                   <span class="badge badge-gold">${esc(ab.assignedTailor)}</span>
                 </div>
                 <div style="font-size:12px;font-weight:700;line-height:1.5;">
-                  1.Full Len: ${esc(ab.length||'-')}" • 2.Slv Len: ${esc(ab.sleeve||'-')}" • 3.Regal: ${esc(ab.armhole||'-')}" • 4.Slv Open: ${esc(ab.sleeveEnd||'-')}" • 5.Chest: ${esc(ab.chest||'-')}" • 6.Hip: ${esc(ab.hip||'-')}" • 7.Bottom: ${esc(ab.tapClose||'-')}" • 8.Neck: ${esc(ab.neckShoulder||'-')}"${ab.customBox ? ` • 9. ${esc(ab.customBox)}` : ''}
+                  1.Full Len: ${esc(ab.length||'-')}" • 2.Slv Len: ${esc(ab.sleeve||'-')}" • 3.Regal: ${esc(ab.armhole||'-')}" • 4.Slv Open: ${esc(ab.sleeveEnd||'-')}" • 5.Chest: ${esc(ab.chest||'-')}" • 6.Hip: ${esc(ab.hip||'-')}" • 7.Bottom: ${esc(ab.tapClose||'-')}" • 8.Neck: ${esc(ab.neckShoulder||'-')}"${(ab.customBox || ab.customBoxLabel) ? ` • ${esc(getNinthHeaderLabel(ab))} ${esc(ab.customBox||'-')}` : ''}
+                  ${formatPantSummary(ab) ? `<br/><span style="color:var(--emerald-text);">Pant: ${esc(formatPantSummary(ab))}</span>` : ''}
+                  ${formatExtraMeasurementsSummary(ab) ? `<br/><span style="color:var(--blue-text);">Extra: ${esc(formatExtraMeasurementsSummary(ab))}</span>` : ''}
                 </div>
                 <div class="muted" style="font-size:11.5px;">
-                  Sheila: ${esc(ab.sheilaLength)}" × ${esc(ab.sheilaWidth)}"
+                  Sheila: ${esc(ab.sheilaLength)}" × ${esc(ab.sheilaWidth)}"${ab.sheilaFabric ? ' (' + esc(ab.sheilaFabric) + ')' : ''}
                   ${ab.shawlSadaWork ? ' • <strong style="color:var(--emerald-text);">✓ Sada Work</strong>' : ''}
                   ${ab.shawlWorkSide ? ' • <strong style="color:var(--blue-text);">✓ Work Side</strong>' : ''}
                   ${ab.notes ? ' • Notes: ' + esc(ab.notes) : ''}
@@ -5467,7 +6395,7 @@
       page.ctx.fillStyle = '#334155';
       page.ctx.fillText(`Mobile: ${o.mobile || '-'}   •   Staff: ${o.staff || '-'}   •   Payment: ${o.paymentMode || 'Cash'}`, page.M + 16, y + 44);
       page.ctx.textAlign = 'right';
-      page.ctx.fillText(`Order Date: ${String(o.dateIso || '').slice(0, 10) || '-'}`, page.M + page.CW - 16, y + 16);
+      page.ctx.fillText(`Billed: ${formatDateTime(o.dateIso, o.createdAtMillis)}`, page.M + page.CW - 16, y + 16);
       page.ctx.fillText(`Due Date: ${o.dueDate || '-'}`, page.M + page.CW - 16, y + 44);
       page.ctx.textAlign = 'left';
       y += 96;
@@ -5487,8 +6415,18 @@
       for (let i = 0; i < abayas.length; i++) {
         const a = abayas[i];
         const ticksStr = Array.isArray(a.workTags) && a.workTags.length ? ` | Work: ${a.workTags.join(', ')}` : '';
+        const clothExtras = [
+          a.bottomFabric ? `Bottom Cloth: ${a.bottomFabric}` : '',
+          a.sheilaFabric ? `Shawl Cloth: ${a.sheilaFabric}` : ''
+        ].filter(Boolean).join(' | ');
+        const fabricCol = [String(a.fabric || '-'), a.bottomFabric ? `Btm: ${a.bottomFabric}` : '', a.sheilaFabric ? `Shwl: ${a.sheilaFabric}` : ''].filter(Boolean).join(' • ');
+        const pantPdfStr = formatPantSummary(a);
+        const extraMeasPdfStr = formatExtraMeasurementsSummary(a);
         const measStr = `1.FullLen:${a.length || '-'}" 2.SlvLen:${a.sleeve || '-'}" 3.Regal:${a.armhole || '-'}" 4.SlvOpen:${a.sleeveEnd || '-'}" 5.Chest:${a.chest || '-'}" 6.Hip:${a.hip || '-'}" 7.Bottom:${a.tapClose || '-'}" 8.Neck:${a.neckShoulder || '-'}"` +
-          (a.customBox ? ` 9.${a.customBox}` : '') +
+          ((a.customBox || a.customBoxLabel) ? ` ${getNinthHeaderLabel(a)} ${a.customBox || '-'}` : '') +
+          (pantPdfStr ? ` | Pant: ${pantPdfStr}` : '') +
+          (extraMeasPdfStr ? ` | Extra: ${extraMeasPdfStr}` : '') +
+          (clothExtras ? ` | ${clothExtras}` : '') +
           (a.sheilaLength ? ` | Sheila: ${a.sheilaLength}"x${a.sheilaWidth}"${a.shawlSadaWork ? ' (Sada Work)' : ''}${a.shawlWorkSide ? ' (Work Side)' : ''}` : '') +
           ticksStr +
           (a.drawingNotes ? ` | Sketch Note: ${a.drawingNotes}` : '') +
@@ -5502,13 +6440,13 @@
         y += drawPdfTableRow(page.ctx, colsSpec([
           String(i + 1),
           String(a.modelNumber || '-'),
-          String(a.fabric || '-'),
+          fabricCol,
           measStr,
           round2((Number(a.price) || 0) * rowScale).toFixed(2)
         ]), y, false, i % 2 === 1 ? '#F8FAFC' : '#FFFFFF');
       }
 
-      if (y > page.H - 245) {
+      if (y > page.H - 265) {
         pages.push(page);
         page = makeA4Page();
         y = await drawPdfShopHeader(page.ctx, page.W, page.M, logoImg, 'TAX INVOICE (SUMMARY)', `Invoice #${o.invoiceNo}`);
@@ -5533,6 +6471,28 @@
         page.ctx.fillText(val, boxX + boxW - 18, ry);
       });
       page.ctx.textAlign = 'left';
+
+      // Bottom Bill Barcode (re-open bill) + Bill PDF QR Code
+      const custScanY = Math.max(y + 18, page.H - 240);
+      if (custScanY + 175 <= page.H - 58) {
+        drawCode39OnCanvas(page.ctx, o.invoiceNo, page.M + 230, custScanY + 18, 400, 62);
+        page.ctx.fillStyle = '#0F172A';
+        page.ctx.font = 'bold 15px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
+        page.ctx.textAlign = 'center';
+        page.ctx.fillText(`${o.invoiceNo}`, page.M + 230, custScanY + 88);
+        page.ctx.fillStyle = '#64748B';
+        page.ctx.font = '13px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
+        page.ctx.fillText('Scan barcode to re-open bill', page.M + 230, custScanY + 110);
+
+        const qrSize = 148;
+        const qrX = page.M + 470;
+        if (qrX + qrSize < boxX - 18 && drawQrOnCanvas(page.ctx, buildBespokeBillQrUrl(o), qrX, custScanY, qrSize)) {
+          page.ctx.fillStyle = '#0F172A';
+          page.ctx.font = 'bold 13px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
+          page.ctx.fillText('Scan for Bill PDF', qrX + qrSize / 2, custScanY + qrSize + 6);
+        }
+        page.ctx.textAlign = 'left';
+      }
       pages.push(page);
     }
 
@@ -5549,7 +6509,7 @@
       drawPdfRoundRect(page.ctx, page.M, y, page.CW, 46, 8, '#FFFBEB', '#C5A059', 1.5);
       page.ctx.fillStyle = '#0F172A';
       page.ctx.font = 'bold 16px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
-      page.ctx.fillText(`Customer: ${o.customerName || '-'}   •   Total Pieces: ${abayas.length}   •   Order Due: ${o.dueDate || '-'}`, page.M + 14, y + 14);
+        page.ctx.fillText(`Customer: ${o.customerName || '-'}   •   Ordered: ${formatDateTime(o.dateIso, o.createdAtMillis)}   •   Pieces: ${abayas.length}   •   Due: ${o.dueDate || '-'}`, page.M + 14, y + 14);
       y += 62;
 
       for (let i = 0; i < abayas.length; i++) {
@@ -5576,18 +6536,22 @@
         page.ctx.fillRect(page.M + 2, y + 2, page.CW - 4, 40);
         page.ctx.fillStyle = '#0F172A';
         page.ctx.font = 'bold 17px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
-        page.ctx.fillText(`Piece #${i + 1}: ${a.modelNumber || '-'}  •  Fabric: ${a.fabric || '-'}  •  Tailor: ${a.assignedTailor || 'Unassigned'}`, page.M + 16, y + 12);
+        const btmPart = a.bottomFabric ? `  •  Bottom: ${a.bottomFabric}` : '';
+        page.ctx.fillText(`Piece #${i + 1}: ${a.modelNumber || '-'}  •  Top Cloth: ${a.fabric || '-'}${btmPart}  •  Tailor: ${a.assignedTailor || 'Unassigned'}`, page.M + 16, y + 12);
 
         page.ctx.font = 'bold 15.5px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
         page.ctx.fillText(`1. Full Length: ${a.length || '-'}"   |   2. Sleeve Length: ${a.sleeve || '-'}"   |   3. Regal: ${a.armhole || '-'}"   |   4. Sleeve Opening: ${a.sleeveEnd || '-'}"`, page.M + 16, y + 52);
-        page.ctx.fillText(`5. Chest: ${a.chest || '-'}"   |   6. Hip: ${a.hip || '-'}"   |   7. Bottom: ${a.tapClose || '-'}"   |   8. Neck: ${a.neckShoulder || '-'}"   |   9. ${a.customBox || ''}`, page.M + 16, y + 79);
+        page.ctx.fillText(`5. Chest: ${a.chest || '-'}"   |   6. Hip: ${a.hip || '-'}"   |   7. Bottom: ${a.tapClose || '-'}"   |   8. Neck: ${a.neckShoulder || '-'}"   |   ${getNinthHeaderLabel(a)} ${a.customBox || ''}`, page.M + 16, y + 79);
         page.ctx.font = '14.5px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
         page.ctx.fillStyle = '#334155';
         const ticksPart = Array.isArray(a.workTags) && a.workTags.length ? `   •   Work Ticks: [${a.workTags.join(', ')}]` : '';
-        const shawlPart = `Sheila: ${a.sheilaLength || '-'}" × ${a.sheilaWidth || '-'}"${a.shawlSadaWork ? ' [Sada Work]' : ''}${a.shawlWorkSide ? ' [Work Side]' : ''}`;
+        const pantKotStr = formatPantSummary(a) ? `Pant: ${formatPantSummary(a)}   •   ` : '';
+        const extraKotStr = formatExtraMeasurementsSummary(a) ? `Additional: ${formatExtraMeasurementsSummary(a)}   •   ` : '';
+        const shawlClothPart = a.sheilaFabric ? ` (${a.sheilaFabric})` : '';
+        const shawlPart = `Sheila: ${a.sheilaLength || '-'}" × ${a.sheilaWidth || '-'}"${shawlClothPart}${a.shawlSadaWork ? ' [Sada Work]' : ''}${a.shawlWorkSide ? ' [Work Side]' : ''}`;
         const drawNotePart = a.drawingNotes ? `   •   Sketch Note: ${a.drawingNotes}` : '';
         const genNotePart = a.notes ? `   •   Notes: ${a.notes}` : '';
-        const noteLines = wrapPdfText(page.ctx, shawlPart + ticksPart + drawNotePart + genNotePart, page.CW - 32);
+        const noteLines = wrapPdfText(page.ctx, pantKotStr + extraKotStr + shawlPart + ticksPart + drawNotePart + genNotePart, page.CW - 32);
         noteLines.slice(0, 3).forEach((ln, li) => page.ctx.fillText(ln, page.M + 16, y + 109 + li * 21));
 
         if (imgEntries.length > 0) {
@@ -5628,7 +6592,7 @@
       page.ctx.font = '16px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
       page.ctx.fillText(`Pieces Delivered: ${(o.abayas || []).length} Abaya(s)   •   Models: ${(o.abayas || []).map(a => a.modelNumber).join(', ') || '-'}`, page.M + 18, y + 50);
       page.ctx.fillStyle = '#475569';
-      page.ctx.fillText(`Order Status: ${o.status || '-'}   •   Handled by: ${o.staff || '-'}`, page.M + 18, y + 78);
+      page.ctx.fillText(`Billed: ${formatDateTime(o.dateIso, o.createdAtMillis)}   •   Order Status: ${o.status || '-'}   •   Handled by: ${o.staff || '-'}`, page.M + 18, y + 78);
       y += 136;
 
       drawPdfRoundRect(page.ctx, page.M, y, page.CW, 130, 10, '#FFFFFF', '#0F172A', 2);
@@ -5663,6 +6627,28 @@
       page.ctx.font = 'bold 15px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
       page.ctx.fillText('Customer Signature', page.M + 20, y + 12);
       page.ctx.fillText('Atelier Representative Signature', page.M + page.CW - 390, y + 12);
+
+      // Bottom Bill Barcode + PDF QR Code on Delivery Slip
+      const delScanY = y + 90;
+      if (delScanY + 170 <= page.H - 58) {
+        drawCode39OnCanvas(page.ctx, o.invoiceNo, page.M + 250, delScanY + 16, 420, 62);
+        page.ctx.fillStyle = '#0F172A';
+        page.ctx.font = 'bold 15px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
+        page.ctx.textAlign = 'center';
+        page.ctx.fillText(o.invoiceNo, page.M + 250, delScanY + 86);
+        page.ctx.fillStyle = '#64748B';
+        page.ctx.font = '13px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
+        page.ctx.fillText('Scan barcode to re-open bill', page.M + 250, delScanY + 108);
+
+        const qrSize = 148;
+        const qrX = page.M + page.CW - qrSize - 40;
+        if (drawQrOnCanvas(page.ctx, buildBespokeBillQrUrl(o), qrX, delScanY, qrSize)) {
+          page.ctx.fillStyle = '#0F172A';
+          page.ctx.font = 'bold 13px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
+          page.ctx.fillText('Scan for Bill PDF', qrX + qrSize / 2, delScanY + qrSize + 6);
+        }
+        page.ctx.textAlign = 'left';
+      }
       pages.push(page);
     }
 
@@ -5714,7 +6700,7 @@
     y += 30;
     ctx.fillStyle = '#334155';
     ctx.font = '15px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
-    ctx.fillText(`Receipt #${s.receiptNo}  •  ${formatDateTime(s.dateIso)}`, page.W / 2, y);
+    ctx.fillText(`Receipt #${s.receiptNo}  •  ${formatDateTime(s.dateIso, s.createdAtMillis)}`, page.W / 2, y);
     y += 24;
     ctx.fillText(`Staff: ${s.staff || '-'}  •  Payment: ${s.paymentMode || 'Cash'}`, page.W / 2, y);
     y += 28;
@@ -5771,12 +6757,31 @@
       y += big ? 40 : 28;
     });
 
-    y += 30;
+    y += 22;
     ctx.textAlign = 'center';
     ctx.fillStyle = '#475569';
     ctx.font = '15px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
     ctx.fillText('Thank you for shopping with KIFAF COUTURE', page.W / 2, y);
-    ctx.fillText('شكراً لتسوقكم من كفاف كوتور', page.W / 2, y + 26);
+    ctx.fillText('شكراً لتسوقكم من كفاف كوتور', page.W / 2, y + 24);
+
+    // Bottom Bill Code-39 Barcode + Bill PDF QR Code
+    const posScanY = Math.min(y + 62, 1370);
+    drawCode39OnCanvas(ctx, s.receiptNo, cardX + 225, posScanY + 14, 380, 60);
+    ctx.fillStyle = '#0F172A';
+    ctx.font = 'bold 15px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(s.receiptNo, cardX + 225, posScanY + 82);
+    ctx.fillStyle = '#64748B';
+    ctx.font = '13px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
+    ctx.fillText('Scan barcode to re-open bill', cardX + 225, posScanY + 104);
+
+    const posQrSize = 148;
+    const posQrX = cardX + cardW - posQrSize - 42;
+    if (drawQrOnCanvas(ctx, buildPosBillQrUrl(s), posQrX, posScanY, posQrSize)) {
+      ctx.fillStyle = '#0F172A';
+      ctx.font = 'bold 13px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
+      ctx.fillText('Scan for Bill PDF', posQrX + posQrSize / 2, posScanY + posQrSize + 6);
+    }
     ctx.textAlign = 'left';
 
     addPdfFooters([page]);
@@ -6244,15 +7249,16 @@
           <div style="text-align:right;">
             <strong>TAX INVOICE (CUSTOMER COPY)</strong><br/>
             Invoice #${esc(o.invoiceNo)} • Due: ${esc(o.dueDate)}<br/>
+            <span style="font-size:11px;">Billed: ${esc(formatDateTime(o.dateIso, o.createdAtMillis))}</span><br/>
             ${isRef ? '<strong style="color:#DC2626;">[REFUNDED]</strong>' : ''}
           </div>
         </div>
         <div style="margin:8px 0;font-size:12px;">Customer: <strong>${esc(o.customerName)}</strong> • Mobile: ${esc(o.mobile)} • Staff: ${esc(o.staff)}</div>
         <table class="print-table">
-          <tr><th>#</th><th>Model</th><th>Fabric</th><th>Tailor / 9 Measurements &amp; Work</th><th>Amount (AED Incl. VAT)</th></tr>
+          <tr><th>#</th><th>Model</th><th>Fabric / Cloth</th><th>Tailor / 9 Measurements &amp; Work</th><th>Amount (AED Incl. VAT)</th></tr>
           ${custAbayas.map((a, i) => `<tr>
-            <td>${i+1}</td><td>${esc(a.modelNumber)}</td><td>${esc(a.fabric)}</td>
-            <td>1.FullLen:${esc(a.length)} 2.SlvLen:${esc(a.sleeve)} 3.Regal:${esc(a.armhole)} 4.SlvOpen:${esc(a.sleeveEnd)} 5.Chest:${esc(a.chest)} 6.Hip:${esc(a.hip)} 7.Bottom:${esc(a.tapClose)} 8.Neck:${esc(a.neckShoulder)}${a.customBox ? ' 9.' + esc(a.customBox) : ''}${Array.isArray(a.workTags) && a.workTags.length ? ' • ' + esc(a.workTags.join(', ')) : ''}</td>
+            <td>${i+1}</td><td>${esc(a.modelNumber)}</td><td>${esc(a.fabric)}${a.bottomFabric ? '<br/><small>Btm: ' + esc(a.bottomFabric) + '</small>' : ''}${a.sheilaFabric ? '<br/><small>Shwl: ' + esc(a.sheilaFabric) + '</small>' : ''}</td>
+            <td>1.FullLen:${esc(a.length)} 2.SlvLen:${esc(a.sleeve)} 3.Regal:${esc(a.armhole)} 4.SlvOpen:${esc(a.sleeveEnd)} 5.Chest:${esc(a.chest)} 6.Hip:${esc(a.hip)} 7.Bottom:${esc(a.tapClose)} 8.Neck:${esc(a.neckShoulder)}${(a.customBox || a.customBoxLabel) ? ' ' + esc(getNinthHeaderLabel(a)) + ' ' + esc(a.customBox || '') : ''}${formatPantSummary(a) ? ' | Pant: ' + esc(formatPantSummary(a)) : ''}${formatExtraMeasurementsSummary(a) ? ' | Extra: ' + esc(formatExtraMeasurementsSummary(a)) : ''}${Array.isArray(a.workTags) && a.workTags.length ? ' • ' + esc(a.workTags.join(', ')) : ''}</td>
             <td>${round2((Number(a.price) || 0) * custScale).toFixed(2)}</td>
           </tr>`).join('')}
         </table>
@@ -6261,19 +7267,22 @@
           <span style="color:#334155;">Included 5% UAE VAT: ${money(o.vat)}</span> • Taxable Net (Excl. VAT): ${money(o.netTotal)}<br/>
           Advance Paid: ${money(o.advancePaid)} • <strong>Balance Due: ${money(o.balanceDue)}</strong>
         </div>
+        ${renderBarcodeAndQrBlockHtml(o.invoiceNo, buildBespokeBillQrUrl(o))}
       </div>`;
     }
     if (showKot) {
       out += `<div class="print-doc ${showDelivery ? 'print-page-break' : ''}">
         <div style="border-bottom:2px solid #0F172A;padding-bottom:6px;">
           <strong style="font-size:16px;">${esc(db.shop.name)} — CUTTING MASTER GATE PASS (ZERO PRICES)</strong><br/>
-          <span>Invoice #${esc(o.invoiceNo)} • Due: ${esc(o.dueDate)} • Customer: ${esc(o.customerName)}</span>
+          <span>Invoice #${esc(o.invoiceNo)} • Billed: ${esc(formatDateTime(o.dateIso, o.createdAtMillis))} • Due: ${esc(o.dueDate)} • Customer: ${esc(o.customerName)}</span>
         </div>
         ${(o.abayas||[]).map((a, i) => `
           <div style="margin-top:8px;border:1px solid #CBD5E1;padding:8px;border-radius:6px;">
-            <strong>Piece #${i+1}: ${esc(a.modelNumber)} • ${esc(a.fabric)} • Tailor: ${esc(a.assignedTailor)}</strong><br/>
-            <span>1.Full Length: ${esc(a.length)}" | 2.Sleeve Length: ${esc(a.sleeve)}" | 3.Regal: ${esc(a.armhole)}" | 4.Sleeve Opening: ${esc(a.sleeveEnd)}" | 5.Chest: ${esc(a.chest)}" | 6.Hip: ${esc(a.hip)}" | 7.Bottom: ${esc(a.tapClose)}" | 8.Neck: ${esc(a.neckShoulder)}" | 9.${esc(a.customBox || '')}</span><br/>
-            <span>Sheila: ${esc(a.sheilaLength)}" × ${esc(a.sheilaWidth)}"${a.shawlSadaWork ? ' [Sada Work]' : ''}${a.shawlWorkSide ? ' [Work Side]' : ''}${Array.isArray(a.workTags) && a.workTags.length ? ' | Work: ' + esc(a.workTags.join(', ')) : ''}${a.drawingNotes ? ' | Sketch Note: ' + esc(a.drawingNotes) : ''}${a.notes ? ' | Notes: ' + esc(a.notes) : ''}</span>
+            <strong>Piece #${i+1}: ${esc(a.modelNumber)} • Top Cloth: ${esc(a.fabric)}${a.bottomFabric ? ' • Bottom: ' + esc(a.bottomFabric) : ''} • Tailor: ${esc(a.assignedTailor)}</strong><br/>
+            <span>1.Full Length: ${esc(a.length)}" | 2.Sleeve Length: ${esc(a.sleeve)}" | 3.Regal: ${esc(a.armhole)}" | 4.Sleeve Opening: ${esc(a.sleeveEnd)}" | 5.Chest: ${esc(a.chest)}" | 6.Hip: ${esc(a.hip)}" | 7.Bottom: ${esc(a.tapClose)}" | 8.Neck: ${esc(a.neckShoulder)}" | ${esc(getNinthHeaderLabel(a))} ${esc(a.customBox || '')}</span><br/>
+            ${formatPantSummary(a) ? `<span><strong>Pant Sizes:</strong> ${esc(formatPantSummary(a))}</span><br/>` : ''}
+            ${formatExtraMeasurementsSummary(a) ? `<span><strong>Additional Sizes:</strong> ${esc(formatExtraMeasurementsSummary(a))}</span><br/>` : ''}
+            <span>Sheila: ${esc(a.sheilaLength)}" × ${esc(a.sheilaWidth)}"${a.sheilaFabric ? ' (' + esc(a.sheilaFabric) + ')' : ''}${a.shawlSadaWork ? ' [Sada Work]' : ''}${a.shawlWorkSide ? ' [Work Side]' : ''}${Array.isArray(a.workTags) && a.workTags.length ? ' | Work: ' + esc(a.workTags.join(', ')) : ''}${a.drawingNotes ? ' | Sketch Note: ' + esc(a.drawingNotes) : ''}${a.notes ? ' | Notes: ' + esc(a.notes) : ''}</span>
             <div style="display:flex;gap:8px;margin-top:6px;flex-wrap:wrap;">
               ${a.photoDataUri ? `<img src="${a.photoDataUri}" style="width:105px;height:105px;object-fit:contain;border:1px solid #CBD5E1;"/>` : ''}
               ${a.workPhotoDataUri ? `<img src="${a.workPhotoDataUri}" style="width:105px;height:105px;object-fit:contain;border:1px solid #CBD5E1;"/>` : ''}
@@ -6290,7 +7299,7 @@
       const stampText = isRef ? 'REFUNDED' : (o.balanceDue <= 0.01 ? 'PAID IN FULL' : 'BALANCE DUE');
       out += `<div class="print-doc">
         <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #0F172A;padding-bottom:8px;">
-          <div><strong style="font-size:16px;">${esc(db.shop.name)} — DELIVERY RECEIPT</strong><br/>Invoice #${esc(o.invoiceNo)} • Customer: ${esc(o.customerName)} (${esc(o.mobile)})</div>
+          <div><strong style="font-size:16px;">${esc(db.shop.name)} — DELIVERY RECEIPT</strong><br/>Invoice #${esc(o.invoiceNo)} • Billed: ${esc(formatDateTime(o.dateIso, o.createdAtMillis))} • Customer: ${esc(o.customerName)} (${esc(o.mobile)})</div>
           <div style="border:2px solid #0F172A;padding:4px 10px;font-weight:900;">${stampText}</div>
         </div>
         <div style="margin-top:10px;font-size:13px;">
@@ -6300,6 +7309,7 @@
           <span>Customer Signature: _____________________</span>
           <span>Atelier Representative: _____________________</span>
         </div>
+        ${renderBarcodeAndQrBlockHtml(o.invoiceNo, buildBespokeBillQrUrl(o))}
       </div>`;
     }
     return out;
@@ -6308,6 +7318,12 @@
   // PUBLIC API FOR INLINE HANDLERS
   window.app = {
     selectPinStaff(id) { pinSelectedStaffId = id; pinError = ''; renderPinScreen(); },
+    setPinOpeningCashDraft(val) { pinOpeningCashDraft = String(val || ''); },
+    clearPinOpeningCash() {
+      pinOpeningCashDraft = '';
+      const inp = document.getElementById('pin-opening-cash-inp');
+      if (inp) inp.value = '';
+    },
     pinDigit(d) {
       if (pinBuffer.length >= 4) return;
       pinBuffer += d;
@@ -6331,13 +7347,130 @@
       }
     },
     lockApp() {
+      if (isWorkshopRestricted()) {
+        app.performQuickLock();
+      } else {
+        app.openLogoutClosingModal();
+      }
+    },
+    performQuickLock() {
+      closeModal();
       activeStaff = null;
       pinBuffer = '';
+      pinCashBoxRenderKey = '';
+      pinOpeningCashDraft = getDefaultOpeningCashSuggestion();
       localStorage.removeItem(SESSION_KEY);
       sessionStorage.removeItem(SESSION_KEY);
       document.getElementById('app-shell').classList.add('hidden');
       document.getElementById('pin-screen').classList.remove('hidden');
       renderPinScreen();
+    },
+    openLogoutClosingModal() {
+      if (isWorkshopRestricted()) { app.performQuickLock(); return; }
+      const openSess = getOpenCashSession();
+      const targetDate = openSess?.dateIso || todayIsoDate();
+      const todayBd = computeBreakdownForDay(targetDate);
+      const expCash = computeExpectedCashForSession(openSess);
+      window._logoutExpectedCash = expCash;
+      showModal(`
+        <div class="modal-head"><h3>🔒 Logout &amp; Closing Cash Balance</h3><button class="btn btn-sm btn-outline" onclick="app.closeModal()">✕</button></div>
+        <div class="modal-body" style="gap:10px;">
+          <div style="background:var(--ivory);border:1px solid var(--sand);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:5px;font-size:12.5px;">
+            <div style="font-weight:800;">${openSess ? `Active Shift • Opened by ${esc(openSess.staffName)} (${esc(openSess.dateIso)})` : `Staff: ${esc(activeStaff?.name || 'Staff')} • Today's Cash Summary`}</div>
+            <div style="display:flex;justify-content:space-between;"><span>Opening Balance</span><strong>${money(openSess?.openingCash || 0)}</strong></div>
+            <div style="display:flex;justify-content:space-between;"><span>+ Cash Inflow Today</span><strong style="color:var(--emerald-text);">+${money(todayBd.cashInflow)}</strong></div>
+            <div style="display:flex;justify-content:space-between;"><span>- Cash Expenses Today</span><strong style="color:var(--crimson-text);">-${money(todayBd.cashExpenses)}</strong></div>
+            <div style="border-top:1px solid var(--sand);padding-top:6px;display:flex;justify-content:space-between;font-size:14px;">
+              <strong>Expected Closing Balance</strong>
+              <strong style="color:var(--emerald-text);">${money(expCash)}</strong>
+            </div>
+            <div class="muted" style="font-size:11px;">Card: ${money(todayBd.cardInflow)} • Bank: ${money(todayBd.bankInflow)}</div>
+          </div>
+          <div class="field">
+            <label>Actual Closing Cash Balance (AED) *</label>
+            <input id="logout-closing-cash" type="number" step="0.01" min="0" class="input" value="${expCash.toFixed(2)}" oninput="app.updateLogoutCashDiff()"/>
+          </div>
+          <div id="logout-cash-diff" style="font-size:12.5px;font-weight:800;color:var(--emerald-text);">Difference: 0.00 AED (Balanced)</div>
+          <div class="field">
+            <label>Closing Notes (Optional)</label>
+            <input id="logout-closing-notes" class="input" placeholder="Handover or cash count remarks..."/>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:8px;margin-top:4px;">
+            <button class="btn btn-crimson" style="width:100%;" onclick="app.confirmCloseAndLogout()">Close Shop &amp; Logout</button>
+            <button class="btn btn-outline" style="width:100%;" onclick="app.performQuickLock()">Switch Staff Only (Keep Shift Open)</button>
+          </div>
+        </div>
+        <div class="modal-foot">
+          <button class="btn btn-sm btn-outline" onclick="app.closeModal()">Cancel</button>
+        </div>
+      `);
+    },
+    updateLogoutCashDiff() {
+      const inp = document.getElementById('logout-closing-cash');
+      const diffEl = document.getElementById('logout-cash-diff');
+      if (!inp || !diffEl) return;
+      const val = Number(inp.value);
+      const exp = Number(window._logoutExpectedCash) || 0;
+      if (isNaN(val)) {
+        diffEl.textContent = '';
+        return;
+      }
+      const diff = round2(val - exp);
+      if (Math.abs(diff) < 0.01) {
+        diffEl.style.color = 'var(--emerald-text)';
+        diffEl.textContent = 'Difference: 0.00 AED (Balanced)';
+      } else if (diff > 0) {
+        diffEl.style.color = 'var(--blue-text, #2563EB)';
+        diffEl.textContent = `Difference: +${money(diff)} Over`;
+      } else {
+        diffEl.style.color = 'var(--crimson-text)';
+        diffEl.textContent = `Difference: -${money(-diff)} Short`;
+      }
+    },
+    confirmCloseAndLogout() {
+      if (isWorkshopRestricted()) { app.performQuickLock(); return; }
+      const closingRaw = Number(document.getElementById('logout-closing-cash')?.value);
+      if (isNaN(closingRaw) || closingRaw < 0) {
+        toast('Enter counted Closing Cash amount');
+        return;
+      }
+      const notes = (document.getElementById('logout-closing-notes')?.value || '').trim();
+      const openSess = getOpenCashSession();
+      const expCash = computeExpectedCashForSession(openSess);
+      const diff = round2(closingRaw - expCash);
+      if (!Array.isArray(db.cashSessions)) db.cashSessions = [];
+      let entry;
+      if (openSess) {
+        openSess.closingCash = round2(closingRaw);
+        openSess.closedAtMillis = Date.now();
+        openSess.expectedCash = expCash;
+        openSess.difference = diff;
+        if (notes) openSess.notes = notes;
+        openSess.status = 'CLOSED';
+        entry = { ...openSess };
+      } else {
+        const now = Date.now();
+        entry = {
+          id: 'cash_' + now + '_' + Math.floor(100 + Math.random() * 900),
+          dateIso: todayIsoDate(),
+          staffName: activeStaff?.name || 'Staff',
+          deviceName: 'Web Browser',
+          openedAtMillis: now,
+          closedAtMillis: now,
+          openingCash: 0,
+          closingCash: round2(closingRaw),
+          expectedCash: expCash,
+          difference: diff,
+          notes,
+          status: 'CLOSED'
+        };
+        db.cashSessions.unshift(entry);
+      }
+      db.cashSessions = sortCashSessions(db.cashSessions);
+      saveState();
+      postCloudPayload({ type: 'CASH_SESSION', ...entry });
+      toast(`Shift Closed — Cash: ${money(entry.closingCash)}`);
+      app.performQuickLock();
     },
     go(w) {
       if (!getAllowedWorkspaces().includes(w)) return;
@@ -6379,8 +7512,27 @@
     clearCart() { cart = []; renderApp(); },
     setCartPayMode(m) { cartPayMode = m; renderApp(); },
     scanBarcodeCode(code, fromSearch = false, fromScannerModal = false) {
-      const clean = String(code || '').trim().toLowerCase();
+      const rawTrim = String(code || '').trim();
+      const clean = rawTrim.toLowerCase();
       if (!clean) return false;
+      const billParsed = parseBillScan(rawTrim);
+      if (billParsed || window._scannerBillOnly) {
+        if (lookupAndOpenBill(rawTrim, true)) {
+          if (fromSearch) { posSearch = ''; renderApp(); }
+          return true;
+        }
+        if (window._scannerBillOnly) {
+          const resBox = document.getElementById('scan-result-box');
+          if (resBox) {
+            resBox.className = '';
+            resBox.style.cssText = 'padding:8px 10px;border-radius:9px;background:var(--crimson-soft);border:1px solid var(--crimson-border);color:var(--crimson-text);font-size:12px;font-weight:700;';
+            resBox.textContent = `Bill not found for: ${rawTrim}`;
+          } else {
+            toast('Bill not found: ' + rawTrim);
+          }
+          return false;
+        }
+      }
       const upcTrim = (clean.length === 13 && clean.startsWith('0')) ? clean.slice(1) : '';
       const prod = db.products.find(p => {
         const pb = String(p.barcode || '').trim().toLowerCase();
@@ -6422,9 +7574,10 @@
       }
       return false;
     },
-    openScannerModal() {
+    openScannerModal(billOnly = false) {
+      window._scannerBillOnly = !!billOnly;
       showModal(`
-        <div class="modal-head"><h3>Barcode Scanner (Camera &amp; Photo)</h3><button class="btn btn-sm btn-outline" onclick="app.closeModal()">✕</button></div>
+        <div class="modal-head"><h3>${billOnly ? 'Scan Bill Barcode / PDF QR' : 'Barcode &amp; Bill Scanner (Camera &amp; Photo)'}</h3><button class="btn btn-sm btn-outline" onclick="app.closeModal()">✕</button></div>
         <div class="modal-body">
           <div id="cam-scan-wrap" style="background:#0F172A;border-radius:12px;overflow:hidden;position:relative;min-height:210px;display:flex;align-items:center;justify-content:center;">
             <video id="cam-video" autoplay muted playsinline webkit-playsinline style="width:100%;max-height:260px;object-fit:cover;display:block;transition:transform 0.15s;"></video>
@@ -6457,11 +7610,11 @@
           </label>
 
           <div class="field">
-            <label>Or Type / USB-Scan Barcode / Model #</label>
+            <label>${billOnly ? 'Or Type / USB-Scan Bill Barcode (POS-... or FF-...)' : 'Or Type / USB-Scan Barcode, Model # or Bill #'}</label>
             <div style="display:flex;gap:8px;">
-              <input id="manual-scan-inp" class="input" placeholder="e.g. 890100101 or KFF-101" autofocus
+              <input id="manual-scan-inp" class="input" placeholder="${billOnly ? 'e.g. POS-1001 or FF-1001' : 'e.g. 890100101, KFF-101, or FF-1001'}" autofocus
                 onkeydown="if(event.key==='Enter'){const cont=document.getElementById('scan-cont-chk')?.checked;if(app.scanBarcodeCode(this.value,false,true)){this.value='';if(!cont)setTimeout(()=>app.stopCamClose(),320);}}"/>
-              <button class="btn btn-emerald" onclick="const inp=document.getElementById('manual-scan-inp');const cont=document.getElementById('scan-cont-chk')?.checked;if(app.scanBarcodeCode(inp.value,false,true)){inp.value='';if(!cont)setTimeout(()=>app.stopCamClose(),320);}">Add</button>
+              <button class="btn btn-emerald" onclick="const inp=document.getElementById('manual-scan-inp');const cont=document.getElementById('scan-cont-chk')?.checked;if(app.scanBarcodeCode(inp.value,false,true)){inp.value='';if(!cont)setTimeout(()=>app.stopCamClose(),320);}">${billOnly ? 'Open Bill' : 'Add'}</button>
             </div>
           </div>
         </div>
@@ -6801,12 +7954,15 @@
       const s = db.retailSales.find(x => x.id === saleId);
       if (!s) return;
       const isRef = s.status === 'Refunded';
+      const billedStr = formatDateTime(s.dateIso, s.createdAtMillis);
       const rawSum = (s.items || []).reduce((acc, i) => acc + (Number(i.price || 0) * Number(i.qty || 1)), 0);
       const uScale = (rawSum > 0 && Math.abs((Number(s.grossTotal) || 0) - rawSum) > 0.1 && Math.abs((Number(s.subtotal) || 0) - rawSum) <= 0.25) ? 1.05 : 1;
+      const scanBlockHtml = renderBarcodeAndQrBlockHtml(s.receiptNo, buildPosBillQrUrl(s));
       const receiptHtml = `<div class="print-doc" style="max-width:340px;margin:0 auto;">
         <div style="text-align:center;border-bottom:1px dashed #000;padding-bottom:6px;">
           <strong style="font-size:15px;">${esc(db.shop.name)}</strong><br/>
-          <span style="font-size:11px;">TRN: ${esc(db.shop.trn)} • ${esc(s.receiptNo)}</span>
+          <span style="font-size:11px;">TRN: ${esc(db.shop.trn)} • ${esc(s.receiptNo)}</span><br/>
+          <span style="font-size:10.5px;">Billed: ${esc(billedStr)} • ${esc(s.staff || '-')}</span>
         </div>
         ${(s.items||[]).map(i => `<div style="display:flex;justify-content:space-between;font-size:12px;margin-top:4px;"><span>${i.qty}× ${esc(i.name)}</span><span>${round2(Number(i.price||0) * uScale * Number(i.qty||1)).toFixed(2)}</span></div>`).join('')}
         <div style="border-top:1px dashed #000;margin-top:8px;padding-top:6px;font-size:12px;">
@@ -6814,6 +7970,7 @@
           <div style="display:flex;justify-content:space-between;"><span>Included 5% VAT</span><span>${money(s.vat)}</span></div>
           <div style="display:flex;justify-content:space-between;font-weight:900;"><span>TOTAL (INCL. 5% VAT)</span><span>${money(s.grossTotal)}</span></div>
         </div>
+        ${scanBlockHtml}
       </div>`;
       lastPrintDoc = { title: 'KIFAF_POS_' + s.receiptNo, html: receiptHtml };
       prewarmCurrentPdf({ kind: 'pos', saleId: s.id });
@@ -6823,7 +7980,8 @@
           <div class="print-paper" style="max-width:360px;width:100%;margin:0 auto;">
             <div style="text-align:center;border-bottom:1px dashed #CBD5E1;padding-bottom:8px;margin-bottom:8px;">
               <strong>${esc(db.shop.name)} (${esc(db.shop.nameAr)})</strong><br/>
-              <span class="muted">${esc(db.shop.address)} • TRN: ${esc(db.shop.trn)}</span>
+              <span class="muted">${esc(db.shop.address)} • TRN: ${esc(db.shop.trn)}</span><br/>
+              <span class="muted" style="font-size:11px;">Billed: ${esc(billedStr)} • Staff: ${esc(s.staff || '-')}</span>
               ${isRef ? `<div class="badge badge-crimson" style="margin-top:4px;">REFUNDED</div>` : ''}
             </div>
             ${(s.items||[]).map(i => `
@@ -6837,6 +7995,7 @@
               <div style="display:flex;justify-content:space-between;"><span>Included UAE 5% VAT</span><span>${money(s.vat)}</span></div>
               <div style="display:flex;justify-content:space-between;font-size:15px;"><strong>Total (${esc(s.paymentMode)} • Incl. VAT)</strong><strong>${money(s.grossTotal)}</strong></div>
             </div>
+            ${scanBlockHtml}
           </div>
         </div>
         <div class="modal-foot-stack">
@@ -6928,13 +8087,15 @@
     printPosReceipt(saleId) {
       const s = db.retailSales.find(x => x.id === saleId);
       if (!s) return;
+      const billedStr = formatDateTime(s.dateIso, s.createdAtMillis);
       const rawSum = (s.items || []).reduce((acc, i) => acc + (Number(i.price || 0) * Number(i.qty || 1)), 0);
       const uScale = (rawSum > 0 && Math.abs((Number(s.grossTotal) || 0) - rawSum) > 0.1 && Math.abs((Number(s.subtotal) || 0) - rawSum) <= 0.25) ? 1.05 : 1;
       triggerPrintHtml(`
         <div class="print-doc" style="max-width:340px;margin:0 auto;">
           <div style="text-align:center;border-bottom:1px dashed #000;padding-bottom:6px;">
             <strong style="font-size:15px;">${esc(db.shop.name)}</strong><br/>
-            <span style="font-size:11px;">TRN: ${esc(db.shop.trn)} • ${esc(s.receiptNo)}</span>
+            <span style="font-size:11px;">TRN: ${esc(db.shop.trn)} • ${esc(s.receiptNo)}</span><br/>
+            <span style="font-size:10.5px;">Billed: ${esc(billedStr)} • ${esc(s.staff || '-')}</span>
           </div>
           ${(s.items||[]).map(i => `<div style="display:flex;justify-content:space-between;font-size:12px;margin-top:4px;"><span>${i.qty}× ${esc(i.name)}</span><span>${round2(Number(i.price||0) * uScale * Number(i.qty||1)).toFixed(2)}</span></div>`).join('')}
           <div style="border-top:1px dashed #000;margin-top:8px;padding-top:6px;font-size:12px;">
@@ -6942,8 +8103,13 @@
             <div style="display:flex;justify-content:space-between;"><span>Included 5% VAT</span><span>${money(s.vat)}</span></div>
             <div style="display:flex;justify-content:space-between;font-weight:900;"><span>TOTAL (INCL. 5% VAT)</span><span>${money(s.grossTotal)}</span></div>
           </div>
+          ${renderBarcodeAndQrBlockHtml(s.receiptNo, buildPosBillQrUrl(s))}
         </div>
       `, 'KIFAF_POS_' + s.receiptNo, { kind: 'pos', saleId: s.id });
+    },
+    printStandaloneQrBill() {
+      if (!window._lastQrBillHtml) return;
+      triggerPrintHtml(window._lastQrBillHtml, window._lastQrBillTitle || 'KIFAF_Bill');
     },
     whatsappPos(saleId) {
       const s = db.retailSales.find(x => x.id === saleId);
@@ -6951,28 +8117,50 @@
       const text = encodeURIComponent(`${db.shop.name} Receipt #${s.receiptNo}\nTotal: ${money(s.grossTotal)} (incl. 5% VAT)\nThank you!`);
       window.open('https://wa.me/?text=' + text, '_blank');
     },
+    _renderPosBillsRows(query = '') {
+      const q = String(query || '').trim().toLowerCase();
+      const rows = db.retailSales.filter(s =>
+        !q ||
+        String(s.receiptNo || '').toLowerCase().includes(q) ||
+        String(s.staff || '').toLowerCase().includes(q) ||
+        String(s.paymentMode || '').toLowerCase().includes(q)
+      );
+      return rows.map(s => {
+        const isRef = s.status === 'Refunded';
+        return `
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--sand);">
+            <div>
+              <strong>${esc(s.receiptNo)}</strong> <span class="badge ${isRef ? 'badge-crimson' : 'badge-emerald'}">${esc(s.status)}</span>
+              <div class="muted" style="font-size:11px;">${formatDateTime(s.dateIso, s.createdAtMillis)} • ${esc(s.paymentMode)} • ${money(s.grossTotal)}</div>
+            </div>
+            <div style="display:flex;gap:5px;">
+              <button class="btn btn-sm btn-outline-blue" onclick="app.openPosReceiptModal('${s.id}')">View</button>
+              ${isAdmin() ? `
+                ${!isRef ? `<button class="btn btn-sm btn-outline-crimson" onclick="app.refundPosSale('${s.id}')">Refund</button>` : ''}
+                <button class="btn btn-sm btn-crimson" onclick="app.deletePosSale('${s.id}')">Del</button>
+              ` : ''}
+            </div>
+          </div>
+        `;
+      }).join('') || `<div class="muted" style="text-align:center;padding:20px;">No POS bills match.</div>`;
+    },
+    filterPosBillsList(query) {
+      const host = document.getElementById('pos-bills-list');
+      if (host) host.innerHTML = app._renderPosBillsRows(query);
+    },
     openPosBillsModal() {
       showModal(`
         <div class="modal-head"><h3>POS Bills &amp; Refunds (${db.retailSales.length})</h3><button class="btn btn-sm btn-outline" onclick="app.closeModal()">✕</button></div>
         <div class="modal-body">
-          ${db.retailSales.map(s => {
-            const isRef = s.status === 'Refunded';
-            return `
-              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--sand);">
-                <div>
-                  <strong>${esc(s.receiptNo)}</strong> <span class="badge ${isRef ? 'badge-crimson' : 'badge-emerald'}">${esc(s.status)}</span>
-                  <div class="muted" style="font-size:11px;">${formatDateTime(s.dateIso)} • ${esc(s.paymentMode)} • ${money(s.grossTotal)}</div>
-                </div>
-                <div style="display:flex;gap:5px;">
-                  <button class="btn btn-sm btn-outline-blue" onclick="app.openPosReceiptModal('${s.id}')">View</button>
-                  ${isAdmin() ? `
-                    ${!isRef ? `<button class="btn btn-sm btn-outline-crimson" onclick="app.refundPosSale('${s.id}')">Refund</button>` : ''}
-                    <button class="btn btn-sm btn-crimson" onclick="app.deletePosSale('${s.id}')">Del</button>
-                  ` : ''}
-                </div>
-              </div>
-            `;
-          }).join('') || `<div class="muted" style="text-align:center;padding:20px;">No POS bills yet.</div>`}
+          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:8px;">
+            <input id="pos-bill-search-inp" class="input" style="flex:1;min-width:165px;" placeholder="Type / scan Bill # (e.g. POS-1001) &amp; Enter..."
+              oninput="app.filterPosBillsList(this.value)"
+              onkeydown="if(event.key==='Enter'){ lookupAndOpenBill(this.value); }"/>
+            <button class="btn btn-sm btn-blue" onclick="app.openScannerModal(true)">📷 Scan Bill</button>
+          </div>
+          <div id="pos-bills-list">
+            ${app._renderPosBillsRows('')}
+          </div>
         </div>
       `, true);
     },
@@ -7026,6 +8214,38 @@
       if (lbl) { lbl.textContent = money(bal); lbl.style.color = bal > 0 ? 'var(--crimson-text)' : 'var(--emerald-text)'; }
     },
     updateAbaya(idx, k, v) { bespokeDraft.abayas[idx][k] = v; },
+    toggleEditNinth(idx) {
+      editingNinthMap[idx] = !editingNinthMap[idx];
+      renderApp();
+    },
+    togglePantMeasurements(idx) {
+      pantOpenMap[idx] = !pantOpenMap[idx];
+      renderApp();
+    },
+    openAddExtraMeasurementPrompt(idx) {
+      const lbl = prompt('Enter measurement name (e.g. Shoulder, Cuff, Band, Slit):');
+      if (lbl === null) return;
+      const cleanLbl = lbl.trim();
+      const val = prompt(`Enter size / value for "${cleanLbl || 'Extra'}":`, '') ?? '';
+      const ab = bespokeDraft.abayas[idx];
+      if (!ab) return;
+      if (!Array.isArray(ab.extraMeasurements)) ab.extraMeasurements = [];
+      if (cleanLbl || val.trim()) {
+        ab.extraMeasurements.push({ label: cleanLbl || `Extra ${ab.extraMeasurements.length + 1}`, value: val.trim() });
+        renderApp();
+      }
+    },
+    updateExtraMeasurement(idx, emIdx, field, val) {
+      const ab = bespokeDraft.abayas[idx];
+      if (!ab || !Array.isArray(ab.extraMeasurements) || !ab.extraMeasurements[emIdx]) return;
+      ab.extraMeasurements[emIdx][field] = val;
+    },
+    removeExtraMeasurement(idx, emIdx) {
+      const ab = bespokeDraft.abayas[idx];
+      if (!ab || !Array.isArray(ab.extraMeasurements)) return;
+      ab.extraMeasurements.splice(emIdx, 1);
+      renderApp();
+    },
     updateAbayaBool(idx, k, val) {
       if (!bespokeDraft.abayas[idx]) return;
       bespokeDraft.abayas[idx][k] = !!val;
@@ -7058,6 +8278,41 @@
       saveState();
       renderApp();
       toast('Added work option: ' + clean);
+    },
+    selectAbayaCloth(idx, slot, val) {
+      const ab = bespokeDraft.abayas[idx];
+      if (!ab) return;
+      const key = slot === 'bottom' ? 'bottomFabric' : (slot === 'shawl' ? 'sheilaFabric' : 'fabric');
+      const clean = String(val || '').trim();
+      ab[key] = (String(ab[key] || '').trim().toLowerCase() === clean.toLowerCase() && slot !== 'garment') ? '' : clean;
+      renderApp();
+    },
+    openAddClothPrompt(idx, slot) {
+      const slotLabel = slot === 'bottom' ? 'Bottom / Pant / Inner' : (slot === 'shawl' ? 'Shawl / Sheila' : 'Top / Abaya / Shirt');
+      const raw = prompt(`Add new ${slotLabel} cloth name:`);
+      if (raw === null) return;
+      const clean = raw.trim();
+      if (!clean) return;
+      if (!db.clothOptions || typeof db.clothOptions !== 'object') {
+        db.clothOptions = {
+          garment: [...DEFAULT_GARMENT_CLOTHS],
+          bottom: [...DEFAULT_BOTTOM_CLOTHS],
+          shawl: [...DEFAULT_SHAWL_CLOTHS]
+        };
+      }
+      if (!Array.isArray(db.clothOptions[slot])) db.clothOptions[slot] = [...getClothOptions(slot)];
+      if (!db.clothOptions[slot].some(x => String(x).toLowerCase() === clean.toLowerCase())) {
+        db.clothOptions[slot].push(clean);
+      }
+      const ab = bespokeDraft.abayas[idx];
+      if (ab) {
+        if (slot === 'bottom') ab.bottomFabric = clean;
+        else if (slot === 'shawl') ab.sheilaFabric = clean;
+        else ab.fabric = clean;
+      }
+      saveState();
+      renderApp();
+      toast(`Added ${slotLabel} cloth: ${clean}`);
     },
     updateAbayaNum(idx, k, v) { bespokeDraft.abayas[idx][k] = Number(v) || 0; app.updateDraftAdvance(bespokeDraft.advancePaid); },
     updateAbayaTailor(idx, name) {
@@ -7116,7 +8371,8 @@
       const fresh = createBlankAbaya(bespokeDraft.abayas.length);
       if (copyFirst && bespokeDraft.abayas[0]) {
         const src = bespokeDraft.abayas[0];
-        ['length','sleeve','armhole','sleeveEnd','chest','hip','tapClose','neckShoulder','customBox','sheilaLength','sheilaWidth'].forEach(k => fresh[k] = src[k]);
+        ['length','sleeve','armhole','sleeveEnd','chest','hip','tapClose','neckShoulder','customBox','customBoxLabel','pantLength','pantWaist','pantHip','pantBottom','sheilaLength','sheilaWidth','bottomFabric','sheilaFabric'].forEach(k => fresh[k] = src[k] || '');
+        fresh.extraMeasurements = Array.isArray(src.extraMeasurements) ? src.extraMeasurements.map(x => ({ ...x })) : [];
         fresh.shawlSadaWork = !!src.shawlSadaWork;
         fresh.shawlWorkSide = !!src.shawlWorkSide;
       }
@@ -7148,7 +8404,8 @@
       document.querySelectorAll('.copy-tgt-chk:checked').forEach(chk => {
         const tgt = bespokeDraft.abayas[Number(chk.value)];
         if (tgt) {
-          ['length','sleeve','armhole','sleeveEnd','chest','hip','tapClose','neckShoulder','customBox','sheilaLength','sheilaWidth'].forEach(k => tgt[k] = src[k]);
+          ['length','sleeve','armhole','sleeveEnd','chest','hip','tapClose','neckShoulder','customBox','customBoxLabel','pantLength','pantWaist','pantHip','pantBottom','sheilaLength','sheilaWidth'].forEach(k => tgt[k] = src[k]);
+          tgt.extraMeasurements = Array.isArray(src.extraMeasurements) ? src.extraMeasurements.map(x => ({ ...x })) : [];
           tgt.shawlSadaWork = !!src.shawlSadaWork;
           tgt.shawlWorkSide = !!src.shawlWorkSide;
         }
@@ -7203,9 +8460,10 @@
         if (!bespokeDraft.mobile) bespokeDraft.mobile = o.mobile || '';
       }
       const target = bespokeDraft.abayas[0] || createBlankAbaya(0);
-      ['length','sleeve','armhole','sleeveEnd','chest','hip','tapClose','neckShoulder','customBox','sheilaLength','sheilaWidth'].forEach(k => {
+      ['length','sleeve','armhole','sleeveEnd','chest','hip','tapClose','neckShoulder','customBox','customBoxLabel','pantLength','pantWaist','pantHip','pantBottom','sheilaLength','sheilaWidth'].forEach(k => {
         target[k] = piece[k] || '';
       });
+      target.extraMeasurements = Array.isArray(piece.extraMeasurements) ? piece.extraMeasurements.map(x => ({ ...x })) : [];
       target.shawlSadaWork = !!piece.shawlSadaWork;
       target.shawlWorkSide = !!piece.shawlWorkSide;
       if (copyModelAndDrawing) {
@@ -7213,6 +8471,8 @@
         target.barcode = piece.barcode || '';
         target.selectedModelLabel = piece.selectedModelLabel || piece.modelNumber || '';
         target.fabric = piece.fabric || 'Japanese Royal Nada';
+        target.bottomFabric = piece.bottomFabric || '';
+        target.sheilaFabric = piece.sheilaFabric || '';
         target.price = Number(piece.price) || 0;
         target.assignedTailor = piece.assignedTailor || target.assignedTailor;
         target.tailorPieceRate = Number(piece.tailorPieceRate) || 45;
@@ -7239,8 +8499,20 @@
     resetDraft() { bespokeDraft = createFreshDraft(); renderApp(); },
     submitBespokeOrder() {
       Object.values(activePadCommitters).forEach(fn => { try { fn(); } catch (_) {} });
-      if (!bespokeDraft.customerName.trim() || !bespokeDraft.mobile.trim()) {
-        toast('Customer Name & Mobile are required'); return;
+      if (!bespokeDraft.customerName.trim()) {
+        toast('Please enter Customer Name'); return;
+      }
+      const mobileErr = getCustomerMobileSubmitError(bespokeDraft.mobile);
+      if (mobileErr) {
+        toast(mobileErr);
+        const mobInp = document.getElementById('cust-mobile-inp');
+        const errEl = document.getElementById('cust-mobile-err');
+        if (errEl) errEl.textContent = mobileErr;
+        if (mobInp) {
+          mobInp.style.borderColor = 'var(--crimson)';
+          mobInp.focus();
+        }
+        return;
       }
       const seqInv = bespokeDraft.invoiceNo.trim() || formatFfInvoiceNo(resolveNextOrderNumber());
       const gross = round2(bespokeDraft.abayas.reduce((s, a) => s + (Number(a.price) || 0), 0));
@@ -7581,7 +8853,7 @@
                   <div>
                     <strong style="font-size:13.5px;color:var(--text);">Order ${ordIdx + 1}: #${esc(o.invoiceNo)}</strong>
                     <span class="badge ${stBadge}">${esc(o.status)}</span>
-                    <div class="muted" style="font-size:11px;">Ordered: ${esc(formatDateTime(o.dateIso))} • Due: ${esc(o.dueDate || '-')}</div>
+                    <div class="muted" style="font-size:11px;">Ordered: ${esc(formatDateTime(o.dateIso, o.createdAtMillis))} • Due: ${esc(o.dueDate || '-')}</div>
                   </div>
                   <div style="text-align:right;">
                     <strong style="color:var(--gold-text);">${money(o.grossTotal)}</strong>
@@ -7603,12 +8875,14 @@
                         <div>
                           <span class="badge badge-gold">Piece #${pIdx + 1}</span>
                           <strong style="font-size:12.5px;">${esc(ab.modelNumber || 'CUSTOM')}</strong>
-                          <span class="muted" style="font-size:11.5px;">• ${esc(ab.fabric || '-')}</span>
+                          <span class="muted" style="font-size:11.5px;">• ${esc(ab.fabric || '-')}${ab.bottomFabric ? ' • Bottom: ' + esc(ab.bottomFabric) : ''}${ab.sheilaFabric ? ' • Shawl: ' + esc(ab.sheilaFabric) : ''}</span>
                         </div>
                         <span style="font-size:11.5px;font-weight:800;color:var(--text);">${ab.assignedTailor ? 'Tailor: ' + esc(ab.assignedTailor) + ' • ' : ''}${money(ab.price || 0)}</span>
                       </div>
                       <div style="font-size:11.5px;color:var(--text-sub);font-weight:700;">
-                        1.Full Len:${esc(ab.length||'-')}" • 2.Slv Len:${esc(ab.sleeve||'-')}" • 3.Regal:${esc(ab.armhole||'-')}" • 4.Slv Open:${esc(ab.sleeveEnd||'-')}" • 5.Chest:${esc(ab.chest||'-')}" • 6.Hip:${esc(ab.hip||'-')}" • 7.Bottom:${esc(ab.tapClose||'-')}" • 8.Neck:${esc(ab.neckShoulder||'-')}"${ab.customBox ? ` • 9.${esc(ab.customBox)}` : ''}
+                        1.Full Len:${esc(ab.length||'-')}" • 2.Slv Len:${esc(ab.sleeve||'-')}" • 3.Regal:${esc(ab.armhole||'-')}" • 4.Slv Open:${esc(ab.sleeveEnd||'-')}" • 5.Chest:${esc(ab.chest||'-')}" • 6.Hip:${esc(ab.hip||'-')}" • 7.Bottom:${esc(ab.tapClose||'-')}" • 8.Neck:${esc(ab.neckShoulder||'-')}"${(ab.customBox || ab.customBoxLabel) ? ` • ${esc(getNinthHeaderLabel(ab))} ${esc(ab.customBox||'-')}` : ''}
+                        ${formatPantSummary(ab) ? `<br/><span style="color:var(--emerald-text);">Pant: ${esc(formatPantSummary(ab))}</span>` : ''}
+                        ${formatExtraMeasurementsSummary(ab) ? `<br/><span style="color:var(--blue-text);">Extra: ${esc(formatExtraMeasurementsSummary(ab))}</span>` : ''}
                         • Sheila: ${esc(ab.sheilaLength||'200')}×${esc(ab.sheilaWidth||'24"')}${ab.shawlSadaWork ? ' [Sada Work]' : ''}${ab.shawlWorkSide ? ' [Work Side]' : ''}
                       </div>
                       ${Array.isArray(ab.workTags) && ab.workTags.length ? `<div style="display:flex;gap:4px;flex-wrap:wrap;">${ab.workTags.map(t => `<span class="badge badge-gold">✓ ${esc(t)}</span>`).join('')}</div>` : ''}
@@ -7939,28 +9213,30 @@
     openCashDrawerModal() {
       if (isWorkshopRestricted()) { toast('Cash Register unavailable in Workshop / Tailor role'); return; }
       const openSess = getOpenCashSession();
-      const todayBd = computeBreakdownForDay(todayIsoDate());
-      const expCash = openSess ? computeExpectedCashForSession(openSess) : 0;
+      const todayBd = computeBreakdownForDay(openSess?.dateIso || todayIsoDate());
+      const expCash = computeExpectedCashForSession(openSess);
       const lastClosed = (db.cashSessions || []).find(s => s && s.status === 'CLOSED');
       const defOpenVal = lastClosed && Number(lastClosed.closingCash) >= 0 ? Number(lastClosed.closingCash) : 0;
       const shifts = (db.cashSessions || []).slice(0, 8);
       showModal(`
-        <div class="modal-head"><h3>💵 ${openSess ? 'Close Shift &amp; Count Cash' : 'Open Shop &amp; Opening Cash'}</h3><button class="btn btn-sm btn-outline" onclick="app.closeModal()">✕</button></div>
+        <div class="modal-head"><h3>💵 ${openSess ? 'Closing Cash Balance &amp; Register' : 'Opening Cash Balance &amp; Register'}</h3><button class="btn btn-sm btn-outline" onclick="app.closeModal()">✕</button></div>
         <div class="modal-body" style="gap:10px;">
           ${openSess ? `
             <div style="background:var(--ivory);border:1px solid var(--sand);border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:5px;font-size:12.5px;">
-              <div>Shift Opened: <strong>${esc(openSess.dateIso)}</strong> by <strong>${esc(openSess.staffName)}</strong> (${esc(formatCallDateTime(openSess.openedAtMillis))})</div>
-              <div>Opening Cash: <strong>${money(openSess.openingCash)}</strong></div>
-              <div>Today Cash Collections: <strong style="color:var(--emerald-text);">${money(todayBd.cashInflow)}</strong> • Cash Expenses: <strong>${money(todayBd.cashExpenses)}</strong></div>
-              <div style="border-top:1px solid var(--sand);padding-top:5px;font-size:14px;">Expected Cash in Drawer: <strong style="color:var(--gold-text);">${money(expCash)}</strong></div>
+              <div>Opened by <strong>${esc(openSess.staffName)}</strong> on <strong>${esc(openSess.dateIso)}</strong> (${esc(formatCallDateTime(openSess.openedAtMillis))})</div>
+              <div style="display:flex;justify-content:space-between;"><span>Opening Balance</span><strong>${money(openSess.openingCash)}</strong></div>
+              <div style="display:flex;justify-content:space-between;"><span>+ Cash Inflow</span><strong style="color:var(--emerald-text);">+${money(todayBd.cashInflow)}</strong></div>
+              <div style="display:flex;justify-content:space-between;"><span>- Cash Expenses</span><strong style="color:var(--crimson-text);">-${money(todayBd.cashExpenses)}</strong></div>
+              <div style="border-top:1px solid var(--sand);padding-top:5px;display:flex;justify-content:space-between;font-size:14px;"><strong>Expected Closing Balance</strong><strong style="color:var(--emerald-text);">${money(expCash)}</strong></div>
             </div>
-            <div class="field"><label>Actual Closing Cash Counted (AED) *</label><input id="cd-closing-cash" type="number" step="0.01" class="input" value="${expCash.toFixed(2)}"/></div>
+            <div class="field"><label>Actual Closing Cash Balance (AED) *</label><input id="cd-closing-cash" type="number" step="0.01" class="input" value="${expCash.toFixed(2)}"/></div>
           ` : `
-            <div style="background:var(--ivory);border:1px solid var(--sand);border-radius:10px;padding:10px;font-size:12px;">
-              Enter starting cash inside the shop drawer for today (<strong>${esc(todayIsoDate())}</strong>).
-              <div class="muted" style="margin-top:3px;">Today's recorded Cash collections so far: ${money(todayBd.cashInflow)} (Net Cash: ${money(todayBd.netCash)})</div>
+            <div style="background:var(--ivory);border:1px solid var(--sand);border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:4px;font-size:12px;">
+              <div>Enter starting Opening Balance in the shop drawer for today (<strong>${esc(todayIsoDate())}</strong>).</div>
+              <div style="display:flex;justify-content:space-between;"><span>Cash Inflow Today</span><strong style="color:var(--emerald-text);">${money(todayBd.cashInflow)}</strong></div>
+              <div style="display:flex;justify-content:space-between;"><span>Cash Expenses Today</span><strong style="color:var(--crimson-text);">${money(todayBd.cashExpenses)}</strong></div>
             </div>
-            <div class="field"><label>Opening Cash in Drawer (AED) *</label><input id="cd-opening-cash" type="number" step="0.01" class="input" value="${defOpenVal.toFixed(2)}"/></div>
+            <div class="field"><label>Opening Cash Balance (AED) *</label><input id="cd-opening-cash" type="number" step="0.01" class="input" value="${defOpenVal.toFixed(2)}"/></div>
           `}
           <div class="field"><label>Notes (Optional)</label><input id="cd-notes" class="input" placeholder="Drawer count / shift remarks..."/></div>
           ${shifts.length ? `
@@ -8881,12 +10157,14 @@
   if (justHydratedSnapshot) {
     setTimeout(() => toast('All data, catalog & drawings loaded from shared HTML!'), 300);
   }
+  window.addEventListener('hashchange', checkBillPdfUrlHash);
+  setTimeout(checkBillPdfUrlHash, 180);
   setTimeout(() => syncCloudNow(true), 600);
   setInterval(() => {
     if (activeStaff && document.visibilityState !== 'hidden') {
       syncCloudNow(true);
     }
-  }, 5000);
+  }, 15000);
 })();
 </script>
 </body>

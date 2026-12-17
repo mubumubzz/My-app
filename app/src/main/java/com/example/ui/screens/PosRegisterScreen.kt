@@ -39,6 +39,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Checkroom
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.QrCodeScanner
@@ -117,6 +118,9 @@ import com.example.ui.theme.PureWhite
 import com.example.ui.theme.SandBorder
 import com.example.ui.theme.SlateBorder
 import com.example.util.AtelierPrintManager
+import com.example.util.Code39BarcodeView
+import com.example.util.QrCodeGenerator
+import com.example.util.QrCodeView
 import java.io.File
 import java.util.Locale
 
@@ -145,6 +149,7 @@ fun PosRegisterScreen(
     onOpenAddModel: (() -> Unit)?,
     onOpenBarcodeForProduct: (String) -> Unit,
     onScanBarcodeToCart: (String) -> ProductEntity?,
+    onLookupBill: (String) -> Boolean = { false },
     onAddModelWithBarcode: ((String) -> Unit)? = null,
     onViewSaleReceipt: (RetailSaleEntity) -> Unit,
     onRefundSale: (RetailSaleEntity, String) -> Unit,
@@ -199,7 +204,7 @@ fun PosRegisterScreen(
                                     (event.key == Key.Enter || event.key == Key.NumPadEnter) &&
                                     searchQuery.isNotBlank()
                                 ) {
-                                    if (onScanBarcodeToCart(searchQuery) != null) {
+                                    if (onLookupBill(searchQuery) || onScanBarcodeToCart(searchQuery) != null) {
                                         onSearchChange("")
                                     }
                                     true
@@ -210,7 +215,7 @@ fun PosRegisterScreen(
                             .testTag("pos_search_input"),
                         placeholder = {
                             Text(
-                                "Search Model, Barcode, or Scan...",
+                                "Search Model, Barcode, or Bill #...",
                                 style = MaterialTheme.typography.bodySmall,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -227,7 +232,7 @@ fun PosRegisterScreen(
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(
                             onSearch = {
-                                if (onScanBarcodeToCart(searchQuery) != null) {
+                                if (onLookupBill(searchQuery) || onScanBarcodeToCart(searchQuery) != null) {
                                     onSearchChange("")
                                 }
                             }
@@ -484,6 +489,7 @@ fun PosRegisterScreen(
         BarcodeScannerDialog(
             cartItems = cartItems,
             onScanBarcode = onScanBarcodeToCart,
+            onLookupBill = onLookupBill,
             onAddModelWithBarcode = onAddModelWithBarcode,
             onProceedToBill = { shouldOpenCart ->
                 showScannerDialog = false
@@ -501,6 +507,8 @@ fun PosRegisterScreen(
             retailSales = retailSales,
             canManageBills = canManageBills,
             parseSaleItems = parseSaleItems,
+            onLookupBill = onLookupBill,
+            onScanBarcodeToCart = onScanBarcodeToCart,
             onViewReceipt = { sale ->
                 showBillsDialog = false
                 onViewSaleReceipt(sale)
@@ -650,6 +658,7 @@ private fun ProductTileCard(
                 Surface(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
+                        .minimumInteractiveComponentSize()
                         .size(32.dp)
                         .clip(RoundedCornerShape(8.dp))
                         .clickable(onClick = onBarcodeClick)
@@ -880,7 +889,7 @@ fun PosReceiptDialog(
     val kc = LocalKifafColors.current
     Dialog(onDismissRequest = onDismiss) {
         Surface(
-            modifier = Modifier.fillMaxWidth().widthIn(max = 420.dp),
+            modifier = Modifier.fillMaxWidth().widthIn(max = 460.dp),
             shape = RoundedCornerShape(16.dp),
             color = kc.cardBg
         ) {
@@ -935,7 +944,8 @@ fun PosReceiptDialog(
                         Text("SIMPLIFIED TAX INVOICE", fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Black, fontSize = 11.sp)
                     }
                     HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-                    Text("Receipt: ${sale.receiptNo}  |  Date: ${AtelierPrintManager.formatDateTime(sale.dateIso)}", fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+                    Text("Receipt: ${sale.receiptNo}", fontFamily = FontFamily.Monospace, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text("Bill Date: ${AtelierPrintManager.formatDateTime(sale.dateIso, sale.createdAtMillis)}", fontFamily = FontFamily.Monospace, fontSize = 11.sp)
                     Text("Cashier: ${sale.staff}  |  Pay: ${sale.paymentMode}", fontFamily = FontFamily.Monospace, fontSize = 11.sp)
                     HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
 
@@ -981,6 +991,47 @@ fun PosReceiptDialog(
                                 }
                             }
                         }
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    HorizontalDivider(color = SlateBorder)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    val posQrUrl = remember(sale.receiptNo, sale.grossTotal, sale.status, shop.name) {
+                        QrCodeGenerator.buildPosBillQrUrl(shop, sale, items)
+                    }
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Code39BarcodeView(
+                            code = sale.receiptNo,
+                            modifier = Modifier
+                                .fillMaxWidth(0.84f)
+                                .height(34.dp)
+                                .testTag("pos_receipt_barcode")
+                        )
+                        Text(
+                            sale.receiptNo,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.2.sp
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        QrCodeView(
+                            content = posQrUrl,
+                            modifier = Modifier
+                                .size(78.dp)
+                                .border(1.dp, SlateBorder, RoundedCornerShape(4.dp))
+                                .padding(3.dp)
+                                .testTag("pos_receipt_pdf_qr")
+                        )
+                        Text(
+                            "Scan QR for Digital Bill PDF",
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MutedSlate
+                        )
                     }
                 }
                 }
@@ -1029,12 +1080,37 @@ fun PosReceiptDialog(
                             Text("WhatsApp PDF", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                         }
                     }
-                    OutlinedButton(
-                        onClick = onDismiss,
-                        border = BorderStroke(1.dp, kc.slateBorder),
-                        modifier = Modifier.fillMaxWidth().height(42.dp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Text("Close", fontWeight = FontWeight.Bold)
+                        OutlinedButton(
+                            onClick = {
+                                AtelierPrintManager.viewPosReceiptPdf(context, shop, sale, items)
+                            },
+                            border = BorderStroke(1.2.dp, AtelierBlue),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = kc.blueSoft,
+                                contentColor = kc.blue
+                            ),
+                            contentPadding = PaddingValues(horizontal = 8.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(42.dp)
+                                .testTag("pos_receipt_view_pdf_btn")
+                        ) {
+                            Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("View PDF", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        }
+                        OutlinedButton(
+                            onClick = onDismiss,
+                            border = BorderStroke(1.dp, kc.slateBorder),
+                            contentPadding = PaddingValues(horizontal = 8.dp),
+                            modifier = Modifier.weight(0.8f).height(42.dp)
+                        ) {
+                            Text("Close", fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
             }
@@ -1049,6 +1125,8 @@ fun PosBillsHistoryDialog(
     retailSales: List<RetailSaleEntity>,
     canManageBills: Boolean,
     parseSaleItems: (RetailSaleEntity) -> List<RetailCartItem>,
+    onLookupBill: (String) -> Boolean = { false },
+    onScanBarcodeToCart: (String) -> ProductEntity? = { null },
     onViewReceipt: (RetailSaleEntity) -> Unit,
     onRefundSale: (RetailSaleEntity, String) -> Unit,
     onDeleteSale: (RetailSaleEntity) -> Unit,
@@ -1057,6 +1135,7 @@ fun PosBillsHistoryDialog(
     val context = LocalContext.current
     val kc = LocalKifafColors.current
     var query by remember { mutableStateOf("") }
+    var showBillsScanner by remember { mutableStateOf(false) }
     var saleToRefund by remember { mutableStateOf<RetailSaleEntity?>(null) }
     var refundReason by remember { mutableStateOf("") }
     var saleToDelete by remember { mutableStateOf<RetailSaleEntity?>(null) }
@@ -1111,21 +1190,45 @@ fun PosBillsHistoryDialog(
                 }
 
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(
-                        value = query,
-                        onValueChange = { query = it },
-                        placeholder = { Text("Search Receipt #, Staff, Model...") },
-                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                        trailingIcon = {
-                            if (query.isNotEmpty()) {
-                                IconButton(onClick = { query = "" }) {
-                                    Icon(Icons.Default.Clear, contentDescription = "Clear")
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = query,
+                            onValueChange = { query = it },
+                            placeholder = { Text("Search Receipt #, Staff, Model...") },
+                            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                            trailingIcon = {
+                                if (query.isNotEmpty()) {
+                                    IconButton(onClick = { query = "" }) {
+                                        Icon(Icons.Default.Clear, contentDescription = "Clear")
+                                    }
                                 }
-                            }
-                        },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth().testTag("pos_bills_search_input")
-                    )
+                            },
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(
+                                onSearch = {
+                                    if (onLookupBill(query)) query = ""
+                                }
+                            ),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f).testTag("pos_bills_search_input")
+                        )
+                        Button(
+                            onClick = { showBillsScanner = true },
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = NavyObsidian,
+                                contentColor = BurnishedGold
+                            ),
+                            contentPadding = PaddingValues(horizontal = 10.dp),
+                            modifier = Modifier.height(52.dp).testTag("pos_bills_scan_btn")
+                        ) {
+                            Icon(Icons.Default.QrCodeScanner, contentDescription = "Scan Bill Barcode", modifier = Modifier.size(19.dp))
+                        }
+                    }
 
                     if (filteredSales.isEmpty()) {
                         Surface(
@@ -1177,7 +1280,7 @@ fun PosBillsHistoryDialog(
                                                     color = kc.textPrimary
                                                 )
                                                 Text(
-                                                    "${AtelierPrintManager.formatDateTime(sale.dateIso)} • ${sale.paymentMode} • ${sale.staff}",
+                                                    "${AtelierPrintManager.formatDateTime(sale.dateIso, sale.createdAtMillis)} • ${sale.paymentMode} • ${sale.staff}",
                                                     fontSize = 10.5.sp,
                                                     color = kc.textMuted
                                                 )
@@ -1280,6 +1383,24 @@ fun PosBillsHistoryDialog(
                 }
             }
         }
+    }
+
+    if (showBillsScanner) {
+        BarcodeScannerDialog(
+            cartItems = emptyList(),
+            onScanBarcode = onScanBarcodeToCart,
+            onLookupBill = { code ->
+                val found = onLookupBill(code)
+                if (found) {
+                    showBillsScanner = false
+                    onDismiss()
+                }
+                found
+            },
+            onAddModelWithBarcode = null,
+            onProceedToBill = { showBillsScanner = false },
+            onDismiss = { showBillsScanner = false }
+        )
     }
 
     saleToRefund?.let { target ->

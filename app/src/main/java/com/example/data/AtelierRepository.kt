@@ -435,6 +435,22 @@ class AtelierRepository(
                 put("tapClose", ab.m.tapClose)
                 put("neckShoulder", ab.m.neckShoulder)
                 put("customBox", ab.m.customBox)
+                put("customBoxLabel", ab.m.customBoxLabel)
+                put("pantLength", ab.m.pantLength)
+                put("pantWaist", ab.m.pantWaist)
+                put("pantHip", ab.m.pantHip)
+                put("pantBottom", ab.m.pantBottom)
+                put(
+                    "extraMeasurements",
+                    JSONArray().apply {
+                        ab.m.extraMeasurements.forEach { ex ->
+                            put(JSONObject().apply {
+                                put("label", ex.label)
+                                put("value", ex.value)
+                            })
+                        }
+                    }
+                )
                 put("waist", ab.m.waist)
             }
             abayasArray.put(
@@ -443,6 +459,8 @@ class AtelierRepository(
                     put("barcode", ab.barcode)
                     put("selectedModelLabel", ab.selectedModelLabel)
                     put("fabric", ab.fabric)
+                    put("bottomFabric", ab.bottomFabric)
+                    put("sheilaFabric", ab.sheilaFabric)
                     put("price", ab.price)
                     put("assignedTailor", ab.assignedTailor)
                     put("tailorPieceRate", ab.tailorPieceRate)
@@ -678,6 +696,8 @@ class AtelierRepository(
                     barcode = ab.barcode,
                     selectedModelLabel = ab.selectedModelLabel,
                     fabric = ab.fabric,
+                    bottomFabric = ab.bottomFabric,
+                    sheilaFabric = ab.sheilaFabric,
                     price = ab.price,
                     assignedTailor = ab.assignedTailor,
                     tailorPieceRate = ab.tailorPieceRate,
@@ -700,6 +720,12 @@ class AtelierRepository(
                         tapClose = ab.tapClose,
                         neckShoulder = ab.neckShoulder,
                         customBox = ab.customBox,
+                        customBoxLabel = ab.customBoxLabel,
+                        pantLength = ab.pantLength,
+                        pantWaist = ab.pantWaist,
+                        pantHip = ab.pantHip,
+                        pantBottom = ab.pantBottom,
+                        extraMeasurements = ab.extraMeasurements,
                         waist = ab.waist
                     ),
                     photoPath = photoPath,

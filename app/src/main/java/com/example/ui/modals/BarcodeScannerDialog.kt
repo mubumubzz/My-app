@@ -101,6 +101,7 @@ private sealed interface ScannerFeedback {
 fun BarcodeScannerDialog(
     cartItems: List<RetailCartItem>,
     onScanBarcode: (String) -> ProductEntity?,
+    onLookupBill: ((String) -> Boolean)? = null,
     onAddModelWithBarcode: ((String) -> Unit)?,
     onProceedToBill: (Boolean) -> Unit,
     onDismiss: () -> Unit
@@ -147,6 +148,11 @@ fun BarcodeScannerDialog(
         lastCode = code
         lastScanMillis = now
 
+        if (onLookupBill?.invoke(code) == true) {
+            onDismiss()
+            return
+        }
+
         val matched = onScanBarcode(code)
         if (matched != null) {
             feedback = ScannerFeedback.Added(matched, code)
@@ -191,13 +197,13 @@ fun BarcodeScannerDialog(
                         )
                         Column {
                             Text(
-                                "Scan Barcode to Bill",
+                                "Scan Barcode / Bill QR",
                                 fontWeight = FontWeight.Black,
                                 fontSize = 14.5.sp,
                                 color = PureWhite
                             )
                             Text(
-                                "Point camera at garment tag barcode",
+                                "Scan product tag, Bill Barcode (POS-/FF-), or Bill PDF QR",
                                 fontSize = 11.sp,
                                 color = GoldLight
                             )
@@ -474,7 +480,7 @@ fun BarcodeScannerDialog(
                         OutlinedTextField(
                             value = manualBarcode,
                             onValueChange = { manualBarcode = it },
-                            placeholder = { Text("Type Barcode or Model # (e.g. 890100101)", fontSize = 12.sp) },
+                            placeholder = { Text("Barcode, Model #, or Bill # (POS-/FF-)", fontSize = 12.sp) },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                             keyboardActions = KeyboardActions(

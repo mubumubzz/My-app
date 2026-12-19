@@ -1192,11 +1192,7 @@ fun ProductEditorDialog(
                         val rawBuyVal = state.buyCost.toDoubleOrNull() ?: 0.0
                         Text(
                             text = if (state.buyCostIncludesVat && rawBuyVal > 0.0) {
-                                String.format(
-                                    Locale.US,
-                                    "Buy Cost includes 5% VAT (Net Cost saved: AED %.2f)",
-                                    rawBuyVal / 1.05
-                                )
+                                "Buy Cost includes 5% VAT (Net Cost saved: AED ${String.format(Locale.US, "%.2f", rawBuyVal / 1.05)})"
                             } else {
                                 "Buy Cost already includes 5% VAT"
                             },

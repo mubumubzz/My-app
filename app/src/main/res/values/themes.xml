@@ -3,7 +3,7 @@
 
     <style name="Theme.Kifaf.Starting" parent="Theme.SplashScreen">
         <item name="windowSplashScreenBackground">@color/splash_background</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_launcher_logo_fg</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_kifaf_mark</item>
         <item name="windowSplashScreenIconBackgroundColor">@color/splash_icon_bg</item>
         <item name="postSplashScreenTheme">@style/Theme.MyApplication</item>
     </style>

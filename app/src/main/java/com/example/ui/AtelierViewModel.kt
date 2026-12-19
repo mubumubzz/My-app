@@ -531,6 +531,7 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
             return ""
         }
         _garmentClothOptions.value = ClothOptionStore.addOption(getApplication(), ClothSlot.GARMENT, clean)
+        viewModelScope.launch { repo.pushClothOptions(shopSettings.value.webhookUrl) }
         emitToast("Top/Garment cloth \"$clean\" added")
         return _garmentClothOptions.value.firstOrNull { it.equals(clean, ignoreCase = true) } ?: clean
     }
@@ -542,6 +543,7 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
             return ""
         }
         _bottomClothOptions.value = ClothOptionStore.addOption(getApplication(), ClothSlot.BOTTOM, clean)
+        viewModelScope.launch { repo.pushClothOptions(shopSettings.value.webhookUrl) }
         emitToast("Bottom/Pant cloth \"$clean\" added")
         return _bottomClothOptions.value.firstOrNull { it.equals(clean, ignoreCase = true) } ?: clean
     }
@@ -553,6 +555,7 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
             return ""
         }
         _shawlClothOptions.value = ClothOptionStore.addOption(getApplication(), ClothSlot.SHAWL, clean)
+        viewModelScope.launch { repo.pushClothOptions(shopSettings.value.webhookUrl) }
         emitToast("Shawl cloth \"$clean\" added")
         return _shawlClothOptions.value.firstOrNull { it.equals(clean, ignoreCase = true) } ?: clean
     }
@@ -1814,6 +1817,11 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
                 ) {
                     _cashSessions.value = outcome.mergedCashSessions
                 }
+                if (outcome.updatedClothOptions) {
+                    _garmentClothOptions.value = ClothOptionStore.getAllOptions(getApplication(), ClothSlot.GARMENT)
+                    _bottomClothOptions.value = ClothOptionStore.getAllOptions(getApplication(), ClothSlot.BOTTOM)
+                    _shawlClothOptions.value = ClothOptionStore.getAllOptions(getApplication(), ClothSlot.SHAWL)
+                }
 
                 if (ordersToAlert.isNotEmpty()) {
                     BackgroundAlertEngine.markKotNotified(getApplication(), ordersToAlert.map { it.invoiceNo })
@@ -2171,7 +2179,14 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             repo.saveProduct(prod)
             closeProductEditor()
-            emitToast("Model $modelNum saved!")
+            emitToast("Model $modelNum saved & syncing to cloud!")
+        }
+    }
+
+    fun deleteProduct(id: String) {
+        viewModelScope.launch {
+            repo.deleteProduct(id)
+            emitToast("Item removed & synced to cloud")
         }
     }
 
@@ -2237,14 +2252,14 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
                 "shop_logo_${System.currentTimeMillis()}.png",
                 asPng = true
             )
-            repo.saveShopSettings(shopSettings.value.copy(logoPath = path))
+            repo.saveShopSettings(shopSettings.value.copy(logoPath = path), pushToCloud = false)
             emitToast("Shop logo updated!")
         }
     }
 
     fun removeShopLogo() {
         viewModelScope.launch {
-            repo.saveShopSettings(shopSettings.value.copy(logoPath = ""))
+            repo.saveShopSettings(shopSettings.value.copy(logoPath = ""), pushToCloud = false)
             emitToast("Shop logo removed")
         }
     }

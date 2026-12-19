@@ -130,6 +130,7 @@ import com.example.ui.theme.AmberHighlight
 import com.example.ui.theme.AmberSoft
 import com.example.ui.theme.AtelierBlue
 import com.example.ui.theme.AtelierBlueSoft
+import com.example.ui.theme.BrandCreamBg
 import com.example.ui.theme.BurnishedGold
 import com.example.ui.theme.CrimsonError
 import com.example.ui.theme.CrimsonSoft
@@ -2510,34 +2511,75 @@ fun SettingsScreen(
                     }
                 }
 
+                OutlinedButton(
+                    onClick = {
+                        runCatching {
+                            val script = context.assets.open("google_apps_script_kifaf_v2.gs")
+                                .bufferedReader(Charsets.UTF_8).use { it.readText() }
+                            val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                            cm.setPrimaryClip(android.content.ClipData.newPlainText("KIFAF Google Sheets Script v2", script))
+                            Toast.makeText(
+                                context,
+                                "Multi-tab Google Sheets Script (v2) copied! Paste in Extensions → Apps Script → Code.gs",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }.onFailure {
+                            Toast.makeText(context, "Could not load script asset", Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    border = BorderStroke(1.dp, BurnishedGold),
+                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("settings_copy_sheets_script_btn")
+                ) {
+                    Text(
+                        "Copy Google Sheets Script (v2 • Separate Tabs)",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = kc.goldText
+                    )
+                }
+
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     val customLogoFile = shop.logoPath.takeIf { it.isNotBlank() }?.let { File(it) }?.takeIf { it.exists() }
                     Box(
                         modifier = Modifier
-                            .size(46.dp)
+                            .size(50.dp)
                             .clip(RoundedCornerShape(10.dp))
-                            .background(PureWhite)
+                            .background(BrandCreamBg)
                             .border(1.5.dp, BurnishedGold, RoundedCornerShape(10.dp))
-                            .padding(2.dp)
+                    ) {
+                        Image(
+                            painter = painterResource(id = R.drawable.kifaf_logo_mark),
+                            contentDescription = "${shop.name} Icon Mark",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(50.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(BrandCreamBg)
+                            .border(1.5.dp, BurnishedGold, RoundedCornerShape(10.dp))
                     ) {
                         if (customLogoFile != null) {
                             AsyncImage(
                                 model = customLogoFile,
                                 contentDescription = shop.name,
-                                contentScale = ContentScale.Fit,
+                                contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize()
                             )
                         } else {
                             Image(
                                 painter = painterResource(id = R.drawable.kifaf_brand_logo),
                                 contentDescription = shop.name,
-                                contentScale = ContentScale.Fit,
+                                contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize()
                             )
                         }
                     }
                     OutlinedButton(
-                        onClick = { logoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+                        onClick = { logoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                        modifier = Modifier.height(48.dp)
                     ) {
                         Text("Upload Shop Logo", fontSize = 12.sp)
                     }

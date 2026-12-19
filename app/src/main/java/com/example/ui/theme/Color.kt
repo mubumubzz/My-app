@@ -8,6 +8,7 @@ val NavySlate = Color(0xFF1E293B)
 val BurnishedGold = Color(0xFFC5A059)
 val GoldLight = Color(0xFFE7CFA0)
 val GoldDark = Color(0xFF9A742E)
+val BrandCreamBg = Color(0xFFE7D9BF)
 
 val IvoryPaper = Color(0xFFFAF8F5)
 val AlabasterBg = Color(0xFFF4F1EA)

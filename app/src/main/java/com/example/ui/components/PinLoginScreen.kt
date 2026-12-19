@@ -70,6 +70,7 @@ import com.example.data.AppAccessRecord
 import com.example.data.CashSessionRecord
 import com.example.data.ShopSettingsEntity
 import com.example.data.StaffEntity
+import com.example.ui.theme.BrandCreamBg
 import com.example.ui.theme.BurnishedGold
 import com.example.ui.theme.GoldDark
 import com.example.ui.theme.GoldLight
@@ -156,11 +157,10 @@ fun PinLoginScreen(
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(54.dp)
+                                .size(56.dp)
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(PureWhite)
-                                .border(1.5.dp, BurnishedGold, RoundedCornerShape(12.dp))
-                                .padding(3.dp),
+                                .background(BrandCreamBg)
+                                .border(1.5.dp, BurnishedGold, RoundedCornerShape(12.dp)),
                             contentAlignment = Alignment.Center
                         ) {
                             val logoFile = shop.logoPath.takeIf { it.isNotBlank() }?.let { File(it) }?.takeIf { it.exists() }
@@ -171,14 +171,14 @@ fun PinLoginScreen(
                                     contentDescription = shop.name,
                                     placeholder = fallbackPainter,
                                     error = fallbackPainter,
-                                    contentScale = ContentScale.Fit,
+                                    contentScale = ContentScale.Crop,
                                     modifier = Modifier.fillMaxSize()
                                 )
                             } else {
                                 Image(
                                     painter = fallbackPainter,
                                     contentDescription = shop.name,
-                                    contentScale = ContentScale.Fit,
+                                    contentScale = ContentScale.Crop,
                                     modifier = Modifier.fillMaxSize()
                                 )
                             }

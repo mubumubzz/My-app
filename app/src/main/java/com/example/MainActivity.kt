@@ -118,6 +118,7 @@ import com.example.ui.screens.OrdersAndDeliveryScreen
 import com.example.ui.screens.PosReceiptDialog
 import com.example.ui.screens.PosRegisterScreen
 import com.example.ui.screens.SettingsScreen
+import com.example.ui.theme.BrandCreamBg
 import com.example.ui.theme.BurnishedGold
 import com.example.ui.theme.EmeraldSuccess
 import com.example.ui.theme.GoldDark
@@ -909,27 +910,26 @@ private fun AtelierTopHeader(
                         modifier = Modifier
                             .size(42.dp)
                             .clip(RoundedCornerShape(10.dp))
-                            .background(PureWhite)
-                            .border(1.5.dp, BurnishedGold, RoundedCornerShape(10.dp))
-                            .padding(2.dp),
+                            .background(BrandCreamBg)
+                            .border(1.5.dp, BurnishedGold, RoundedCornerShape(10.dp)),
                         contentAlignment = Alignment.Center
                     ) {
                         val logoFile = logoPath.takeIf { it.isNotBlank() }?.let { File(it) }?.takeIf { it.exists() }
-                        val fallbackPainter = painterResource(id = R.drawable.kifaf_brand_logo)
+                        val fallbackPainter = painterResource(id = R.drawable.kifaf_logo_mark)
                         if (logoFile != null) {
                             AsyncImage(
                                 model = logoFile,
                                 contentDescription = shopName,
                                 placeholder = fallbackPainter,
                                 error = fallbackPainter,
-                                contentScale = ContentScale.Fit,
+                                contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize()
                             )
                         } else {
                             Image(
                                 painter = fallbackPainter,
                                 contentDescription = shopName,
-                                contentScale = ContentScale.Fit,
+                                contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize()
                             )
                         }
@@ -1144,22 +1144,12 @@ private fun BrandStartupLoadingScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            Box(
-                modifier = Modifier
-                    .size(124.dp)
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(PureWhite)
-                    .border(2.dp, BurnishedGold, RoundedCornerShape(24.dp))
-                    .padding(6.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Image(
-                    painter = painterResource(id = R.drawable.kifaf_brand_logo),
-                    contentDescription = shopName,
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
+            Image(
+                painter = painterResource(id = R.drawable.kifaf_logo_mark),
+                contentDescription = shopName,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.size(144.dp)
+            )
             Spacer(modifier = Modifier.height(18.dp))
             Text(
                 text = shopName.ifBlank { "KIFAF COUTURE" },

@@ -14,6 +14,57 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
+data class CloudProductDto(
+    val id: String,
+    val modelNumber: String,
+    val barcode: String,
+    val name: String,
+    val fabric: String,
+    val categoryId: String,
+    val sellPrice: Double,
+    val buyCost: Double,
+    val vat: Double = 5.0,
+    val stock: Int = 0,
+    val active: Boolean = true,
+    val imageB64: String = "",
+    val sketchB64: String = "",
+    val updatedAtMillis: Long = 0L
+)
+
+data class CloudCategoryDto(
+    val id: String,
+    val name: String,
+    val colorHex: Long = 0xFF0F766EL,
+    val updatedAtMillis: Long = 0L
+)
+
+data class CloudStaffDto(
+    val id: String,
+    val name: String,
+    val role: String,
+    val roleLabel: String,
+    val pin: String,
+    val avatar: String,
+    val updatedAtMillis: Long = 0L
+)
+
+data class CloudTailorDto(
+    val id: String,
+    val name: String,
+    val rate: Double = 45.0,
+    val updatedAtMillis: Long = 0L
+)
+
+data class CloudShopSettingsDto(
+    val name: String = "",
+    val nameAr: String = "",
+    val trn: String = "",
+    val phone: String = "",
+    val address: String = "",
+    val nextOrderNumber: Int = 1,
+    val updatedAtMillis: Long = 0L
+)
+
 data class CloudPullSnapshot(
     val orders: List<CloudOrderDto>,
     val retailSales: List<CloudRetailSaleDto>,
@@ -25,7 +76,17 @@ data class CloudPullSnapshot(
     val intercomCalls: List<IntercomCallDto> = emptyList(),
     val callLogs: List<CustomerCallRecord> = emptyList(),
     val appAccessLogs: List<AppAccessRecord> = emptyList(),
-    val cashSessions: List<CashSessionRecord> = emptyList()
+    val cashSessions: List<CashSessionRecord> = emptyList(),
+    val products: List<CloudProductDto> = emptyList(),
+    val categories: List<CloudCategoryDto> = emptyList(),
+    val staff: List<CloudStaffDto> = emptyList(),
+    val tailors: List<CloudTailorDto> = emptyList(),
+    val deletedProductIds: Map<String, Long> = emptyMap(),
+    val deletedCategoryIds: Map<String, Long> = emptyMap(),
+    val deletedStaffIds: Map<String, Long> = emptyMap(),
+    val deletedTailorIds: Map<String, Long> = emptyMap(),
+    val clothOptions: Map<String, List<String>> = emptyMap(),
+    val shopSettings: CloudShopSettingsDto? = null
 )
 
 data class CloudRetailSaleDto(
@@ -199,13 +260,14 @@ class CloudSyncService {
                             deletedExpenseIds = emptySet()
                         )
                     }
+                    val rootObj: JSONObject? = if (raw.startsWith("{")) JSONObject(raw) else null
                     val array: JSONArray = when {
                         raw.startsWith("[") -> JSONArray(raw)
-                        raw.startsWith("{") -> {
-                            val obj = JSONObject(raw)
-                            obj.optJSONArray("orders")
-                                ?: obj.optJSONArray("rows")
-                                ?: obj.optJSONArray("data")
+                        rootObj != null -> {
+                            rootObj.optJSONArray("events")
+                                ?: rootObj.optJSONArray("rows")
+                                ?: rootObj.optJSONArray("orders")
+                                ?: rootObj.optJSONArray("data")
                                 ?: JSONArray()
                         }
                         else -> throw IllegalStateException("Webhook did not return JSON")
@@ -218,16 +280,192 @@ class CloudSyncService {
                     val byCallLogs = linkedMapOf<String, CustomerCallRecord>()
                     val byAppAccess = linkedMapOf<String, AppAccessRecord>()
                     val byCashSessions = linkedMapOf<String, CashSessionRecord>()
+                    val byProduct = linkedMapOf<String, CloudProductDto>()
+                    val byCategory = linkedMapOf<String, CloudCategoryDto>()
+                    val byStaff = linkedMapOf<String, CloudStaffDto>()
+                    val byTailor = linkedMapOf<String, CloudTailorDto>()
                     val deletedOrderIds = linkedSetOf<String>()
                     val deletedSaleIds = linkedSetOf<String>()
                     val deletedExpenseIds = linkedSetOf<String>()
                     val deletedOrderTimestamps = mutableMapOf<String, Long>()
+                    val deletedProductIds = mutableMapOf<String, Long>()
+                    val deletedCategoryIds = mutableMapOf<String, Long>()
+                    val deletedStaffIds = mutableMapOf<String, Long>()
+                    val deletedTailorIds = mutableMapOf<String, Long>()
+                    val clothOptionsMerged = linkedMapOf<String, LinkedHashSet<String>>()
+                    var latestShopSettings: CloudShopSettingsDto? = null
 
                     // Fold oldest -> newest so status updates, refunds, and deletions merge accurately
                     for (i in array.length() - 1 downTo 0) {
                         val obj = array.optJSONObject(i) ?: continue
                         val rowType = obj.optString("type").trim().uppercase()
                         if (rowType == "PING") continue
+
+                        if (rowType == "PRODUCT_DELETED") {
+                            val pid = obj.optString("id").trim().ifEmpty { continue }
+                            val key = pid.uppercase()
+                            val ts = obj.optLong("deletedAtMillis", 0L).let { if (it > 0L) it else parseIsoMillisSafe(obj.optString("date")) }
+                            val prevUpsertTs = byProduct[key]?.updatedAtMillis ?: 0L
+                            if (ts >= prevUpsertTs || prevUpsertTs == 0L) {
+                                byProduct.remove(key)
+                                deletedProductIds[key] = maxOf(deletedProductIds[key] ?: 0L, ts.takeIf { it > 0L } ?: 1L)
+                            }
+                            continue
+                        }
+
+                        if (rowType == "PRODUCT_UPSERT") {
+                            val pid = obj.optString("id").trim().ifEmpty { continue }
+                            val key = pid.uppercase()
+                            val ts = obj.optLong("updatedAtMillis", 0L).let { if (it > 0L) it else parseIsoMillisSafe(obj.optString("date")) }
+                            val prevDelTs = deletedProductIds[key] ?: 0L
+                            if (prevDelTs > 0L && ts > 0L && ts < prevDelTs) continue
+                            if (ts >= prevDelTs) deletedProductIds.remove(key)
+                            val prev = byProduct[key]
+                            if (prev != null && prev.updatedAtMillis > ts && ts > 0L) continue
+                            byProduct[key] = CloudProductDto(
+                                id = pid,
+                                modelNumber = obj.optString("modelNumber", prev?.modelNumber ?: "").trim(),
+                                barcode = obj.optString("barcode", prev?.barcode ?: "").trim(),
+                                name = obj.optString("name", prev?.name ?: "Item").trim(),
+                                fabric = obj.optString("fabric", prev?.fabric ?: "").trim(),
+                                categoryId = obj.optString("categoryId", prev?.categoryId ?: "cat_abayas").ifEmpty { "cat_abayas" },
+                                sellPrice = optDoubleSafe(obj, "sellPrice", prev?.sellPrice ?: 0.0),
+                                buyCost = optDoubleSafe(obj, "buyCost", prev?.buyCost ?: 0.0),
+                                vat = optDoubleSafe(obj, "vat", prev?.vat ?: 5.0),
+                                stock = obj.optInt("stock", prev?.stock ?: 0),
+                                active = if (obj.has("active")) obj.optBoolean("active", true) else (prev?.active ?: true),
+                                imageB64 = obj.optString("imageB64", "").ifEmpty { prev?.imageB64.orEmpty() },
+                                sketchB64 = obj.optString("sketchB64", "").ifEmpty { prev?.sketchB64.orEmpty() },
+                                updatedAtMillis = ts
+                            )
+                            continue
+                        }
+
+                        if (rowType == "CATEGORY_DELETED") {
+                            val cid = obj.optString("id").trim().ifEmpty { continue }
+                            val key = cid.uppercase()
+                            val ts = obj.optLong("deletedAtMillis", 0L).let { if (it > 0L) it else parseIsoMillisSafe(obj.optString("date")) }
+                            val prevTs = byCategory[key]?.updatedAtMillis ?: 0L
+                            if (ts >= prevTs || prevTs == 0L) {
+                                byCategory.remove(key)
+                                deletedCategoryIds[key] = maxOf(deletedCategoryIds[key] ?: 0L, ts.takeIf { it > 0L } ?: 1L)
+                            }
+                            continue
+                        }
+
+                        if (rowType == "CATEGORY_UPSERT") {
+                            val cid = obj.optString("id").trim().ifEmpty { continue }
+                            val key = cid.uppercase()
+                            val ts = obj.optLong("updatedAtMillis", 0L).let { if (it > 0L) it else parseIsoMillisSafe(obj.optString("date")) }
+                            val prevDelTs = deletedCategoryIds[key] ?: 0L
+                            if (prevDelTs > 0L && ts > 0L && ts < prevDelTs) continue
+                            if (ts >= prevDelTs) deletedCategoryIds.remove(key)
+                            val prev = byCategory[key]
+                            if (prev != null && prev.updatedAtMillis > ts && ts > 0L) continue
+                            byCategory[key] = CloudCategoryDto(
+                                id = cid,
+                                name = obj.optString("name", prev?.name ?: "Category").trim(),
+                                colorHex = obj.optLong("colorHex", prev?.colorHex ?: 0xFF0F766EL),
+                                updatedAtMillis = ts
+                            )
+                            continue
+                        }
+
+                        if (rowType == "STAFF_DELETED") {
+                            val sid = obj.optString("id").trim().ifEmpty { continue }
+                            if (sid == "st1") continue
+                            val key = sid.uppercase()
+                            val ts = obj.optLong("deletedAtMillis", 0L).let { if (it > 0L) it else parseIsoMillisSafe(obj.optString("date")) }
+                            val prevTs = byStaff[key]?.updatedAtMillis ?: 0L
+                            if (ts >= prevTs || prevTs == 0L) {
+                                byStaff.remove(key)
+                                deletedStaffIds[key] = maxOf(deletedStaffIds[key] ?: 0L, ts.takeIf { it > 0L } ?: 1L)
+                            }
+                            continue
+                        }
+
+                        if (rowType == "STAFF_UPSERT") {
+                            val sid = obj.optString("id").trim().ifEmpty { continue }
+                            val key = sid.uppercase()
+                            val ts = obj.optLong("updatedAtMillis", 0L).let { if (it > 0L) it else parseIsoMillisSafe(obj.optString("date")) }
+                            val prevDelTs = deletedStaffIds[key] ?: 0L
+                            if (prevDelTs > 0L && ts > 0L && ts < prevDelTs) continue
+                            if (ts >= prevDelTs) deletedStaffIds.remove(key)
+                            val prev = byStaff[key]
+                            if (prev != null && prev.updatedAtMillis > ts && ts > 0L) continue
+                            val sName = obj.optString("name", prev?.name ?: "Staff").trim()
+                            byStaff[key] = CloudStaffDto(
+                                id = sid,
+                                name = sName,
+                                role = obj.optString("role", prev?.role ?: "front_desk").trim(),
+                                roleLabel = obj.optString("roleLabel", prev?.roleLabel ?: "Front Desk / Sales").trim(),
+                                pin = obj.optString("pin", prev?.pin ?: "0000").filter { it.isDigit() }.take(4),
+                                avatar = obj.optString("avatar", prev?.avatar ?: sName.take(1).uppercase()).ifEmpty { sName.take(1).uppercase() },
+                                updatedAtMillis = ts
+                            )
+                            continue
+                        }
+
+                        if (rowType == "TAILOR_DELETED") {
+                            val tid = obj.optString("id").trim().ifEmpty { continue }
+                            val key = tid.uppercase()
+                            val ts = obj.optLong("deletedAtMillis", 0L).let { if (it > 0L) it else parseIsoMillisSafe(obj.optString("date")) }
+                            val prevTs = byTailor[key]?.updatedAtMillis ?: 0L
+                            if (ts >= prevTs || prevTs == 0L) {
+                                byTailor.remove(key)
+                                deletedTailorIds[key] = maxOf(deletedTailorIds[key] ?: 0L, ts.takeIf { it > 0L } ?: 1L)
+                            }
+                            continue
+                        }
+
+                        if (rowType == "TAILOR_UPSERT") {
+                            val tid = obj.optString("id").trim().ifEmpty { continue }
+                            val key = tid.uppercase()
+                            val ts = obj.optLong("updatedAtMillis", 0L).let { if (it > 0L) it else parseIsoMillisSafe(obj.optString("date")) }
+                            val prevDelTs = deletedTailorIds[key] ?: 0L
+                            if (prevDelTs > 0L && ts > 0L && ts < prevDelTs) continue
+                            if (ts >= prevDelTs) deletedTailorIds.remove(key)
+                            val prev = byTailor[key]
+                            if (prev != null && prev.updatedAtMillis > ts && ts > 0L) continue
+                            byTailor[key] = CloudTailorDto(
+                                id = tid,
+                                name = obj.optString("name", prev?.name ?: "Tailor").trim(),
+                                rate = optDoubleSafe(obj, "rate", prev?.rate ?: 45.0),
+                                updatedAtMillis = ts
+                            )
+                            continue
+                        }
+
+                        if (rowType == "CLOTH_OPTIONS_SYNC") {
+                            listOf("garment", "bottom", "shawl").forEach { slotKey ->
+                                val arr = obj.optJSONArray(slotKey) ?: run {
+                                    val str = obj.optString(slotKey).trim()
+                                    if (str.startsWith("[")) runCatching { JSONArray(str) }.getOrNull() else null
+                                } ?: return@forEach
+                                val set = clothOptionsMerged.getOrPut(slotKey) { linkedSetOf() }
+                                for (k in 0 until arr.length()) {
+                                    val v = arr.optString(k).trim()
+                                    if (v.isNotEmpty()) set.add(v)
+                                }
+                            }
+                            continue
+                        }
+
+                        if (rowType == "SHOP_SETTINGS_SYNC") {
+                            val ts = obj.optLong("updatedAtMillis", 0L).let { if (it > 0L) it else parseIsoMillisSafe(obj.optString("date")) }
+                            if (latestShopSettings == null || ts >= latestShopSettings!!.updatedAtMillis) {
+                                latestShopSettings = CloudShopSettingsDto(
+                                    name = obj.optString("name", "").trim(),
+                                    nameAr = obj.optString("nameAr", "").trim(),
+                                    trn = obj.optString("trn", "").trim(),
+                                    phone = obj.optString("phone", "").trim(),
+                                    address = obj.optString("address", "").trim(),
+                                    nextOrderNumber = obj.optInt("nextOrderNumber", 1).coerceAtLeast(1),
+                                    updatedAtMillis = ts
+                                )
+                            }
+                            continue
+                        }
 
                         if (rowType == "CASH_SESSION") {
                             val sessId = obj.optString("id").trim().ifEmpty { continue }
@@ -552,6 +790,122 @@ class CloudSyncService {
                         )
                     }
 
+                    // Merge structured v2 top-level tabs if returned directly by Apps Script v2
+                    rootObj?.optJSONArray("products")?.let { arr ->
+                        for (i in 0 until arr.length()) {
+                            val obj = arr.optJSONObject(i) ?: continue
+                            val pid = obj.optString("id").trim().ifEmpty { continue }
+                            val key = pid.uppercase()
+                            val ts = obj.optLong("updatedAtMillis", 0L)
+                            val delTs = deletedProductIds[key] ?: 0L
+                            if (delTs > 0L && ts <= delTs) continue
+                            val prev = byProduct[key]
+                            if (prev == null || ts >= prev.updatedAtMillis) {
+                                byProduct[key] = CloudProductDto(
+                                    id = pid,
+                                    modelNumber = obj.optString("modelNumber", prev?.modelNumber ?: "").trim(),
+                                    barcode = obj.optString("barcode", prev?.barcode ?: "").trim(),
+                                    name = obj.optString("name", prev?.name ?: "Item").trim(),
+                                    fabric = obj.optString("fabric", prev?.fabric ?: "").trim(),
+                                    categoryId = obj.optString("categoryId", prev?.categoryId ?: "cat_abayas").ifEmpty { "cat_abayas" },
+                                    sellPrice = optDoubleSafe(obj, "sellPrice", prev?.sellPrice ?: 0.0),
+                                    buyCost = optDoubleSafe(obj, "buyCost", prev?.buyCost ?: 0.0),
+                                    vat = optDoubleSafe(obj, "vat", prev?.vat ?: 5.0),
+                                    stock = obj.optInt("stock", prev?.stock ?: 0),
+                                    active = if (obj.has("active")) obj.optBoolean("active", true) else (prev?.active ?: true),
+                                    imageB64 = obj.optString("imageB64", "").ifEmpty { prev?.imageB64.orEmpty() },
+                                    sketchB64 = obj.optString("sketchB64", "").ifEmpty { prev?.sketchB64.orEmpty() },
+                                    updatedAtMillis = maxOf(ts, prev?.updatedAtMillis ?: 0L)
+                                )
+                            }
+                        }
+                    }
+                    rootObj?.optJSONArray("categories")?.let { arr ->
+                        for (i in 0 until arr.length()) {
+                            val obj = arr.optJSONObject(i) ?: continue
+                            val cid = obj.optString("id").trim().ifEmpty { continue }
+                            val key = cid.uppercase()
+                            val ts = obj.optLong("updatedAtMillis", 0L)
+                            val delTs = deletedCategoryIds[key] ?: 0L
+                            if (delTs > 0L && ts <= delTs) continue
+                            val prev = byCategory[key]
+                            if (prev == null || ts >= prev.updatedAtMillis) {
+                                byCategory[key] = CloudCategoryDto(
+                                    id = cid,
+                                    name = obj.optString("name", prev?.name ?: "Category").trim(),
+                                    colorHex = obj.optLong("colorHex", prev?.colorHex ?: 0xFF0F766EL),
+                                    updatedAtMillis = maxOf(ts, prev?.updatedAtMillis ?: 0L)
+                                )
+                            }
+                        }
+                    }
+                    rootObj?.optJSONArray("staff")?.let { arr ->
+                        for (i in 0 until arr.length()) {
+                            val obj = arr.optJSONObject(i) ?: continue
+                            val sid = obj.optString("id").trim().ifEmpty { continue }
+                            val key = sid.uppercase()
+                            val ts = obj.optLong("updatedAtMillis", 0L)
+                            val delTs = deletedStaffIds[key] ?: 0L
+                            if (delTs > 0L && ts <= delTs) continue
+                            val prev = byStaff[key]
+                            if (prev == null || ts >= prev.updatedAtMillis) {
+                                val sName = obj.optString("name", prev?.name ?: "Staff").trim()
+                                byStaff[key] = CloudStaffDto(
+                                    id = sid,
+                                    name = sName,
+                                    role = obj.optString("role", prev?.role ?: "front_desk").trim(),
+                                    roleLabel = obj.optString("roleLabel", prev?.roleLabel ?: "Front Desk / Sales").trim(),
+                                    pin = obj.optString("pin", prev?.pin ?: "0000").filter { it.isDigit() }.take(4),
+                                    avatar = obj.optString("avatar", prev?.avatar ?: sName.take(1).uppercase()).ifEmpty { sName.take(1).uppercase() },
+                                    updatedAtMillis = maxOf(ts, prev?.updatedAtMillis ?: 0L)
+                                )
+                            }
+                        }
+                    }
+                    rootObj?.optJSONArray("tailors")?.let { arr ->
+                        for (i in 0 until arr.length()) {
+                            val obj = arr.optJSONObject(i) ?: continue
+                            val tid = obj.optString("id").trim().ifEmpty { continue }
+                            val key = tid.uppercase()
+                            val ts = obj.optLong("updatedAtMillis", 0L)
+                            val delTs = deletedTailorIds[key] ?: 0L
+                            if (delTs > 0L && ts <= delTs) continue
+                            val prev = byTailor[key]
+                            if (prev == null || ts >= prev.updatedAtMillis) {
+                                byTailor[key] = CloudTailorDto(
+                                    id = tid,
+                                    name = obj.optString("name", prev?.name ?: "Tailor").trim(),
+                                    rate = optDoubleSafe(obj, "rate", prev?.rate ?: 45.0),
+                                    updatedAtMillis = maxOf(ts, prev?.updatedAtMillis ?: 0L)
+                                )
+                            }
+                        }
+                    }
+                    rootObj?.optJSONObject("clothOptions")?.let { coObj ->
+                        listOf("garment", "bottom", "shawl").forEach { slotKey ->
+                            val arr = coObj.optJSONArray(slotKey) ?: return@forEach
+                            val set = clothOptionsMerged.getOrPut(slotKey) { linkedSetOf() }
+                            for (k in 0 until arr.length()) {
+                                val v = arr.optString(k).trim()
+                                if (v.isNotEmpty()) set.add(v)
+                            }
+                        }
+                    }
+                    rootObj?.optJSONObject("shopSettings")?.let { ssObj ->
+                        val ts = ssObj.optLong("updatedAtMillis", 0L)
+                        if (latestShopSettings == null || ts >= latestShopSettings!!.updatedAtMillis) {
+                            latestShopSettings = CloudShopSettingsDto(
+                                name = ssObj.optString("name", "").trim(),
+                                nameAr = ssObj.optString("nameAr", "").trim(),
+                                trn = ssObj.optString("trn", "").trim(),
+                                phone = ssObj.optString("phone", "").trim(),
+                                address = ssObj.optString("address", "").trim(),
+                                nextOrderNumber = ssObj.optInt("nextOrderNumber", 1).coerceAtLeast(1),
+                                updatedAtMillis = ts
+                            )
+                        }
+                    }
+
                     CloudPullSnapshot(
                         orders = byInvoice.values.toList().reversed(),
                         retailSales = byReceipt.values.toList().reversed(),
@@ -563,7 +917,17 @@ class CloudSyncService {
                         intercomCalls = byIntercom.values.sortedByDescending { it.createdAtMillis }.take(30),
                         callLogs = byCallLogs.values.sortedByDescending { it.calledAtMillis }.take(300),
                         appAccessLogs = byAppAccess.values.sortedByDescending { it.openedAtMillis }.take(60),
-                        cashSessions = byCashSessions.values.sortedByDescending { it.openedAtMillis }.take(200)
+                        cashSessions = byCashSessions.values.sortedByDescending { it.openedAtMillis }.take(200),
+                        products = byProduct.values.toList(),
+                        categories = byCategory.values.toList(),
+                        staff = byStaff.values.toList(),
+                        tailors = byTailor.values.toList(),
+                        deletedProductIds = deletedProductIds,
+                        deletedCategoryIds = deletedCategoryIds,
+                        deletedStaffIds = deletedStaffIds,
+                        deletedTailorIds = deletedTailorIds,
+                        clothOptions = clothOptionsMerged.mapValues { it.value.toList() },
+                        shopSettings = latestShopSettings
                     )
                 }
             }

@@ -6,6 +6,9 @@ import com.example.util.AppAccessLogStore
 import com.example.util.AtelierPrintManager
 import com.example.util.BackupSummary
 import com.example.util.CashDrawerStore
+import com.example.util.ClothOptionStore
+import com.example.util.ClothSlot
+import com.example.util.CloudEntityMetaStore
 import com.example.util.CustomerCallLogStore
 import com.example.util.FullBackupManager
 import com.example.util.HtmlReplicaExporter
@@ -35,7 +38,8 @@ data class CloudSyncOutcome(
     val intercomCalls: List<IntercomCallDto> = emptyList(),
     val mergedCallLogs: List<CustomerCallRecord> = emptyList(),
     val mergedAppAccessLogs: List<AppAccessRecord> = emptyList(),
-    val mergedCashSessions: List<CashSessionRecord> = emptyList()
+    val mergedCashSessions: List<CashSessionRecord> = emptyList(),
+    val updatedClothOptions: Boolean = false
 )
 
 class AtelierRepository(
@@ -173,8 +177,101 @@ class AtelierRepository(
         }
     }
 
-    suspend fun saveShopSettings(settings: ShopSettingsEntity) = withContext(Dispatchers.IO) {
+    private fun buildProductPayload(product: ProductEntity, updatedAtMillis: Long): Map<String, Any?> {
+        val imgB64 = SketchAndImageUtils.encodeForCloudSync(
+            path = product.imagePath,
+            maxDim = 180,
+            jpegQuality = 60,
+            maxBase64Chars = 12000
+        )
+        val skB64 = SketchAndImageUtils.encodeForCloudSync(
+            path = product.sketchPath,
+            maxDim = 180,
+            jpegQuality = 65,
+            maxBase64Chars = 12000
+        )
+        return mapOf(
+            "type" to "PRODUCT_UPSERT",
+            "id" to product.id,
+            "modelNumber" to product.modelNumber,
+            "barcode" to product.barcode,
+            "name" to product.name,
+            "fabric" to product.fabric,
+            "categoryId" to product.categoryId,
+            "sellPrice" to product.sellPrice,
+            "buyCost" to product.buyCost,
+            "vat" to product.vat,
+            "stock" to product.stock,
+            "active" to product.active,
+            "imageB64" to imgB64,
+            "sketchB64" to skB64,
+            "updatedAtMillis" to updatedAtMillis,
+            "date" to AtelierPrintManager.currentIsoTimestamp()
+        )
+    }
+
+    private fun buildCategoryPayload(category: CategoryEntity, updatedAtMillis: Long): Map<String, Any?> = mapOf(
+        "type" to "CATEGORY_UPSERT",
+        "id" to category.id,
+        "name" to category.name,
+        "colorHex" to category.colorHex,
+        "updatedAtMillis" to updatedAtMillis,
+        "date" to AtelierPrintManager.currentIsoTimestamp()
+    )
+
+    private fun buildStaffPayload(staff: StaffEntity, updatedAtMillis: Long): Map<String, Any?> = mapOf(
+        "type" to "STAFF_UPSERT",
+        "id" to staff.id,
+        "name" to staff.name,
+        "role" to staff.role,
+        "roleLabel" to staff.roleLabel,
+        "pin" to staff.pin,
+        "avatar" to staff.avatar,
+        "updatedAtMillis" to updatedAtMillis,
+        "date" to AtelierPrintManager.currentIsoTimestamp()
+    )
+
+    private fun buildTailorPayload(tailor: TailorEntity, updatedAtMillis: Long): Map<String, Any?> = mapOf(
+        "type" to "TAILOR_UPSERT",
+        "id" to tailor.id,
+        "name" to tailor.name,
+        "rate" to tailor.rate,
+        "updatedAtMillis" to updatedAtMillis,
+        "date" to AtelierPrintManager.currentIsoTimestamp()
+    )
+
+    private fun buildShopSettingsPayload(settings: ShopSettingsEntity, updatedAtMillis: Long): Map<String, Any?> = mapOf(
+        "type" to "SHOP_SETTINGS_SYNC",
+        "name" to settings.name,
+        "nameAr" to settings.nameAr,
+        "trn" to settings.trn,
+        "phone" to settings.phone,
+        "address" to settings.address,
+        "nextOrderNumber" to settings.nextOrderNumber,
+        "updatedAtMillis" to updatedAtMillis,
+        "date" to AtelierPrintManager.currentIsoTimestamp()
+    )
+
+    private fun buildClothOptionsPayload(updatedAtMillis: Long): Map<String, Any?> = mapOf(
+        "type" to "CLOTH_OPTIONS_SYNC",
+        "garment" to JSONArray(ClothOptionStore.getCustomOptions(context, ClothSlot.GARMENT)),
+        "bottom" to JSONArray(ClothOptionStore.getCustomOptions(context, ClothSlot.BOTTOM)),
+        "shawl" to JSONArray(ClothOptionStore.getCustomOptions(context, ClothSlot.SHAWL)),
+        "updatedAtMillis" to updatedAtMillis,
+        "date" to AtelierPrintManager.currentIsoTimestamp()
+    )
+
+    suspend fun pushClothOptions(webhookUrl: String): Result<Unit> = withContext(Dispatchers.IO) {
+        val ts = CloudEntityMetaStore.markClothOptionsUpdated(context)
+        cloudSync.pushPayloadDetailed(webhookUrl, buildClothOptionsPayload(ts))
+    }
+
+    suspend fun saveShopSettings(settings: ShopSettingsEntity, pushToCloud: Boolean = true) = withContext(Dispatchers.IO) {
         dao.upsertShopSettings(settings)
+        if (pushToCloud) {
+            val ts = CloudEntityMetaStore.markShopSettingsUpdated(context)
+            cloudSync.pushPayloadDetailed(settings.webhookUrl, buildShopSettingsPayload(settings, ts))
+        }
     }
 
     suspend fun setActiveStaff(staffId: String) = withContext(Dispatchers.IO) {
@@ -182,19 +279,138 @@ class AtelierRepository(
         dao.upsertShopSettings(current.copy(activeStaffId = staffId))
     }
 
-    suspend fun saveStaff(staff: StaffEntity) = withContext(Dispatchers.IO) { dao.upsertStaff(staff) }
+    suspend fun saveStaff(staff: StaffEntity) = withContext(Dispatchers.IO) {
+        dao.deleteDeletedBillById(CloudEntityMetaStore.keyFor("STAFF", staff.id))
+        val ts = CloudEntityMetaStore.markUpdated(context, "STAFF", staff.id)
+        dao.upsertStaff(staff)
+        val url = dao.getShopSettings()?.webhookUrl.orEmpty()
+        if (url.isNotBlank()) cloudSync.pushPayloadDetailed(url, buildStaffPayload(staff, ts))
+    }
 
-    suspend fun deleteStaff(id: String) = withContext(Dispatchers.IO) { dao.deleteStaffById(id) }
+    suspend fun deleteStaff(id: String) = withContext(Dispatchers.IO) {
+        if (id == "st1") return@withContext
+        dao.deleteStaffById(id)
+        val ts = System.currentTimeMillis()
+        val entry = DeletedBillEntity(
+            billId = CloudEntityMetaStore.keyFor("STAFF", id),
+            billType = "STAFF",
+            deletedAtMillis = ts,
+            syncedToCloud = false
+        )
+        dao.upsertDeletedBill(entry)
+        val url = dao.getShopSettings()?.webhookUrl.orEmpty()
+        if (url.isNotBlank()) {
+            val res = cloudSync.pushPayloadDetailed(
+                url,
+                mapOf(
+                    "type" to "STAFF_DELETED",
+                    "id" to id,
+                    "deletedAtMillis" to ts,
+                    "date" to AtelierPrintManager.currentIsoTimestamp()
+                )
+            )
+            if (res.isSuccess) dao.upsertDeletedBill(entry.copy(syncedToCloud = true))
+        }
+    }
 
-    suspend fun saveTailor(tailor: TailorEntity) = withContext(Dispatchers.IO) { dao.upsertTailor(tailor) }
+    suspend fun saveTailor(tailor: TailorEntity) = withContext(Dispatchers.IO) {
+        dao.deleteDeletedBillById(CloudEntityMetaStore.keyFor("TAILOR", tailor.id))
+        val ts = CloudEntityMetaStore.markUpdated(context, "TAILOR", tailor.id)
+        dao.upsertTailor(tailor)
+        val url = dao.getShopSettings()?.webhookUrl.orEmpty()
+        if (url.isNotBlank()) cloudSync.pushPayloadDetailed(url, buildTailorPayload(tailor, ts))
+    }
 
-    suspend fun deleteTailor(id: String) = withContext(Dispatchers.IO) { dao.deleteTailorById(id) }
+    suspend fun deleteTailor(id: String) = withContext(Dispatchers.IO) {
+        dao.deleteTailorById(id)
+        val ts = System.currentTimeMillis()
+        val entry = DeletedBillEntity(
+            billId = CloudEntityMetaStore.keyFor("TAILOR", id),
+            billType = "TAILOR",
+            deletedAtMillis = ts,
+            syncedToCloud = false
+        )
+        dao.upsertDeletedBill(entry)
+        val url = dao.getShopSettings()?.webhookUrl.orEmpty()
+        if (url.isNotBlank()) {
+            val res = cloudSync.pushPayloadDetailed(
+                url,
+                mapOf(
+                    "type" to "TAILOR_DELETED",
+                    "id" to id,
+                    "deletedAtMillis" to ts,
+                    "date" to AtelierPrintManager.currentIsoTimestamp()
+                )
+            )
+            if (res.isSuccess) dao.upsertDeletedBill(entry.copy(syncedToCloud = true))
+        }
+    }
 
-    suspend fun saveCategory(category: CategoryEntity) = withContext(Dispatchers.IO) { dao.upsertCategory(category) }
+    suspend fun saveCategory(category: CategoryEntity) = withContext(Dispatchers.IO) {
+        dao.deleteDeletedBillById(CloudEntityMetaStore.keyFor("CATEGORY", category.id))
+        val ts = CloudEntityMetaStore.markUpdated(context, "CATEGORY", category.id)
+        dao.upsertCategory(category)
+        val url = dao.getShopSettings()?.webhookUrl.orEmpty()
+        if (url.isNotBlank()) cloudSync.pushPayloadDetailed(url, buildCategoryPayload(category, ts))
+    }
 
-    suspend fun deleteCategory(id: String) = withContext(Dispatchers.IO) { dao.deleteCategoryById(id) }
+    suspend fun deleteCategory(id: String) = withContext(Dispatchers.IO) {
+        dao.deleteCategoryById(id)
+        val ts = System.currentTimeMillis()
+        val entry = DeletedBillEntity(
+            billId = CloudEntityMetaStore.keyFor("CATEGORY", id),
+            billType = "CATEGORY",
+            deletedAtMillis = ts,
+            syncedToCloud = false
+        )
+        dao.upsertDeletedBill(entry)
+        val url = dao.getShopSettings()?.webhookUrl.orEmpty()
+        if (url.isNotBlank()) {
+            val res = cloudSync.pushPayloadDetailed(
+                url,
+                mapOf(
+                    "type" to "CATEGORY_DELETED",
+                    "id" to id,
+                    "deletedAtMillis" to ts,
+                    "date" to AtelierPrintManager.currentIsoTimestamp()
+                )
+            )
+            if (res.isSuccess) dao.upsertDeletedBill(entry.copy(syncedToCloud = true))
+        }
+    }
 
-    suspend fun saveProduct(product: ProductEntity) = withContext(Dispatchers.IO) { dao.upsertProduct(product) }
+    suspend fun saveProduct(product: ProductEntity) = withContext(Dispatchers.IO) {
+        dao.deleteDeletedBillById(CloudEntityMetaStore.keyFor("PRODUCT", product.id))
+        val ts = CloudEntityMetaStore.markUpdated(context, "PRODUCT", product.id)
+        dao.upsertProduct(product)
+        val url = dao.getShopSettings()?.webhookUrl.orEmpty()
+        if (url.isNotBlank()) cloudSync.pushPayloadDetailed(url, buildProductPayload(product, ts))
+    }
+
+    suspend fun deleteProduct(id: String) = withContext(Dispatchers.IO) {
+        dao.deleteProductById(id)
+        val ts = System.currentTimeMillis()
+        val entry = DeletedBillEntity(
+            billId = CloudEntityMetaStore.keyFor("PRODUCT", id),
+            billType = "PRODUCT",
+            deletedAtMillis = ts,
+            syncedToCloud = false
+        )
+        dao.upsertDeletedBill(entry)
+        val url = dao.getShopSettings()?.webhookUrl.orEmpty()
+        if (url.isNotBlank()) {
+            val res = cloudSync.pushPayloadDetailed(
+                url,
+                mapOf(
+                    "type" to "PRODUCT_DELETED",
+                    "id" to id,
+                    "deletedAtMillis" to ts,
+                    "date" to AtelierPrintManager.currentIsoTimestamp()
+                )
+            )
+            if (res.isSuccess) dao.upsertDeletedBill(entry.copy(syncedToCloud = true))
+        }
+    }
 
     suspend fun buildExportHtml(): String = withContext(Dispatchers.IO) {
         HtmlReplicaExporter.buildExportHtml(context, dao, this@AtelierRepository)
@@ -297,11 +513,19 @@ class AtelierRepository(
     ): Result<Unit> = withContext(Dispatchers.IO) {
         dao.upsertRetailSale(sale)
         val products = dao.getProductsOnce()
+        val updatedProducts = mutableListOf<Pair<ProductEntity, Long>>()
         for (item in cartItems) {
             val prod = products.firstOrNull { it.id == item.productId } ?: continue
-            dao.upsertProduct(prod.copy(stock = (prod.stock - item.qty).coerceAtLeast(0)))
+            val nextProd = prod.copy(stock = (prod.stock - item.qty).coerceAtLeast(0))
+            dao.upsertProduct(nextProd)
+            val ts = CloudEntityMetaStore.markUpdated(context, "PRODUCT", nextProd.id)
+            updatedProducts.add(nextProd to ts)
         }
-        cloudSync.pushPayloadDetailed(webhookUrl, buildPosSalePayload(sale, cartItems))
+        val saleRes = cloudSync.pushPayloadDetailed(webhookUrl, buildPosSalePayload(sale, cartItems))
+        updatedProducts.forEach { (p, ts) ->
+            cloudSync.pushPayloadDetailed(webhookUrl, buildProductPayload(p, ts))
+        }
+        saleRes
     }
 
     suspend fun refundRetailSale(
@@ -318,12 +542,16 @@ class AtelierRepository(
             refundedDateIso = refundedDateIso
         )
         dao.upsertRetailSale(updated)
+        val updatedProducts = mutableListOf<Pair<ProductEntity, Long>>()
         if (!alreadyRefunded) {
             val cartItems = parseCartItems(sale.itemsJson)
             val products = dao.getProductsOnce()
             for (item in cartItems) {
                 val prod = products.firstOrNull { it.id == item.productId } ?: continue
-                dao.upsertProduct(prod.copy(stock = prod.stock + item.qty))
+                val nextProd = prod.copy(stock = prod.stock + item.qty)
+                dao.upsertProduct(nextProd)
+                val ts = CloudEntityMetaStore.markUpdated(context, "PRODUCT", nextProd.id)
+                updatedProducts.add(nextProd to ts)
             }
         }
         cloudSync.pushPayloadDetailed(
@@ -337,17 +565,27 @@ class AtelierRepository(
                 "refundedDate" to refundedDateIso
             )
         )
+        updatedProducts.forEach { (p, ts) ->
+            cloudSync.pushPayloadDetailed(webhookUrl, buildProductPayload(p, ts))
+        }
         updated
     }
 
     suspend fun deleteRetailSale(sale: RetailSaleEntity, webhookUrl: String) = withContext(Dispatchers.IO) {
+        val updatedProducts = mutableListOf<Pair<ProductEntity, Long>>()
         if (sale.status != "Refunded") {
             val cartItems = parseCartItems(sale.itemsJson)
             val products = dao.getProductsOnce()
             for (item in cartItems) {
                 val prod = products.firstOrNull { it.id == item.productId } ?: continue
-                dao.upsertProduct(prod.copy(stock = prod.stock + item.qty))
+                val nextProd = prod.copy(stock = prod.stock + item.qty)
+                dao.upsertProduct(nextProd)
+                val ts = CloudEntityMetaStore.markUpdated(context, "PRODUCT", nextProd.id)
+                updatedProducts.add(nextProd to ts)
             }
+        }
+        updatedProducts.forEach { (p, ts) ->
+            cloudSync.pushPayloadDetailed(webhookUrl, buildProductPayload(p, ts))
         }
         dao.deleteRetailSaleByReceiptNo(sale.receiptNo)
         val entry = DeletedBillEntity(
@@ -871,16 +1109,41 @@ class AtelierRepository(
 
             if (pushLocalBackup) {
                 deletedEntries.values.filter { !it.syncedToCloud }.forEach { del ->
-                    val payloadType = if (del.billType == "EXPENSE") "EXPENSE_DELETED" else "BILL_DELETED"
-                    val res = cloudSync.pushPayloadDetailed(
-                        webhookUrl,
-                        mapOf(
-                            "type" to payloadType,
+                    val payload = when (del.billType) {
+                        "PRODUCT" -> mapOf(
+                            "type" to "PRODUCT_DELETED",
+                            "id" to del.billId.substringAfter("::"),
+                            "deletedAtMillis" to del.deletedAtMillis
+                        )
+                        "CATEGORY" -> mapOf(
+                            "type" to "CATEGORY_DELETED",
+                            "id" to del.billId.substringAfter("::"),
+                            "deletedAtMillis" to del.deletedAtMillis
+                        )
+                        "STAFF" -> mapOf(
+                            "type" to "STAFF_DELETED",
+                            "id" to del.billId.substringAfter("::"),
+                            "deletedAtMillis" to del.deletedAtMillis
+                        )
+                        "TAILOR" -> mapOf(
+                            "type" to "TAILOR_DELETED",
+                            "id" to del.billId.substringAfter("::"),
+                            "deletedAtMillis" to del.deletedAtMillis
+                        )
+                        "EXPENSE" -> mapOf(
+                            "type" to "EXPENSE_DELETED",
+                            "billType" to "EXPENSE",
+                            "billId" to del.billId,
+                            "deletedAtMillis" to del.deletedAtMillis
+                        )
+                        else -> mapOf(
+                            "type" to "BILL_DELETED",
                             "billType" to del.billType,
                             "billId" to del.billId,
                             "deletedAtMillis" to del.deletedAtMillis
                         )
-                    )
+                    }
+                    val res = cloudSync.pushPayloadDetailed(webhookUrl, payload)
                     if (res.isSuccess) {
                         dao.upsertDeletedBill(del.copy(syncedToCloud = true))
                         pushedCount++
@@ -1185,7 +1448,299 @@ class AtelierRepository(
                 }
             }
 
-            // 7. Merge & sync Customer Call History, Last App Opened logs, and Cash Drawer sessions globally across devices
+            // 7. Merge & sync Products (Models/Items), Categories, Staff, Tailors, Cloth Options, and Shop Settings
+            // 7a. Categories
+            val localCategories = dao.getCategoriesOnce().associateBy { it.id.uppercase() }.toMutableMap()
+            snapshot.deletedCategoryIds.forEach { (key, delTs) ->
+                val localTs = CloudEntityMetaStore.getUpdatedAt(context, "CATEGORY", key)
+                if (localTs <= delTs) {
+                    val removed = localCategories.remove(key)
+                    if (removed != null) dao.deleteCategoryById(removed.id)
+                    val tKey = CloudEntityMetaStore.keyFor("CATEGORY", key)
+                    if (deletedEntries[tKey] == null) {
+                        val entry = DeletedBillEntity(tKey, "CATEGORY", delTs, syncedToCloud = true)
+                        dao.upsertDeletedBill(entry)
+                        deletedEntries[tKey] = entry
+                    }
+                }
+            }
+            val cloudCategoriesByKey = snapshot.categories.associateBy { it.id.uppercase() }
+            val catsToUpsert = mutableListOf<CategoryEntity>()
+            for (cc in snapshot.categories) {
+                val key = cc.id.uppercase()
+                val localDel = deletedEntries[CloudEntityMetaStore.keyFor("CATEGORY", key)]
+                if (localDel != null && cc.updatedAtMillis <= localDel.deletedAtMillis) continue
+                if (localDel != null && cc.updatedAtMillis > localDel.deletedAtMillis) {
+                    dao.deleteDeletedBillById(localDel.billId)
+                    deletedEntries.remove(localDel.billId)
+                }
+                val ex = localCategories[key]
+                val localTs = CloudEntityMetaStore.getUpdatedAt(context, "CATEGORY", key)
+                if (ex == null || cc.updatedAtMillis > localTs) {
+                    val next = CategoryEntity(cc.id, cc.name, cc.colorHex)
+                    if (next != ex) {
+                        catsToUpsert.add(next)
+                        localCategories[key] = next
+                        pulledNewCount++
+                    }
+                    CloudEntityMetaStore.markUpdated(context, "CATEGORY", cc.id, cc.updatedAtMillis.coerceAtLeast(1L))
+                }
+            }
+            if (catsToUpsert.isNotEmpty()) dao.upsertAllCategories(catsToUpsert)
+
+            // 7b. Staff & 4-Digit PINs
+            val localStaff = dao.getStaffOnce().associateBy { it.id.uppercase() }.toMutableMap()
+            snapshot.deletedStaffIds.forEach { (key, delTs) ->
+                if (key == "ST1") return@forEach
+                val localTs = CloudEntityMetaStore.getUpdatedAt(context, "STAFF", key)
+                if (localTs <= delTs) {
+                    val removed = localStaff.remove(key)
+                    if (removed != null) dao.deleteStaffById(removed.id)
+                    val tKey = CloudEntityMetaStore.keyFor("STAFF", key)
+                    if (deletedEntries[tKey] == null) {
+                        val entry = DeletedBillEntity(tKey, "STAFF", delTs, syncedToCloud = true)
+                        dao.upsertDeletedBill(entry)
+                        deletedEntries[tKey] = entry
+                    }
+                }
+            }
+            val cloudStaffByKey = snapshot.staff.associateBy { it.id.uppercase() }
+            val staffToUpsert = mutableListOf<StaffEntity>()
+            for (cs in snapshot.staff) {
+                val key = cs.id.uppercase()
+                val localDel = deletedEntries[CloudEntityMetaStore.keyFor("STAFF", key)]
+                if (localDel != null && cs.updatedAtMillis <= localDel.deletedAtMillis) continue
+                if (localDel != null && cs.updatedAtMillis > localDel.deletedAtMillis) {
+                    dao.deleteDeletedBillById(localDel.billId)
+                    deletedEntries.remove(localDel.billId)
+                }
+                val ex = localStaff[key]
+                val localTs = CloudEntityMetaStore.getUpdatedAt(context, "STAFF", key)
+                if (ex == null || cs.updatedAtMillis > localTs) {
+                    val next = StaffEntity(cs.id, cs.name, cs.role, cs.roleLabel, cs.pin, cs.avatar)
+                    if (next != ex) {
+                        staffToUpsert.add(next)
+                        localStaff[key] = next
+                        pulledNewCount++
+                    }
+                    CloudEntityMetaStore.markUpdated(context, "STAFF", cs.id, cs.updatedAtMillis.coerceAtLeast(1L))
+                }
+            }
+            if (staffToUpsert.isNotEmpty()) dao.upsertAllStaff(staffToUpsert)
+
+            // 7c. Tailors
+            val localTailors = dao.getTailorsOnce().associateBy { it.id.uppercase() }.toMutableMap()
+            snapshot.deletedTailorIds.forEach { (key, delTs) ->
+                val localTs = CloudEntityMetaStore.getUpdatedAt(context, "TAILOR", key)
+                if (localTs <= delTs) {
+                    val removed = localTailors.remove(key)
+                    if (removed != null) dao.deleteTailorById(removed.id)
+                    val tKey = CloudEntityMetaStore.keyFor("TAILOR", key)
+                    if (deletedEntries[tKey] == null) {
+                        val entry = DeletedBillEntity(tKey, "TAILOR", delTs, syncedToCloud = true)
+                        dao.upsertDeletedBill(entry)
+                        deletedEntries[tKey] = entry
+                    }
+                }
+            }
+            val cloudTailorsByKey = snapshot.tailors.associateBy { it.id.uppercase() }
+            val tailorsToUpsert = mutableListOf<TailorEntity>()
+            for (ct in snapshot.tailors) {
+                val key = ct.id.uppercase()
+                val localDel = deletedEntries[CloudEntityMetaStore.keyFor("TAILOR", key)]
+                if (localDel != null && ct.updatedAtMillis <= localDel.deletedAtMillis) continue
+                if (localDel != null && ct.updatedAtMillis > localDel.deletedAtMillis) {
+                    dao.deleteDeletedBillById(localDel.billId)
+                    deletedEntries.remove(localDel.billId)
+                }
+                val ex = localTailors[key]
+                val localTs = CloudEntityMetaStore.getUpdatedAt(context, "TAILOR", key)
+                if (ex == null || ct.updatedAtMillis > localTs) {
+                    val next = TailorEntity(ct.id, ct.name, ct.rate)
+                    if (next != ex) {
+                        tailorsToUpsert.add(next)
+                        localTailors[key] = next
+                        pulledNewCount++
+                    }
+                    CloudEntityMetaStore.markUpdated(context, "TAILOR", ct.id, ct.updatedAtMillis.coerceAtLeast(1L))
+                }
+            }
+            if (tailorsToUpsert.isNotEmpty()) dao.upsertAllTailors(tailorsToUpsert)
+
+            // 7d. Products / Items / Models (including images/sketches & stock)
+            val localProducts = dao.getProductsOnce().associateBy { it.id.uppercase() }.toMutableMap()
+            snapshot.deletedProductIds.forEach { (key, delTs) ->
+                val localTs = CloudEntityMetaStore.getUpdatedAt(context, "PRODUCT", key)
+                if (localTs <= delTs) {
+                    val removed = localProducts.remove(key)
+                    if (removed != null) dao.deleteProductById(removed.id)
+                    val tKey = CloudEntityMetaStore.keyFor("PRODUCT", key)
+                    if (deletedEntries[tKey] == null) {
+                        val entry = DeletedBillEntity(tKey, "PRODUCT", delTs, syncedToCloud = true)
+                        dao.upsertDeletedBill(entry)
+                        deletedEntries[tKey] = entry
+                    }
+                }
+            }
+            val cloudProductsByKey = snapshot.products.associateBy { it.id.uppercase() }
+            val productsToUpsert = mutableListOf<ProductEntity>()
+            for (cp in snapshot.products) {
+                val key = cp.id.uppercase()
+                val localDel = deletedEntries[CloudEntityMetaStore.keyFor("PRODUCT", key)]
+                if (localDel != null && cp.updatedAtMillis <= localDel.deletedAtMillis) continue
+                if (localDel != null && cp.updatedAtMillis > localDel.deletedAtMillis) {
+                    dao.deleteDeletedBillById(localDel.billId)
+                    deletedEntries.remove(localDel.billId)
+                }
+                val ex = localProducts[key]
+                val localTs = CloudEntityMetaStore.getUpdatedAt(context, "PRODUCT", key)
+                val safePid = cp.id.replace(Regex("[^A-Za-z0-9_-]"), "_")
+                val shouldUpdateFields = ex == null || cp.updatedAtMillis > localTs
+                val missingImg = (ex == null || !fileExistsNonEmpty(ex.imagePath)) && cp.imageB64.isNotBlank()
+                val missingSk = (ex == null || !fileExistsNonEmpty(ex.sketchPath)) && cp.sketchB64.isNotBlank()
+                if (shouldUpdateFields || missingImg || missingSk) {
+                    val imgPath = if (missingImg) {
+                        SketchAndImageUtils.saveCloudBase64Image(context, cp.imageB64, "cloud_prod_img_$safePid.jpg", overwrite = true)
+                    } else ex?.imagePath.orEmpty()
+                    val skPath = if (missingSk) {
+                        SketchAndImageUtils.saveCloudBase64Image(context, cp.sketchB64, "cloud_prod_sk_$safePid.jpg", overwrite = true)
+                    } else ex?.sketchPath.orEmpty()
+                    val next = if (shouldUpdateFields) {
+                        ProductEntity(
+                            id = cp.id,
+                            modelNumber = cp.modelNumber,
+                            barcode = cp.barcode,
+                            name = cp.name,
+                            fabric = cp.fabric,
+                            categoryId = cp.categoryId,
+                            sellPrice = cp.sellPrice,
+                            buyCost = cp.buyCost,
+                            vat = cp.vat,
+                            stock = cp.stock,
+                            active = cp.active,
+                            imagePath = imgPath.ifBlank { ex?.imagePath.orEmpty() },
+                            sketchPath = skPath.ifBlank { ex?.sketchPath.orEmpty() }
+                        )
+                    } else {
+                        ex!!.copy(
+                            imagePath = imgPath.ifBlank { ex.imagePath },
+                            sketchPath = skPath.ifBlank { ex.sketchPath }
+                        )
+                    }
+                    if (next != ex) {
+                        productsToUpsert.add(next)
+                        localProducts[key] = next
+                        pulledNewCount++
+                    }
+                    if (shouldUpdateFields) {
+                        CloudEntityMetaStore.markUpdated(context, "PRODUCT", cp.id, cp.updatedAtMillis.coerceAtLeast(1L))
+                    }
+                }
+            }
+            if (productsToUpsert.isNotEmpty()) dao.upsertAllProducts(productsToUpsert)
+
+            // 7e. Cloth Options (union merge)
+            var updatedClothOptions = false
+            if (snapshot.clothOptions.isNotEmpty()) {
+                val coJson = JSONObject()
+                ClothSlot.entries.forEach { slot ->
+                    val list = snapshot.clothOptions[slot.jsonKey].orEmpty()
+                    if (list.isNotEmpty()) coJson.put(slot.jsonKey, JSONArray(list))
+                }
+                if (coJson.length() > 0) {
+                    val before = ClothOptionStore.exportJsonObject(context).toString()
+                    ClothOptionStore.importJsonObject(context, coJson)
+                    val after = ClothOptionStore.exportJsonObject(context).toString()
+                    updatedClothOptions = before != after
+                }
+            }
+
+            // 7f. Shop Settings (preserve webhookUrl/logoPath/activeStaffId locally, merge shop profile & max nextOrderNumber)
+            snapshot.shopSettings?.let { remoteShop ->
+                val curShop = dao.getShopSettings() ?: ShopSettingsEntity()
+                val localTs = CloudEntityMetaStore.getShopSettingsUpdatedAt(context)
+                val maxOrderNum = maxOf(curShop.nextOrderNumber, remoteShop.nextOrderNumber)
+                val mergedShop = if (remoteShop.updatedAtMillis > localTs && remoteShop.name.isNotBlank()) {
+                    curShop.copy(
+                        name = remoteShop.name.ifBlank { curShop.name },
+                        nameAr = remoteShop.nameAr.ifBlank { curShop.nameAr },
+                        trn = remoteShop.trn.ifBlank { curShop.trn },
+                        phone = remoteShop.phone.ifBlank { curShop.phone },
+                        address = remoteShop.address.ifBlank { curShop.address },
+                        nextOrderNumber = maxOrderNum
+                    )
+                } else {
+                    curShop.copy(nextOrderNumber = maxOrderNum)
+                }
+                if (mergedShop != curShop) {
+                    dao.upsertShopSettings(mergedShop)
+                    if (remoteShop.updatedAtMillis > localTs) {
+                        CloudEntityMetaStore.markShopSettingsUpdated(context, remoteShop.updatedAtMillis)
+                    }
+                }
+            }
+
+            // Push missing or locally-newer Categories, Staff, Tailors, Products, Cloth Options & Shop Settings
+            if (pushLocalBackup) {
+                localCategories.forEach { (key, cat) ->
+                    if (CloudEntityMetaStore.keyFor("CATEGORY", key) in deletedEntries) return@forEach
+                    val remote = cloudCategoriesByKey[key]
+                    val localTs = CloudEntityMetaStore.getUpdatedAt(context, "CATEGORY", key)
+                    if (remote == null || localTs > remote.updatedAtMillis) {
+                        val res = cloudSync.pushPayloadDetailed(webhookUrl, buildCategoryPayload(cat, localTs.coerceAtLeast(1L)))
+                        if (res.isSuccess) pushedCount++ else { pushFailures++; lastPushError = res.exceptionOrNull()?.message }
+                    }
+                }
+                localStaff.forEach { (key, st) ->
+                    if (CloudEntityMetaStore.keyFor("STAFF", key) in deletedEntries) return@forEach
+                    val remote = cloudStaffByKey[key]
+                    val localTs = CloudEntityMetaStore.getUpdatedAt(context, "STAFF", key)
+                    if (remote == null || localTs > remote.updatedAtMillis) {
+                        val res = cloudSync.pushPayloadDetailed(webhookUrl, buildStaffPayload(st, localTs.coerceAtLeast(1L)))
+                        if (res.isSuccess) pushedCount++ else { pushFailures++; lastPushError = res.exceptionOrNull()?.message }
+                    }
+                }
+                localTailors.forEach { (key, t) ->
+                    if (CloudEntityMetaStore.keyFor("TAILOR", key) in deletedEntries) return@forEach
+                    val remote = cloudTailorsByKey[key]
+                    val localTs = CloudEntityMetaStore.getUpdatedAt(context, "TAILOR", key)
+                    if (remote == null || localTs > remote.updatedAtMillis) {
+                        val res = cloudSync.pushPayloadDetailed(webhookUrl, buildTailorPayload(t, localTs.coerceAtLeast(1L)))
+                        if (res.isSuccess) pushedCount++ else { pushFailures++; lastPushError = res.exceptionOrNull()?.message }
+                    }
+                }
+                localProducts.forEach { (key, prod) ->
+                    if (CloudEntityMetaStore.keyFor("PRODUCT", key) in deletedEntries) return@forEach
+                    val remote = cloudProductsByKey[key]
+                    val localTs = CloudEntityMetaStore.getUpdatedAt(context, "PRODUCT", key)
+                    val localHasImg = fileExistsNonEmpty(prod.imagePath) || fileExistsNonEmpty(prod.sketchPath)
+                    val remoteHasImg = remote != null && (remote.imageB64.isNotBlank() || remote.sketchB64.isNotBlank())
+                    if (remote == null || localTs > remote.updatedAtMillis || (localHasImg && !remoteHasImg)) {
+                        val res = cloudSync.pushPayloadDetailed(webhookUrl, buildProductPayload(prod, localTs.coerceAtLeast(1L)))
+                        if (res.isSuccess) pushedCount++ else { pushFailures++; lastPushError = res.exceptionOrNull()?.message }
+                    }
+                }
+                // Push custom cloth options if any local option isn't in remote snapshot
+                val hasNewLocalCloth = ClothSlot.entries.any { slot ->
+                    val localSet = ClothOptionStore.getCustomOptions(context, slot)
+                    val remoteSet = snapshot.clothOptions[slot.jsonKey].orEmpty().map { it.lowercase() }.toSet()
+                    localSet.any { it.lowercase() !in remoteSet }
+                }
+                if (hasNewLocalCloth) {
+                    val res = cloudSync.pushPayloadDetailed(webhookUrl, buildClothOptionsPayload(System.currentTimeMillis()))
+                    if (res.isSuccess) pushedCount++
+                }
+                val curShop = dao.getShopSettings()
+                if (curShop != null) {
+                    val localShopTs = CloudEntityMetaStore.getShopSettingsUpdatedAt(context)
+                    if (snapshot.shopSettings == null || localShopTs > snapshot.shopSettings.updatedAtMillis) {
+                        val res = cloudSync.pushPayloadDetailed(webhookUrl, buildShopSettingsPayload(curShop, localShopTs.coerceAtLeast(1L)))
+                        if (res.isSuccess) pushedCount++
+                    }
+                }
+            }
+
+            // 8. Merge & sync Customer Call History, Last App Opened logs, and Cash Drawer sessions globally across devices
             val mergedCallLogs = CustomerCallLogStore.mergeRemoteCalls(context, snapshot.callLogs)
             val mergedAppAccessLogs = AppAccessLogStore.mergeRemoteLogs(context, snapshot.appAccessLogs)
             val mergedCashSessions = CashDrawerStore.mergeRemoteSessions(context, snapshot.cashSessions)
@@ -1224,7 +1779,8 @@ class AtelierRepository(
                 intercomCalls = snapshot.intercomCalls,
                 mergedCallLogs = mergedCallLogs,
                 mergedAppAccessLogs = mergedAppAccessLogs,
-                mergedCashSessions = mergedCashSessions
+                mergedCashSessions = mergedCashSessions,
+                updatedClothOptions = updatedClothOptions
             )
         }
     }

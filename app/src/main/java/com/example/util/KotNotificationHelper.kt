@@ -38,7 +38,7 @@ object KotNotificationHelper {
     private fun brandLogoBitmap(context: Context): Bitmap? {
         cachedLogoBitmap?.let { return it }
         return runCatching {
-            BitmapFactory.decodeResource(context.resources, R.drawable.kifaf_brand_logo)
+            BitmapFactory.decodeResource(context.resources, R.drawable.kifaf_logo_mark)
         }.getOrNull()?.also { cachedLogoBitmap = it }
     }
 
@@ -137,6 +137,7 @@ object KotNotificationHelper {
 
         return NotificationCompat.Builder(context, CHANNEL_MONITOR_ID)
             .setSmallIcon(R.drawable.ic_stat_kifaf)
+            .setLargeIcon(brandLogoBitmap(context))
             .setContentTitle("KIFAF Alerts Active (Lock Screen Ready)")
             .setContentText("Listening for new KOT orders, due alerts & intercom calls")
             .setColor(0xFFC59B27.toInt())

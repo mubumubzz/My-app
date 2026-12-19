@@ -74,6 +74,9 @@ interface AtelierDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAllProducts(list: List<ProductEntity>)
 
+    @Query("DELETE FROM products WHERE id = :id")
+    suspend fun deleteProductById(id: String)
+
     @Query("SELECT * FROM orders ORDER BY createdAtMillis DESC")
     fun observeOrders(): Flow<List<OrderEntity>>
 

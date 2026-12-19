@@ -3,10 +3,10 @@
 
     <style name="Theme.Kifaf.Starting" parent="Theme.SplashScreen">
         <item name="android:windowSplashScreenBackground">@color/splash_background</item>
-        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_splash_kifaf</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_splash_kifaf_mark</item>
         <item name="android:windowSplashScreenIconBackgroundColor">@color/splash_icon_bg</item>
         <item name="windowSplashScreenBackground">@color/splash_background</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_kifaf</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_kifaf_mark</item>
         <item name="windowSplashScreenIconBackgroundColor">@color/splash_icon_bg</item>
         <item name="postSplashScreenTheme">@style/Theme.MyApplication</item>
     </style>
@@ -14,7 +14,7 @@
     <style name="Theme.MyApplication" parent="android:Theme.DeviceDefault.NoActionBar">
         <item name="android:windowBackground">@color/splash_background</item>
         <item name="android:windowSplashScreenBackground">@color/splash_background</item>
-        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_splash_kifaf</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_splash_kifaf_mark</item>
         <item name="android:windowSplashScreenIconBackgroundColor">@color/splash_icon_bg</item>
     </style>
 </resources>

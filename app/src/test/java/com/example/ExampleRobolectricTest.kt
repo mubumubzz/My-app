@@ -336,4 +336,51 @@ class ExampleRobolectricTest {
       db.close()
     }
   }
+
+  @Test
+  fun `cloudEntityMetaStore tracks update timestamps and deleteProduct removes product`() = kotlinx.coroutines.runBlocking {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    context.getSharedPreferences("kifaf_cloud_entity_meta", Context.MODE_PRIVATE).edit().clear().commit()
+    val ts = com.example.util.CloudEntityMetaStore.markUpdated(context, "STAFF", "st_99", 12345L)
+    assertEquals(12345L, ts)
+    assertEquals(12345L, com.example.util.CloudEntityMetaStore.getUpdatedAt(context, "STAFF", "st_99"))
+    assertEquals("PRODUCT::P_10", com.example.util.CloudEntityMetaStore.keyFor("product", "p_10"))
+
+    val db = androidx.room.Room.inMemoryDatabaseBuilder(
+      context,
+      com.example.data.AppDatabase::class.java
+    ).allowMainThreadQueries().build()
+    try {
+      val dao = db.atelierDao()
+      dao.upsertProduct(
+        com.example.data.ProductEntity(
+          id = "p_test",
+          modelNumber = "KFF-999",
+          barcode = "890999999",
+          name = "Test Model",
+          fabric = "Nida",
+          categoryId = "cat_abayas",
+          sellPrice = 500.0,
+          buyCost = 200.0,
+          stock = 4
+        )
+      )
+      assertEquals(1, dao.getProductsOnce().size)
+      dao.deleteProductById("p_test")
+      assertEquals(0, dao.getProductsOnce().size)
+    } finally {
+      db.close()
+    }
+  }
+
+  @Test
+  fun `google apps script v2 asset is bundled and contains separate tabs`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val script = context.assets.open("google_apps_script_kifaf_v2.gs").bufferedReader(Charsets.UTF_8).use { it.readText() }
+    org.junit.Assert.assertTrue(script.contains("'Customers'"))
+    org.junit.Assert.assertTrue(script.contains("'Monthly Income'"))
+    org.junit.Assert.assertTrue(script.contains("'Products'"))
+    org.junit.Assert.assertTrue(script.contains("'Staff'"))
+    org.junit.Assert.assertTrue(script.contains("'migrateLegacySheet'"))
+  }
 }

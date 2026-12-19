@@ -92,6 +92,37 @@ object PdfShareGenerator {
         }
     }
 
+    /** Draws `[label] [DirhamSymbol] [amount]` right-aligned at [rightX] per official UAE guidelines. */
+    private fun drawDirhamRightAligned(
+        canvas: Canvas,
+        labelPrefix: String,
+        amount: Double,
+        rightX: Float,
+        topY: Float,
+        paint: TextPaint,
+        suffix: String = ""
+    ): Float {
+        val prevAlign = paint.textAlign
+        paint.textAlign = Paint.Align.LEFT
+        val amountStr = String.format(Locale.US, "%,.2f", amount) + suffix
+        val fm = paint.fontMetrics
+        val baseline = topY - fm.ascent
+        val symSize = paint.textSize * 0.90f
+        val symGap = symSize * 0.28f
+        val amtW = paint.measureText(amountStr)
+        val lblW = if (labelPrefix.isNotEmpty()) paint.measureText(labelPrefix) else 0f
+        val amtX = rightX - amtW
+        val symX = amtX - symGap - symSize
+        val symTop = baseline - symSize * 0.88f
+        if (labelPrefix.isNotEmpty()) {
+            canvas.drawText(labelPrefix, symX - lblW, baseline, paint)
+        }
+        UaeDirhamSymbol.drawOnCanvas(canvas, symX, symTop, symSize, paint.color)
+        canvas.drawText(amountStr, amtX, baseline, paint)
+        paint.textAlign = prevAlign
+        return (fm.descent - fm.ascent)
+    }
+
     private fun drawMultilineText(
         canvas: Canvas,
         text: String,
@@ -460,10 +491,13 @@ object PdfShareGenerator {
     ) {
         val c = cursor.canvas
         if (logo != null) {
-            val size = 46f
-            val left = (PAGE_W - size) / 2f
-            c.drawBitmap(logo, null, RectF(left, cursor.y, left + size, cursor.y + size), Paint(Paint.FILTER_BITMAP_FLAG))
-            cursor.y += size + 6f
+            val maxH = 104f
+            val ratio = (logo.width.toFloat() / logo.height.toFloat().coerceAtLeast(1f)).coerceIn(0.35f, 3.0f)
+            val drawW = (maxH * ratio).coerceAtMost(200f)
+            val drawH = drawW / ratio
+            val left = (PAGE_W - drawW) / 2f
+            c.drawBitmap(logo, null, RectF(left, cursor.y, left + drawW, cursor.y + drawH), Paint(Paint.FILTER_BITMAP_FLAG))
+            cursor.y += drawH + 8f
         }
         val title = "${shop.name} — ${shop.nameAr}"
         cursor.y += drawMultilineText(
@@ -551,7 +585,7 @@ object PdfShareGenerator {
         val thPaint = textPaint(10.5f, Color.parseColor("#0F172A"), bold = true)
         drawMultilineText(c, "Model & Description", MARGIN + 8f, cursor.y + 5f, 340, thPaint)
         drawMultilineText(c, "Qty", MARGIN + 355f, cursor.y + 5f, 55, thPaint, Layout.Alignment.ALIGN_CENTER)
-        drawMultilineText(c, "Price (AED)", MARGIN + 415f, cursor.y + 5f, 108, thPaint, Layout.Alignment.ALIGN_OPPOSITE)
+        drawMultilineText(c, "Price", MARGIN + 415f, cursor.y + 5f, 108, thPaint, Layout.Alignment.ALIGN_OPPOSITE)
         cursor.y += 22f
 
         val cellPaint = textPaint(10.5f, Color.parseColor("#0F172A"))
@@ -586,56 +620,34 @@ object PdfShareGenerator {
         cursor.y += 14f
         cursor.ensureSpace(120f)
         val totCanvas = cursor.canvas
+        val rightEdge = PAGE_W - MARGIN
         val rightColX = MARGIN + CONTENT_W * 0.45f
-        val rightColW = (CONTENT_W * 0.55f).toInt()
         val normalTot = textPaint(11f, Color.parseColor("#334155"))
-        cursor.y += drawMultilineText(
-            totCanvas,
-            "Order Total (Incl. 5% VAT): ${AtelierPrintManager.formatMoney(order.grossTotal)}\n" +
-                "Included 5% UAE VAT: ${AtelierPrintManager.formatMoney(order.vat)}\n" +
-                "Taxable Net (Excl. VAT): ${AtelierPrintManager.formatMoney(order.netTotal)}",
-            rightColX,
-            cursor.y,
-            rightColW,
-            normalTot,
-            Layout.Alignment.ALIGN_OPPOSITE
-        ) + 6f
-        totCanvas.drawLine(rightColX + 40f, cursor.y, PAGE_W - MARGIN, cursor.y, Paint().apply {
+        cursor.y += drawDirhamRightAligned(totCanvas, "Order Total (Incl. 5% VAT): ", order.grossTotal, rightEdge, cursor.y, normalTot) + 3f
+        cursor.y += drawDirhamRightAligned(totCanvas, "Included 5% UAE VAT: ", order.vat, rightEdge, cursor.y, normalTot) + 3f
+        cursor.y += drawDirhamRightAligned(totCanvas, "Taxable Net (Excl. VAT): ", order.netTotal, rightEdge, cursor.y, normalTot) + 7f
+        totCanvas.drawLine(rightColX + 40f, cursor.y, rightEdge, cursor.y, Paint().apply {
             color = Color.parseColor("#0F172A")
             strokeWidth = 1.2f
         })
         cursor.y += 6f
-        cursor.y += drawMultilineText(
+        cursor.y += drawDirhamRightAligned(
             totCanvas,
-            "Total Payable: ${AtelierPrintManager.formatMoney(order.grossTotal)}",
-            rightColX,
+            "Total Payable: ",
+            order.grossTotal,
+            rightEdge,
             cursor.y,
-            rightColW,
-            textPaint(13f, Color.parseColor("#0F172A"), bold = true),
-            Layout.Alignment.ALIGN_OPPOSITE
+            textPaint(13f, Color.parseColor("#0F172A"), bold = true)
         ) + 4f
-        cursor.y += drawMultilineText(
-            totCanvas,
-            "Advance Paid: ${AtelierPrintManager.formatMoney(order.advancePaid)}",
-            rightColX,
-            cursor.y,
-            rightColW,
-            normalTot,
-            Layout.Alignment.ALIGN_OPPOSITE
-        ) + 4f
-        cursor.y += drawMultilineText(
-            totCanvas,
-            "Balance Due: ${when {
-                isRefunded -> "0.00 AED (REFUNDED)"
-                isPaid -> "0.00 AED (FULLY PAID)"
-                else -> AtelierPrintManager.formatMoney(order.balanceDue)
-            }}",
-            rightColX,
-            cursor.y,
-            rightColW,
-            textPaint(13f, Color.parseColor(if (isPaid) "#047857" else "#DC2626"), bold = true),
-            Layout.Alignment.ALIGN_OPPOSITE
-        ) + 12f
+        cursor.y += drawDirhamRightAligned(totCanvas, "Advance Paid: ", order.advancePaid, rightEdge, cursor.y, normalTot) + 4f
+        val balPaintPdf = textPaint(13f, Color.parseColor(if (isPaid) "#047857" else "#DC2626"), bold = true)
+        val balSuffix = when {
+            isRefunded -> " (REFUNDED)"
+            isPaid -> " (FULLY PAID)"
+            else -> ""
+        }
+        val balVal = if (isRefunded || isPaid) 0.0 else order.balanceDue
+        cursor.y += drawDirhamRightAligned(totCanvas, "Balance Due: ", balVal, rightEdge, cursor.y, balPaintPdf, suffix = balSuffix) + 12f
 
         if (isRefunded) {
             drawPaidSeal(
@@ -683,7 +695,7 @@ object PdfShareGenerator {
             textPaint(10f, Color.parseColor("#0F172A"), bold = true),
             Layout.Alignment.ALIGN_CENTER
         )
-        val qrSize = 84f
+        val qrSize = 108f
         val qrLeft = PAGE_W - MARGIN - qrSize
         val bespokeQrUrl = QrCodeGenerator.buildBespokeBillQrUrl(shop, order, abayas)
         QrCodeGenerator.drawOnCanvas(fc, bespokeQrUrl, qrLeft, footerTop, qrSize)
@@ -709,10 +721,14 @@ object PdfShareGenerator {
         cursor.startNewPage()
         fun drawKotHeader() {
             val c = cursor.canvas
-            if (logo != null) {
-                c.drawBitmap(logo, null, RectF(MARGIN, cursor.y, MARGIN + 38f, cursor.y + 38f), Paint(Paint.FILTER_BITMAP_FLAG))
-            }
-            val titleX = if (logo != null) MARGIN + 46f else MARGIN
+            val titleX = if (logo != null) {
+                val maxH = 60f
+                val ratio = (logo.width.toFloat() / logo.height.toFloat().coerceAtLeast(1f)).coerceIn(0.35f, 2.5f)
+                val drawW = (maxH * ratio).coerceAtMost(100f)
+                val drawH = drawW / ratio
+                c.drawBitmap(logo, null, RectF(MARGIN, cursor.y, MARGIN + drawW, cursor.y + drawH), Paint(Paint.FILTER_BITMAP_FLAG))
+                MARGIN + drawW + 10f
+            } else MARGIN
             drawMultilineText(
                 c,
                 "${shop.name} — CUTTING MASTER GATE PASS",
@@ -846,15 +862,20 @@ object PdfShareGenerator {
                 (innerW * 0.60f).toInt(),
                 textPaint(10.5f, Color.parseColor("#0F172A"), bold = true)
             )
-            drawMultilineText(
-                c,
-                "${ab.assignedTailor} | Wage: ${ab.tailorPieceRate.toInt()} AED",
-                MARGIN + 14f + innerW * 0.60f,
-                cy + 5f,
-                (innerW * 0.40f - 8f).toInt(),
-                textPaint(10.5f, Color.parseColor("#0F172A"), bold = true),
-                Layout.Alignment.ALIGN_OPPOSITE
-            )
+            val wagePaint = textPaint(10.5f, Color.parseColor("#0F172A"), bold = true)
+            val wageAmt = "${ab.tailorPieceRate.toInt()}"
+            val wagePrefix = "${ab.assignedTailor} | Wage: "
+            val rightWageX = PAGE_W - MARGIN - 14f
+            val wageAmtW = wagePaint.measureText(wageAmt)
+            val wageSymSize = wagePaint.textSize * 0.90f
+            val wageGap = wageSymSize * 0.28f
+            val wagePrefixW = wagePaint.measureText(wagePrefix)
+            val wageAmtX = rightWageX - wageAmtW
+            val wageSymX = wageAmtX - wageGap - wageSymSize
+            val wageBaseY = cy + 5f - wagePaint.ascent()
+            c.drawText(wagePrefix, wageSymX - wagePrefixW, wageBaseY, wagePaint)
+            UaeDirhamSymbol.drawOnCanvas(c, wageSymX, cy + 5f + wagePaint.textSize * 0.10f, wageSymSize, Color.parseColor("#0F172A"))
+            c.drawText(wageAmt, wageAmtX, wageBaseY, wagePaint)
             cy += 28f
 
             // Exact 9-Column UAE Measurement Grid (1-8 + Blank Box)
@@ -989,10 +1010,10 @@ object PdfShareGenerator {
         val lblPaint = textPaint(11.5f, Color.parseColor("#1E293B"))
         val valPaint = textPaint(11.5f, Color.parseColor("#0F172A"), bold = true)
         drawMultilineText(c, "Gross Total (Inc. 5% VAT):", MARGIN + 14f, by, 260, lblPaint)
-        drawMultilineText(c, AtelierPrintManager.formatMoney(order.grossTotal), MARGIN + 275f, by, (CONTENT_W - 290f).toInt(), valPaint, Layout.Alignment.ALIGN_OPPOSITE)
+        drawDirhamRightAligned(c, "", order.grossTotal, PAGE_W - MARGIN - 15f, by, valPaint)
         by += 20f
         drawMultilineText(c, "Advance Collected:", MARGIN + 14f, by, 260, lblPaint)
-        drawMultilineText(c, AtelierPrintManager.formatMoney(order.advancePaid), MARGIN + 275f, by, (CONTENT_W - 290f).toInt(), valPaint, Layout.Alignment.ALIGN_OPPOSITE)
+        drawDirhamRightAligned(c, "", order.advancePaid, PAGE_W - MARGIN - 15f, by, valPaint)
         by += 20f
         val dash = Paint().apply {
             color = Color.parseColor("#64748B")
@@ -1003,18 +1024,18 @@ object PdfShareGenerator {
         by += 10f
         val balPaint = textPaint(14f, strokeColor, bold = true)
         drawMultilineText(c, "BALANCE TO COLLECT:", MARGIN + 14f, by, 240, balPaint)
-        drawMultilineText(
+        drawDirhamRightAligned(
             c,
-            when {
-                isRefunded -> "0.00 AED (REFUNDED)"
-                isPaid -> "0.00 AED (PAID)"
-                else -> AtelierPrintManager.formatMoney(order.balanceDue)
-            },
-            MARGIN + 255f,
+            "",
+            if (isRefunded || isPaid) 0.0 else order.balanceDue,
+            PAGE_W - MARGIN - 15f,
             by,
-            (CONTENT_W - 270f).toInt(),
             balPaint,
-            Layout.Alignment.ALIGN_OPPOSITE
+            suffix = when {
+                isRefunded -> " (REFUNDED)"
+                isPaid -> " (PAID)"
+                else -> ""
+            }
         )
 
         cursor.y += 140f
@@ -1068,7 +1089,7 @@ object PdfShareGenerator {
             textPaint(10f, Color.parseColor("#0F172A"), bold = true),
             Layout.Alignment.ALIGN_CENTER
         )
-        val qrSize = 84f
+        val qrSize = 108f
         val qrLeft = PAGE_W - MARGIN - qrSize
         val bespokeQrUrl = QrCodeGenerator.buildBespokeBillQrUrl(shop, order, abayas)
         QrCodeGenerator.drawOnCanvas(fc, bespokeQrUrl, qrLeft, footerTop, qrSize)
@@ -1116,7 +1137,7 @@ object PdfShareGenerator {
         val th = textPaint(10.5f, Color.parseColor("#0F172A"), bold = true)
         drawMultilineText(c, "Item", MARGIN + 8f, cursor.y + 5f, 340, th)
         drawMultilineText(c, "Qty", MARGIN + 355f, cursor.y + 5f, 55, th, Layout.Alignment.ALIGN_CENTER)
-        drawMultilineText(c, "Total (AED)", MARGIN + 415f, cursor.y + 5f, 108, th, Layout.Alignment.ALIGN_OPPOSITE)
+        drawMultilineText(c, "Total", MARGIN + 415f, cursor.y + 5f, 108, th, Layout.Alignment.ALIGN_OPPOSITE)
         cursor.y += 22f
 
         val rowPaint = textPaint(10.5f, Color.parseColor("#0F172A"))
@@ -1141,28 +1162,18 @@ object PdfShareGenerator {
         cursor.y += 14f
         cursor.ensureSpace(190f)
         val rc = cursor.canvas
-        val rightColX = MARGIN + CONTENT_W * 0.45f
-        val rightColW = (CONTENT_W * 0.55f).toInt()
-        cursor.y += drawMultilineText(
-            rc,
-            "Taxable Net (Excl. VAT): ${AtelierPrintManager.formatMoney(sale.subtotal)}\n" +
-                "Included UAE 5% VAT: ${AtelierPrintManager.formatMoney(sale.vat)}",
-            rightColX,
-            cursor.y,
-            rightColW,
-            textPaint(11f, Color.parseColor("#334155")),
-            Layout.Alignment.ALIGN_OPPOSITE
-        ) + 6f
+        val rcRightEdge = PAGE_W - MARGIN
+        val posSubPaint = textPaint(11f, Color.parseColor("#334155"))
+        cursor.y += drawDirhamRightAligned(rc, "Taxable Net (Excl. VAT): ", sale.subtotal, rcRightEdge, cursor.y, posSubPaint) + 3f
+        cursor.y += drawDirhamRightAligned(rc, "Included UAE 5% VAT: ", sale.vat, rcRightEdge, cursor.y, posSubPaint) + 7f
         val isSaleRefunded = sale.status.equals("Refunded", ignoreCase = true)
-        cursor.y += drawMultilineText(
+        cursor.y += drawDirhamRightAligned(
             rc,
-            if (isSaleRefunded) "TOTAL (REFUNDED): ${AtelierPrintManager.formatMoney(sale.grossTotal)}"
-            else "TOTAL (INCL. 5% VAT): ${AtelierPrintManager.formatMoney(sale.grossTotal)}",
-            rightColX,
+            if (isSaleRefunded) "TOTAL (REFUNDED): " else "TOTAL (INCL. 5% VAT): ",
+            sale.grossTotal,
+            rcRightEdge,
             cursor.y,
-            rightColW,
-            textPaint(14f, Color.parseColor(if (isSaleRefunded) "#DC2626" else "#047857"), bold = true),
-            Layout.Alignment.ALIGN_OPPOSITE
+            textPaint(14f, Color.parseColor(if (isSaleRefunded) "#DC2626" else "#047857"), bold = true)
         ) + 14f
         cursor.y += drawMultilineText(
             rc,
@@ -1201,7 +1212,7 @@ object PdfShareGenerator {
             textPaint(10f, Color.parseColor("#0F172A"), bold = true),
             Layout.Alignment.ALIGN_CENTER
         ) + 10f
-        val qrSize = 84f
+        val qrSize = 112f
         val qrLeft = (PAGE_W - qrSize) / 2f
         val posQrUrl = QrCodeGenerator.buildPosBillQrUrl(shop, sale, items)
         QrCodeGenerator.drawOnCanvas(rc, posQrUrl, qrLeft, cursor.y, qrSize)
@@ -1308,7 +1319,7 @@ object PdfShareGenerator {
             cursor.y += 22f
         }
 
-        drawSummaryRow("Summary Category", "Count", "Net (AED)", "5% VAT", "Total (AED)", headerBg, bold = true)
+        drawSummaryRow("Summary Category", "Count", "Net", "5% VAT", "Total", headerBg, bold = true)
         drawSummaryRow(
             "Bespoke Tailoring Orders",
             monthOrders.size.toString(),
@@ -1348,7 +1359,7 @@ object PdfShareGenerator {
             "",
             "",
             "",
-            AtelierPrintManager.formatMoney(netVatPayable),
+            String.format(Locale.US, "%,.2f", netVatPayable),
             goldBg,
             bold = true,
             textColor = Color.parseColor("#9A742E")
@@ -1358,7 +1369,7 @@ object PdfShareGenerator {
             "",
             "",
             "",
-            AtelierPrintManager.formatMoney(netProfit),
+            String.format(Locale.US, "%,.2f", netProfit),
             headerBg,
             bold = true,
             textColor = Color.parseColor(if (netProfit >= 0) "#047857" else "#DC2626")
@@ -1383,7 +1394,7 @@ object PdfShareGenerator {
 
         // Bespoke Orders Section
         drawSectionTitle("Bespoke Orders (${monthOrders.size})")
-        drawSummaryRow("Invoice # • Customer", "Status", "Net (AED)", "5% VAT", "Gross (AED)", headerBg, bold = true)
+        drawSummaryRow("Invoice # • Customer", "Status", "Net", "5% VAT", "Gross", headerBg, bold = true)
         if (monthOrders.isEmpty()) {
             drawSummaryRow("No bespoke orders in this month", "-", "-", "-", "-")
         } else {
@@ -1391,9 +1402,9 @@ object PdfShareGenerator {
                 drawSummaryRow(
                     "#${o.invoiceNo} • ${o.customerName}",
                     o.status.take(10),
-                    String.format(Locale.US, "%.2f", o.netTotal),
-                    String.format(Locale.US, "%.2f", o.vat),
-                    String.format(Locale.US, "%.2f", o.grossTotal)
+                    String.format(Locale.US, "%,.2f", o.netTotal),
+                    String.format(Locale.US, "%,.2f", o.vat),
+                    String.format(Locale.US, "%,.2f", o.grossTotal)
                 )
             }
         }
@@ -1401,7 +1412,7 @@ object PdfShareGenerator {
 
         // POS Retail Sales Section
         drawSectionTitle("POS Retail Sales (${monthSales.size})")
-        drawSummaryRow("Receipt # • Cashier", "Pay", "Net (AED)", "5% VAT", "Gross (AED)", headerBg, bold = true)
+        drawSummaryRow("Receipt # • Cashier", "Pay", "Net", "5% VAT", "Gross", headerBg, bold = true)
         if (monthSales.isEmpty()) {
             drawSummaryRow("No POS retail sales in this month", "-", "-", "-", "-")
         } else {
@@ -1409,9 +1420,9 @@ object PdfShareGenerator {
                 drawSummaryRow(
                     "${r.receiptNo} • ${r.staff}",
                     r.paymentMode.take(10),
-                    String.format(Locale.US, "%.2f", r.subtotal),
-                    String.format(Locale.US, "%.2f", r.vat),
-                    String.format(Locale.US, "%.2f", r.grossTotal)
+                    String.format(Locale.US, "%,.2f", r.subtotal),
+                    String.format(Locale.US, "%,.2f", r.vat),
+                    String.format(Locale.US, "%,.2f", r.grossTotal)
                 )
             }
         }
@@ -1419,7 +1430,7 @@ object PdfShareGenerator {
 
         // Expenses Section
         drawSectionTitle("Recorded Expenses (${monthExpenses.size})")
-        drawSummaryRow("Title • Category", "Pay", "Net (AED)", "In VAT", "Total (AED)", headerBg, bold = true)
+        drawSummaryRow("Title • Category", "Pay", "Net", "In VAT", "Total", headerBg, bold = true)
         if (monthExpenses.isEmpty()) {
             drawSummaryRow("No expenses recorded in this month", "-", "-", "-", "-")
         } else {
@@ -1427,9 +1438,9 @@ object PdfShareGenerator {
                 drawSummaryRow(
                     "${e.title} (${e.category})",
                     e.paymentMode.take(10),
-                    String.format(Locale.US, "%.2f", e.amount - e.vatAmount),
-                    String.format(Locale.US, "%.2f", e.vatAmount),
-                    String.format(Locale.US, "%.2f", e.amount)
+                    String.format(Locale.US, "%,.2f", e.amount - e.vatAmount),
+                    String.format(Locale.US, "%,.2f", e.vatAmount),
+                    String.format(Locale.US, "%,.2f", e.amount)
                 )
             }
         }
@@ -1438,7 +1449,7 @@ object PdfShareGenerator {
         // Cash vs Card & Bank Transfer Section
         val payReport = PaymentBreakdownCalculator.forMonth(context, yearMonth, monthOrders, monthSales, monthExpenses)
         drawSectionTitle("Monthly Cash vs Card & Bank Collections")
-        drawSummaryRow("Payment Mode", "Records", "Inflow", "Expenses", "Net (AED)", headerBg, bold = true)
+        drawSummaryRow("Payment Mode", "Records", "Inflow", "Expenses", "Net", headerBg, bold = true)
         drawSummaryRow(
             "Cash",
             "-",

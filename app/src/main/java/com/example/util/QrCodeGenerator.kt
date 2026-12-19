@@ -12,6 +12,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import com.example.data.BespokeAbayaItem
+import com.example.data.DEFAULT_WEBHOOK_URL
 import com.example.data.OrderEntity
 import com.example.data.OrderStatus
 import com.example.data.RetailCartItem
@@ -45,7 +46,18 @@ data class ScannedBillPdfData(
 )
 
 object QrCodeGenerator {
-    const val HOSTED_APP_URL = "https://ais-pre-v4rgxmukhbtgkpkjeiaohr-1033816176095.europe-west2.run.app"
+    const val HOSTED_APP_URL = DEFAULT_WEBHOOK_URL
+
+    private fun resolveViewerBaseUrl(shop: ShopSettingsEntity): String {
+        val candidate = shop.webhookUrl.trim()
+        return if (candidate.startsWith("https://", ignoreCase = true) ||
+            candidate.startsWith("http://", ignoreCase = true)
+        ) {
+            candidate.substringBefore("?").substringBefore("#").trimEnd('/')
+        } else {
+            DEFAULT_WEBHOOK_URL
+        }
+    }
 
     fun encodeMatrix(content: String): QrMatrix? {
         if (content.isBlank()) return null
@@ -53,7 +65,7 @@ object QrCodeGenerator {
             val hints = mapOf(
                 EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.L,
                 EncodeHintType.CHARACTER_SET to "UTF-8",
-                EncodeHintType.MARGIN to 1
+                EncodeHintType.MARGIN to 2
             )
             val bitMatrix = QRCodeWriter().encode(content, BarcodeFormat.QR_CODE, 0, 0, hints)
             val w = bitMatrix.width
@@ -145,11 +157,11 @@ object QrCodeGenerator {
         val rawSum = items.sumOf { it.price * it.qty }
         val unitScale = if (rawSum > 0.0 && abs(sale.grossTotal - rawSum) > 0.1 && abs(sale.subtotal - rawSum) <= 0.25) 1.05 else 1.0
         val itemArray = JSONArray()
-        items.take(8).forEach { it ->
+        items.take(6).forEach { it ->
             val lineTotal = kotlin.math.round(it.price * unitScale * it.qty * 100.0) / 100.0
             val label = buildString {
-                append(it.name.take(28))
-                if (it.modelNumber.isNotBlank()) append(" (${it.modelNumber.take(14)})")
+                append(it.name.take(20))
+                if (it.modelNumber.isNotBlank()) append(" (${it.modelNumber.take(10)})")
             }
             itemArray.put(JSONArray().apply {
                 put(label)
@@ -157,9 +169,9 @@ object QrCodeGenerator {
                 put(lineTotal)
             })
         }
-        if (items.size > 8) {
+        if (items.size > 6) {
             itemArray.put(JSONArray().apply {
-                put("+${items.size - 8} more item(s)")
+                put("+${items.size - 6} more")
                 put(1)
                 put(0.0)
             })
@@ -167,13 +179,13 @@ object QrCodeGenerator {
         val json = JSONObject().apply {
             put("v", 1)
             put("t", "POS")
-            put("sh", shop.name.take(32))
-            put("ph", shop.phone.take(20))
-            put("trn", shop.trn.take(24))
+            put("sh", shop.name.take(28))
+            put("ph", shop.phone.take(18))
+            put("trn", shop.trn.take(20))
             put("no", sale.receiptNo)
             put("dt", AtelierPrintManager.formatDateTime(sale.dateIso, sale.createdAtMillis))
-            put("st", sale.staff.take(20))
-            put("pm", sale.paymentMode.take(20))
+            put("st", sale.staff.take(16))
+            put("pm", sale.paymentMode.take(16))
             put("nt", String.format(Locale.US, "%.2f", sale.subtotal))
             put("vt", String.format(Locale.US, "%.2f", sale.vat))
             put("gt", String.format(Locale.US, "%.2f", sale.grossTotal))
@@ -181,7 +193,7 @@ object QrCodeGenerator {
             put("it", itemArray)
         }
         val encoded = "j." + encodeUrlSafeBase64(json.toString().toByteArray(StandardCharsets.UTF_8))
-        return "$HOSTED_APP_URL/#billpdf=$encoded"
+        return "${resolveViewerBaseUrl(shop)}?billpdf=$encoded"
     }
 
     fun buildBespokeBillQrUrl(
@@ -192,18 +204,18 @@ object QrCodeGenerator {
         val rawSum = abayas.sumOf { it.price }
         val rowScale = if (rawSum > 0.0 && abs(rawSum - order.netTotal) < 0.5 && abs(order.grossTotal - rawSum) > 0.5) 1.05 else 1.0
         val itemArray = JSONArray()
-        abayas.take(8).forEachIndexed { idx, ab ->
+        abayas.take(6).forEachIndexed { idx, ab ->
             val piecePrice = kotlin.math.round(ab.price * rowScale * 100.0) / 100.0
-            val label = "#${idx + 1} ${ab.modelNumber.ifBlank { "Custom" }} (${ab.fabric.ifBlank { "Abaya" }})".take(36)
+            val label = "#${idx + 1} ${ab.modelNumber.ifBlank { "Custom" }} (${ab.fabric.ifBlank { "Abaya" }})".take(26)
             itemArray.put(JSONArray().apply {
                 put(label)
                 put(1)
                 put(piecePrice)
             })
         }
-        if (abayas.size > 8) {
+        if (abayas.size > 6) {
             itemArray.put(JSONArray().apply {
-                put("+${abayas.size - 8} more piece(s)")
+                put("+${abayas.size - 6} more")
                 put(1)
                 put(0.0)
             })
@@ -211,15 +223,15 @@ object QrCodeGenerator {
         val json = JSONObject().apply {
             put("v", 1)
             put("t", "BESPOKE")
-            put("sh", shop.name.take(32))
-            put("ph", shop.phone.take(20))
-            put("trn", shop.trn.take(24))
+            put("sh", shop.name.take(28))
+            put("ph", shop.phone.take(18))
+            put("trn", shop.trn.take(20))
             put("no", order.invoiceNo)
             put("dt", AtelierPrintManager.formatDateTime(order.dateIso, order.createdAtMillis))
-            put("du", order.deliveryDate.take(16))
-            put("cu", order.customerName.take(28))
-            put("cm", order.mobile.take(20))
-            put("st", order.staff.take(20))
+            put("du", order.deliveryDate.take(14))
+            put("cu", order.customerName.take(22))
+            put("cm", order.mobile.take(18))
+            put("st", order.staff.take(16))
             put("nt", String.format(Locale.US, "%.2f", order.netTotal))
             put("vt", String.format(Locale.US, "%.2f", order.vat))
             put("gt", String.format(Locale.US, "%.2f", order.grossTotal))
@@ -236,16 +248,19 @@ object QrCodeGenerator {
             put("it", itemArray)
         }
         val encoded = "j." + encodeUrlSafeBase64(json.toString().toByteArray(StandardCharsets.UTF_8))
-        return "$HOSTED_APP_URL/#billpdf=$encoded"
+        return "${resolveViewerBaseUrl(shop)}?billpdf=$encoded"
     }
 
     fun parseBillScan(raw: String): ScannedBillPdfData? {
-        val clean = raw.trim()
+        val clean = raw.trim().trim('*').trim()
         if (clean.isEmpty()) return null
 
-        val markerIdx = clean.indexOf("#billpdf=")
-        if (markerIdx >= 0) {
-            val token = clean.substring(markerIdx + "#billpdf=".length).substringBefore("&").trim()
+        val marker = listOf("#billpdf=", "?billpdf=", "&billpdf=").firstOrNull { clean.contains(it) }
+        if (marker != null) {
+            val token = clean.substring(clean.indexOf(marker) + marker.length)
+                .substringBefore("&")
+                .substringBefore("#")
+                .trim()
             if (token.startsWith("j.")) {
                 val decoded = runCatching {
                     val bytes = decodeUrlSafeBase64(token.removePrefix("j."))
@@ -285,7 +300,21 @@ object QrCodeGenerator {
             }
         }
 
-        val upper = clean.removePrefix("#").trim().uppercase()
+        val billParamMarker = listOf("?bill=", "&bill=").firstOrNull { clean.contains(it) }
+        val extractedBill = if (billParamMarker != null) {
+            runCatching {
+                java.net.URLDecoder.decode(
+                    clean.substring(clean.indexOf(billParamMarker) + billParamMarker.length)
+                        .substringBefore("&")
+                        .substringBefore("#"),
+                    "UTF-8"
+                ).trim()
+            }.getOrDefault(clean)
+        } else {
+            clean
+        }
+
+        val upper = extractedBill.removePrefix("#").trim().uppercase()
         if (upper.startsWith("POS-") || upper.startsWith("POS")) {
             val normalized = if (upper.startsWith("POS-")) upper else "POS-${upper.removePrefix("POS")}"
             return ScannedBillPdfData(billNo = normalized, billType = "POS", isFromQrPayload = false)

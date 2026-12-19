@@ -99,6 +99,7 @@ import com.example.data.RetailCartItem
 import com.example.data.RetailSaleEntity
 import com.example.data.ShopSettingsEntity
 import com.example.ui.modals.BarcodeScannerDialog
+import com.example.util.UaeDirhamAmountText
 import com.example.ui.theme.AmberHighlight
 import com.example.ui.theme.AmberSoft
 import com.example.ui.theme.AtelierBlue
@@ -925,15 +926,15 @@ fun PosReceiptDialog(
                             AsyncImage(
                                 model = receiptLogoFile,
                                 contentDescription = shop.name,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.size(44.dp).clip(RoundedCornerShape(8.dp))
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier.height(86.dp).widthIn(max = 180.dp)
                             )
                         } else {
                             Image(
                                 painter = painterResource(id = R.drawable.kifaf_brand_logo),
                                 contentDescription = shop.name,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.size(44.dp).clip(RoundedCornerShape(8.dp))
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier.height(86.dp).widthIn(max = 180.dp)
                             )
                         }
                         Spacer(modifier = Modifier.height(6.dp))
@@ -958,18 +959,18 @@ fun PosReceiptDialog(
                     }
 
                     HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text("Taxable Net (Excl. VAT):", fontFamily = FontFamily.Monospace, fontSize = 11.sp)
-                        Text(AtelierPrintManager.formatMoney(sale.subtotal), fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+                        UaeDirhamAmountText(amount = sale.subtotal, color = NavyObsidian, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
                     }
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text("Incl. UAE 5% VAT:", fontFamily = FontFamily.Monospace, fontSize = 11.sp)
-                        Text(AtelierPrintManager.formatMoney(sale.vat), fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+                        UaeDirhamAmountText(amount = sale.vat, color = NavyObsidian, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
                     }
                     Spacer(modifier = Modifier.height(4.dp))
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text("TOTAL (INCL. VAT):", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Black, fontSize = 14.sp)
-                        Text(AtelierPrintManager.formatMoney(sale.grossTotal), fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Black, fontSize = 14.sp)
+                        UaeDirhamAmountText(amount = sale.grossTotal, color = NavyObsidian, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Black, fontSize = 14.sp)
                     }
                     if (sale.status.equals("Refunded", ignoreCase = true)) {
                         Spacer(modifier = Modifier.height(8.dp))
@@ -980,8 +981,9 @@ fun PosReceiptDialog(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(modifier = Modifier.padding(8.dp)) {
-                                Text(
-                                    "REFUNDED BILL (${AtelierPrintManager.formatMoney(sale.refundAmount.takeIf { it > 0 } ?: sale.grossTotal)})",
+                                UaeDirhamAmountText(
+                                    amount = sale.refundAmount.takeIf { it > 0 } ?: sale.grossTotal,
+                                    prefix = "REFUNDED BILL: ",
                                     fontWeight = FontWeight.Black,
                                     fontSize = 11.5.sp,
                                     color = CrimsonError

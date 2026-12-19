@@ -58,6 +58,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -146,58 +147,55 @@ fun PinLoginScreen(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 // Header
-                Row(
+                Column(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    val logoFile = shop.logoPath.takeIf { it.isNotBlank() }?.let { File(it) }?.takeIf { it.exists() }
+                    val fallbackPainter = painterResource(id = R.drawable.kifaf_brand_logo)
+                    Box(
+                        modifier = Modifier
+                            .widthIn(min = 128.dp, max = 210.dp)
+                            .height(108.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(PureWhite)
+                            .border(1.5.dp, BurnishedGold, RoundedCornerShape(16.dp))
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(56.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(BrandCreamBg)
-                                .border(1.5.dp, BurnishedGold, RoundedCornerShape(12.dp)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            val logoFile = shop.logoPath.takeIf { it.isNotBlank() }?.let { File(it) }?.takeIf { it.exists() }
-                            val fallbackPainter = painterResource(id = R.drawable.kifaf_brand_logo)
-                            if (logoFile != null) {
-                                AsyncImage(
-                                    model = logoFile,
-                                    contentDescription = shop.name,
-                                    placeholder = fallbackPainter,
-                                    error = fallbackPainter,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            } else {
-                                Image(
-                                    painter = fallbackPainter,
-                                    contentDescription = shop.name,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            }
-                        }
-                        Column {
-                            Text(
-                                text = shop.name,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = kc.textPrimary,
-                                fontWeight = FontWeight.Black
+                        if (logoFile != null) {
+                            AsyncImage(
+                                model = logoFile,
+                                contentDescription = shop.name,
+                                placeholder = fallbackPainter,
+                                error = fallbackPainter,
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier.fillMaxSize()
                             )
-                            Text(
-                                text = "${shop.nameAr} • Staff PIN Login",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = kc.goldText,
-                                fontWeight = FontWeight.Bold
+                        } else {
+                            Image(
+                                painter = fallbackPainter,
+                                contentDescription = shop.name,
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier.fillMaxSize()
                             )
                         }
                     }
+                    Text(
+                        text = shop.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = kc.textPrimary,
+                        fontWeight = FontWeight.Black,
+                        textAlign = TextAlign.Center
+                    )
+                    Text(
+                        text = "${shop.nameAr} • Staff PIN Login",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = kc.goldText,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center
+                    )
                 }
 
                 if (lastOpenedRecord != null) {

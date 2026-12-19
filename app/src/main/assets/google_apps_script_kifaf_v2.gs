@@ -767,8 +767,99 @@ function readTableObjects(name, mapper) {
   return vals.map(mapper).filter(Boolean);
 }
 
+function escHtml_(v) {
+  return String(v == null ? '' : v)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+function renderDigitalBillHtml_(data) {
+  var isPos = String(data.t || '').toUpperCase() === 'POS';
+  var badge = isPos ? 'SIMPLIFIED TAX INVOICE' : 'CUSTOMER COPY — UAE 5% TAX INVOICE';
+  var status = String(data.ss || '');
+  var isRefunded = status.toLowerCase() === 'refunded';
+  var isPaid = !isRefunded && (status.toLowerCase() === 'paid' || status.toLowerCase() === 'delivered' || Number(data.bl) <= 0.01);
+  var items = Array.isArray(data.it) ? data.it : [];
+  var rowsHtml = items.length
+    ? items.map(function (row) {
+        var lbl = escHtml_(row[0] || '');
+        var qty = escHtml_(row[1] == null ? 1 : row[1]);
+        var amt = num(row[2], 0).toFixed(2);
+        return '<tr style="border-top:1px solid #e2e8f0;"><td style="padding:8px 6px;">' + lbl + '</td><td style="padding:8px 6px;text-align:center;">' + qty + '</td><td style="padding:8px 6px;text-align:right;font-weight:700;">' + amt + '</td></tr>';
+      }).join('')
+    : '<tr><td colspan="3" style="padding:10px;text-align:center;color:#64748b;">Bill Summary</td></tr>';
+  var sealHtml = (isRefunded || isPaid)
+    ? '<div style="position:absolute;top:16px;right:14px;transform:rotate(-12deg);border:3px double #dc2626;border-radius:8px;padding:4px 12px;text-align:center;background:rgba(254,242,242,0.92);">'
+        + '<div style="font-size:15px;font-weight:900;color:#dc2626;letter-spacing:2px;">' + (isRefunded ? 'REFUNDED' : 'PAID') + '</div>'
+        + '<div style="font-size:11px;font-weight:800;color:#dc2626;">' + (isRefunded ? 'تم الاسترجاع' : 'مدفوع بالكامل') + '</div>'
+        + '</div>'
+    : '';
+  var dirhamSvg_ = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" style="width:0.88em;height:0.88em;display:inline-block;vertical-align:-0.08em;flex-shrink:0;margin-right:0.28em;" fill="currentColor" role="img" aria-label="Dirhams"><path fill-rule="evenodd" d="M3.9 2.6H11.5C16.95 2.6 20.65 6.45 20.65 12C20.65 17.55 16.95 21.4 11.5 21.4H3.9V19.65H5.25V4.35H3.9Z M8.65 5.25V18.75H11.25C15.15 18.75 17.35 16.05 17.35 12C17.35 7.95 15.15 5.25 11.25 5.25Z"/><path d="M1.5 8.55H22.15L21.65 10.65H1.95Z"/><path d="M1.5 13.35H22.15L21.65 15.45H1.95Z"/></svg>';
+  function dMoney_(val) {
+    var clean = String(val == null ? '0.00' : val);
+    return '<span style="display:inline-flex;align-items:baseline;white-space:nowrap;font-variant-numeric:tabular-nums;">' + dirhamSvg_ + '<span>' + escHtml_(clean) + '</span></span>';
+  }
+  var extraTotals = '';
+  if (data.ad !== undefined) extraTotals += '<div class="row"><span>Advance Paid</span><b>' + dMoney_(data.ad) + '</b></div>';
+  if (data.bl !== undefined) extraTotals += '<div class="row" style="font-size:15px;color:' + (isPaid ? '#047857' : '#dc2626') + ';"><span>Balance Due</span><b>' + dMoney_(data.bl) + '</b></div>';
+  return '<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+    + '<title>' + escHtml_(data.sh || 'KIFAF COUTURE') + ' — Bill #' + escHtml_(data.no || '') + '</title>'
+    + '<style>'
+    + '*{box-sizing:border-box}body{margin:0;padding:16px;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;background:#f1f5f9;color:#0f172a}'
+    + '.card{max-width:520px;margin:0 auto;background:#fff;border:1.5px solid #cbd5e1;border-radius:12px;padding:20px;position:relative;box-shadow:0 6px 24px rgba(15,23,42,.08)}'
+    + '.hdr{text-align:center;border-bottom:2px solid #0f172a;padding-bottom:12px;margin-bottom:14px}'
+    + '.badge{display:inline-block;background:#0f172a;color:#fff;font-size:11px;font-weight:800;padding:4px 12px;border-radius:5px;margin-top:8px;letter-spacing:.4px}'
+    + '.meta{font-size:13px;line-height:1.65;margin-bottom:12px}'
+    + 'table{width:100%;border-collapse:collapse;font-size:13px;border:1px solid #cbd5e1;margin-bottom:12px}'
+    + 'th{background:#f8fafc;padding:8px 6px;text-align:left;font-size:12px}'
+    + '.tot{border-top:2px solid #0f172a;padding-top:10px;font-size:13.5px;line-height:1.8}'
+    + '.row{display:flex;justify-content:space-between;align-items:baseline}'
+    + '.grand{font-size:16px;font-weight:900;margin:4px 0;padding-top:4px;border-top:1px dashed #94a3b8}'
+    + '.actions{max-width:520px;margin:14px auto 0;text-align:center}'
+    + '.btn{background:#0f172a;color:#f5d58c;border:none;border-radius:10px;padding:12px 24px;font-size:14px;font-weight:800;cursor:pointer;width:100%}'
+    + '@media print{body{background:#fff;padding:0}.card{border:none;box-shadow:none;max-width:100%}.actions{display:none}}'
+    + '</style></head><body>'
+    + '<div class="card">' + sealHtml
+    + '<div class="hdr">'
+    + '<h1 style="margin:0;font-size:21px;font-weight:900;letter-spacing:.6px;">' + escHtml_(data.sh || 'KIFAF COUTURE') + '</h1>'
+    + '<div style="font-size:12px;color:#475569;margin-top:3px;">' + (data.ph ? 'Tel: ' + escHtml_(data.ph) : '') + (data.trn ? ' | TRN: ' + escHtml_(data.trn) : '') + '</div>'
+    + '<div class="badge">' + badge + ' #' + escHtml_(data.no || '-') + '</div>'
+    + '</div>'
+    + '<div class="meta">'
+    + (data.dt ? '<div><b>Bill Date:</b> ' + escHtml_(data.dt) + '</div>' : '')
+    + (data.cu ? '<div><b>Customer:</b> ' + escHtml_(data.cu) + (data.cm ? ' • ' + escHtml_(data.cm) : '') + '</div>' : '')
+    + (data.du ? '<div><b>Due Date:</b> ' + escHtml_(data.du) + '</div>' : '')
+    + (data.pm ? '<div><b>Payment:</b> ' + escHtml_(data.pm) + '</div>' : '')
+    + (data.st ? '<div><b>Staff:</b> ' + escHtml_(data.st) + ' • <b>Status:</b> ' + escHtml_(status || 'Paid') + '</div>' : '')
+    + '</div>'
+    + '<table><thead><tr><th>Description</th><th style="text-align:center;">Qty</th><th style="text-align:right;">Amount</th></tr></thead><tbody>' + rowsHtml + '</tbody></table>'
+    + '<div class="tot">'
+    + '<div class="row"><span>Taxable Net (Excl. VAT)</span><span>' + dMoney_(data.nt || '0.00') + '</span></div>'
+    + '<div class="row"><span>Included UAE 5% VAT</span><span>' + dMoney_(data.vt || '0.00') + '</span></div>'
+    + '<div class="row grand"><span>Total (Incl. 5% VAT)</span><span>' + dMoney_(data.gt || '0.00') + '</span></div>'
+    + extraTotals
+    + '</div>'
+    + '<div style="text-align:center;margin-top:14px;font-size:11px;color:#64748b;border-top:1px dashed #cbd5e1;padding-top:10px;">Official Digital Tax Invoice • ' + escHtml_(data.sh || 'KIFAF COUTURE') + '</div>'
+    + '</div>'
+    + '<div class="actions"><button class="btn" onclick="window.print()">Download / Print Bill PDF</button></div>'
+    + '</body></html>';
+}
+
 function doGet(e) {
   try {
+    var params = (e && e.parameter) ? e.parameter : {};
+    if (params.billpdf) {
+      var token = String(params.billpdf).trim();
+      if (token.indexOf('j.') === 0) token = token.substring(2);
+      var stdB64 = token.replace(/-/g, '+').replace(/_/g, '/');
+      while (stdB64.length % 4 !== 0) stdB64 += '=';
+      var decodedStr = Utilities.newBlob(Utilities.base64Decode(stdB64)).getDataAsString('UTF-8');
+      var billData = JSON.parse(decodedStr);
+      return HtmlService.createHtmlOutput(renderDigitalBillHtml_(billData))
+        .setTitle((billData.sh || 'KIFAF COUTURE') + ' - Bill #' + (billData.no || ''))
+        .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+    }
+
     var evSh = ensureTab(TABS.EVENTS);
     var evLast = evSh.getLastRow();
     var events = [];
@@ -780,6 +871,48 @@ function doGet(e) {
           try { events.push(JSON.parse(str)); } catch (err) {}
         }
       }
+    }
+
+    if (params.bill) {
+      var target = String(params.bill).trim().toUpperCase().replace(/^#/, '');
+      for (var bi = 0; bi < events.length; bi++) {
+        var ev = events[bi];
+        var ref = String(ev.invoiceNo || ev.receiptNo || '').trim().toUpperCase().replace(/^#/, '');
+        if (ref && ref === target) {
+          var isPosEv = String(ev.type || '').toUpperCase() === 'POS_SALE' || ref.indexOf('POS-') === 0;
+          var evItems = [];
+          try {
+            var arr = isPosEv ? (ev.items || JSON.parse(ev.itemsJson || '[]')) : (ev.abayas || JSON.parse(ev.abayasJson || '[]'));
+            if (Array.isArray(arr)) {
+              evItems = arr.map(function (x, idx) {
+                return isPosEv
+                  ? [String(x.name || ''), num(x.qty, 1), num(x.price, 0) * num(x.qty, 1)]
+                  : ['#' + (idx + 1) + ' ' + (x.modelNumber || 'Custom') + ' (' + (x.fabric || 'Abaya') + ')', 1, num(x.price, 0)];
+              });
+            }
+          } catch (err) {}
+          return HtmlService.createHtmlOutput(renderDigitalBillHtml_({
+            t: isPosEv ? 'POS' : 'BESPOKE',
+            sh: 'KIFAF COUTURE',
+            no: ev.invoiceNo || ev.receiptNo || target,
+            dt: ev.date || ev.dateIso || '',
+            cu: ev.customerName || '',
+            cm: ev.mobile || '',
+            du: ev.dueDate || ev.deliveryDate || '',
+            pm: ev.paymentMode || '',
+            st: ev.staff || '',
+            ss: ev.status || '',
+            nt: num(isPosEv ? ev.subtotal : ev.netTotal, 0).toFixed(2),
+            vt: num(ev.vat, 0).toFixed(2),
+            gt: num(ev.grossTotal, 0).toFixed(2),
+            ad: isPosEv ? undefined : num(ev.advancePaid, 0).toFixed(2),
+            bl: isPosEv ? undefined : num(ev.balanceDue, 0).toFixed(2),
+            it: evItems
+          })).setTitle('KIFAF COUTURE - Bill #' + target)
+            .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+        }
+      }
+      return HtmlService.createHtmlOutput('<div style="font-family:sans-serif;text-align:center;padding:40px;"><h2>Bill #' + escHtml_(target) + ' not found</h2></div>');
     }
 
     var products = readTableObjects(TABS.PRODUCTS, function (r) {

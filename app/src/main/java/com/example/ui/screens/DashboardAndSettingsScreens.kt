@@ -2542,37 +2542,42 @@ fun SettingsScreen(
                     val customLogoFile = shop.logoPath.takeIf { it.isNotBlank() }?.let { File(it) }?.takeIf { it.exists() }
                     Box(
                         modifier = Modifier
-                            .size(50.dp)
+                            .size(56.dp)
                             .clip(RoundedCornerShape(10.dp))
                             .background(BrandCreamBg)
                             .border(1.5.dp, BurnishedGold, RoundedCornerShape(10.dp))
+                            .padding(5.dp),
+                        contentAlignment = Alignment.Center
                     ) {
                         Image(
                             painter = painterResource(id = R.drawable.kifaf_logo_mark),
                             contentDescription = "${shop.name} Icon Mark",
-                            contentScale = ContentScale.Crop,
+                            contentScale = ContentScale.Fit,
                             modifier = Modifier.fillMaxSize()
                         )
                     }
                     Box(
                         modifier = Modifier
-                            .size(50.dp)
+                            .width(68.dp)
+                            .height(72.dp)
                             .clip(RoundedCornerShape(10.dp))
-                            .background(BrandCreamBg)
+                            .background(PureWhite)
                             .border(1.5.dp, BurnishedGold, RoundedCornerShape(10.dp))
+                            .padding(5.dp),
+                        contentAlignment = Alignment.Center
                     ) {
                         if (customLogoFile != null) {
                             AsyncImage(
                                 model = customLogoFile,
                                 contentDescription = shop.name,
-                                contentScale = ContentScale.Crop,
+                                contentScale = ContentScale.Fit,
                                 modifier = Modifier.fillMaxSize()
                             )
                         } else {
                             Image(
                                 painter = painterResource(id = R.drawable.kifaf_brand_logo),
                                 contentDescription = shop.name,
-                                contentScale = ContentScale.Crop,
+                                contentScale = ContentScale.Fit,
                                 modifier = Modifier.fillMaxSize()
                             )
                         }

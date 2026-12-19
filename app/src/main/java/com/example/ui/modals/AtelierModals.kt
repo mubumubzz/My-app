@@ -115,6 +115,7 @@ import com.example.ui.theme.SlateBorder
 import com.example.util.AtelierPrintManager
 import com.example.util.Code39Barcode
 import com.example.util.Code39BarcodeView
+import com.example.util.UaeDirhamAmountText
 import com.example.util.UaeDirhamSymbolIcon
 import com.example.util.DocPrintTab
 import com.example.util.DueDateUtils
@@ -227,15 +228,15 @@ fun DocPrintCenterDialog(
                                     AsyncImage(
                                         model = previewLogoFile,
                                         contentDescription = shop.name,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier.size(44.dp).clip(RoundedCornerShape(8.dp))
+                                        contentScale = ContentScale.Fit,
+                                        modifier = Modifier.height(98.dp).widthIn(max = 220.dp)
                                     )
                                 } else {
                                     Image(
                                         painter = painterResource(id = R.drawable.kifaf_brand_logo),
                                         contentDescription = shop.name,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier.size(44.dp).clip(RoundedCornerShape(8.dp))
+                                        contentScale = ContentScale.Fit,
+                                        modifier = Modifier.height(98.dp).widthIn(max = 220.dp)
                                     )
                                 }
                             }
@@ -280,25 +281,41 @@ fun DocPrintCenterDialog(
                                         fontSize = 11.5.sp,
                                         modifier = Modifier.weight(1f)
                                     )
-                                    Text(
-                                        AtelierPrintManager.formatMoney(ab.price),
+                                    UaeDirhamAmountText(
+                                        amount = ab.price,
+                                        color = NavyObsidian,
                                         fontSize = 11.5.sp,
                                         fontWeight = FontWeight.Bold
                                     )
                                 }
                             }
                             HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
-                            Text(
-                                "Order Total (Incl. 5% VAT): ${AtelierPrintManager.formatMoney(order.grossTotal)}",
+                            UaeDirhamAmountText(
+                                amount = order.grossTotal,
+                                prefix = "Order Total (Incl. 5% VAT): ",
+                                color = NavyObsidian,
                                 fontWeight = FontWeight.Black,
                                 fontSize = 13.sp
                             )
-                            Text(
-                                "Included 5% UAE VAT: ${AtelierPrintManager.formatMoney(order.vat)}  |  Taxable Net: ${AtelierPrintManager.formatMoney(order.netTotal)}",
-                                fontSize = 11.sp
-                            )
-                            Text(
-                                "Balance Due: ${if (isPaid) "0.00 AED (FULLY PAID)" else AtelierPrintManager.formatMoney(order.balanceDue)}",
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                UaeDirhamAmountText(
+                                    amount = order.vat,
+                                    prefix = "Incl. 5% VAT: ",
+                                    color = NavyObsidian,
+                                    fontSize = 11.sp
+                                )
+                                Text("|", fontSize = 11.sp, color = MutedSlate)
+                                UaeDirhamAmountText(
+                                    amount = order.netTotal,
+                                    prefix = "Net: ",
+                                    color = NavyObsidian,
+                                    fontSize = 11.sp
+                                )
+                            }
+                            UaeDirhamAmountText(
+                                amount = if (isPaid) 0.0 else order.balanceDue,
+                                prefix = "Balance Due: ",
+                                suffix = if (isPaid) " (FULLY PAID)" else "",
                                 fontWeight = FontWeight.Black,
                                 fontSize = 13.sp,
                                 color = if (isPaid) EmeraldSuccess else CrimsonError
@@ -496,10 +513,22 @@ fun DocPrintCenterDialog(
                                 border = BorderStroke(1.5.dp, if (isPaid) EmeraldSuccess else CrimsonError)
                             ) {
                                 Column(modifier = Modifier.fillMaxWidth().padding(10.dp)) {
-                                    Text("Gross Total: ${AtelierPrintManager.formatMoney(order.grossTotal)}", fontSize = 11.5.sp)
-                                    Text("Advance Collected: ${AtelierPrintManager.formatMoney(order.advancePaid)}", fontSize = 11.5.sp)
-                                    Text(
-                                        "BALANCE TO COLLECT: ${if (isPaid) "0.00 AED (PAID)" else AtelierPrintManager.formatMoney(order.balanceDue)}",
+                                    UaeDirhamAmountText(
+                                        amount = order.grossTotal,
+                                        prefix = "Gross Total: ",
+                                        color = NavyObsidian,
+                                        fontSize = 11.5.sp
+                                    )
+                                    UaeDirhamAmountText(
+                                        amount = order.advancePaid,
+                                        prefix = "Advance Collected: ",
+                                        color = NavyObsidian,
+                                        fontSize = 11.5.sp
+                                    )
+                                    UaeDirhamAmountText(
+                                        amount = if (isPaid) 0.0 else order.balanceDue,
+                                        prefix = "BALANCE TO COLLECT: ",
+                                        suffix = if (isPaid) " (PAID)" else "",
                                         fontWeight = FontWeight.Black,
                                         fontSize = 13.5.sp,
                                         color = if (isPaid) EmeraldSuccess else CrimsonError
@@ -1641,10 +1670,15 @@ fun BarcodePrinterDialog(
 
 @Composable
 fun ScannedQrBillPdfDialog(
+    shop: ShopSettingsEntity,
     bill: ScannedBillPdfData,
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
     val kc = LocalKifafColors.current
+    val customLogoFile = remember(shop.logoPath) {
+        shop.logoPath.takeIf { it.isNotBlank() }?.let { File(it) }?.takeIf { it.exists() }
+    }
     val billTitle = if (bill.billType.equals("POS", ignoreCase = true)) {
         "POS Digital Tax Receipt"
     } else {
@@ -1686,8 +1720,25 @@ fun ScannedQrBillPdfDialog(
                         .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        if (customLogoFile != null) {
+                            AsyncImage(
+                                model = customLogoFile,
+                                contentDescription = shop.name,
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier.height(94.dp).widthIn(max = 220.dp)
+                            )
+                        } else {
+                            Image(
+                                painter = painterResource(id = R.drawable.kifaf_brand_logo),
+                                contentDescription = shop.name,
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier.height(94.dp).widthIn(max = 220.dp)
+                            )
+                        }
+                    }
                     Text(
-                        bill.shopName.ifBlank { "KIFAF COUTURE" },
+                        bill.shopName.ifBlank { shop.name.ifBlank { "KIFAF COUTURE" } },
                         fontWeight = FontWeight.Black,
                         fontSize = 16.sp,
                         color = NavyObsidian,
@@ -1714,8 +1765,9 @@ fun ScannedQrBillPdfDialog(
                         Text(bill.itemsSummary, fontSize = 11.5.sp, color = NavyObsidian)
                     }
                     HorizontalDivider()
-                    Text(
-                        "Gross Total (Incl. 5% VAT): ${AtelierPrintManager.formatMoney(bill.grossTotal)}",
+                    UaeDirhamAmountText(
+                        amount = bill.grossTotal,
+                        prefix = "Gross Total (Incl. 5% VAT): ",
                         fontWeight = FontWeight.Black,
                         fontSize = 15.sp,
                         color = NavyObsidian
@@ -1736,18 +1788,27 @@ fun ScannedQrBillPdfDialog(
                     )
                 }
                 HorizontalDivider(color = kc.sandBorder)
-                Box(
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(kc.subtleBg)
-                        .padding(12.dp)
+                        .padding(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Button(
+                    OutlinedButton(
                         onClick = onDismiss,
-                        colors = ButtonDefaults.buttonColors(containerColor = AtelierBlue),
-                        modifier = Modifier.fillMaxWidth().height(46.dp).testTag("scanned_qr_bill_close_btn")
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("scanned_qr_bill_close_btn")
                     ) {
                         Text("Close", fontWeight = FontWeight.Bold)
+                    }
+                    Button(
+                        onClick = { AtelierPrintManager.printScannedQrBill(context, shop, bill) },
+                        colors = ButtonDefaults.buttonColors(containerColor = BurnishedGold, contentColor = NavyObsidian),
+                        modifier = Modifier.weight(1.3f).heightIn(min = 48.dp).testTag("scanned_qr_bill_print_btn")
+                    ) {
+                        Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Print / Save PDF", fontWeight = FontWeight.Bold)
                     }
                 }
             }

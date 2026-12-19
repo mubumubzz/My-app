@@ -346,7 +346,7 @@ object AtelierPrintManager {
     ) {
         val logoTag = SketchAndImageUtils.shopLogoToDataUri(context, shop.logoPath)
             .takeIf { it.isNotEmpty() }
-            ?.let { "<img src=\"$it\" style=\"max-height:44px; border-radius:6px; margin-bottom:4px;\"><br>" }
+            ?.let { "<img src=\"$it\" style=\"max-height:96px; max-width:90%; object-fit:contain; margin-bottom:6px;\"><br>" }
             ?: ""
         val rawSum = items.sumOf { it.price * it.qty }
         val itemMult = if (rawSum > 0.0 && kotlin.math.abs(sale.grossTotal - rawSum) <= 0.1) 1.0 else 1.05
@@ -357,13 +357,13 @@ object AtelierPrintManager {
                 "<td style=\"text-align:right;\">${String.format(Locale.US, "%.2f", item.price * item.qty * itemMult)}</td></tr>"
         }
         val statusFooter = if (sale.status.equals("Refunded", ignoreCase = true)) {
-            "<b style=\"color:#dc2626;\">REFUNDED BILL (${formatMoney(sale.refundAmount.takeIf { it > 0 } ?: sale.grossTotal)})</b>"
+            "<b style=\"color:#dc2626;\">REFUNDED BILL (${UaeDirhamSymbol.htmlMoney(sale.refundAmount.takeIf { it > 0 } ?: sale.grossTotal, "0.88em", "#dc2626")})</b>"
         } else {
             "<b>PAID (${escapeHtml(sale.paymentMode)})</b>"
         }
         val posBarcodeSvg = Code39Barcode.generateSvg(sale.receiptNo, 34)
         val posQrUrl = QrCodeGenerator.buildPosBillQrUrl(shop, sale, items)
-        val posQrSvg = QrCodeGenerator.generateSvg(posQrUrl, 90)
+        val posQrSvg = QrCodeGenerator.generateSvg(posQrUrl, 118)
         val html = wrapPrintHtml(
             title = "${shop.name} - 80mm Receipt",
             pageCss = "@page { size: 80mm auto; margin: 3mm; }",
@@ -386,9 +386,9 @@ object AtelierPrintManager {
                     <tbody>$rows</tbody>
                   </table>
                   <div style="font-size:10.5px;">
-                    <div style="display:flex; justify-content:space-between;"><span>Taxable Net (Excl. VAT):</span><span>${String.format(Locale.US, "%.2f", sale.subtotal)} AED</span></div>
-                    <div style="display:flex; justify-content:space-between;"><span>Included UAE 5% VAT:</span><span>${String.format(Locale.US, "%.2f", sale.vat)} AED</span></div>
-                    <div style="display:flex; justify-content:space-between; font-size:13px; font-weight:900; border-top:1px dashed #000; padding-top:4px; margin-top:4px;"><span>TOTAL (INCL. 5% VAT):</span><span>${String.format(Locale.US, "%.2f", sale.grossTotal)} AED</span></div>
+                    <div style="display:flex; justify-content:space-between; align-items:baseline;"><span>Taxable Net (Excl. VAT):</span><span>${UaeDirhamSymbol.htmlMoney(sale.subtotal)}</span></div>
+                    <div style="display:flex; justify-content:space-between; align-items:baseline;"><span>Included UAE 5% VAT:</span><span>${UaeDirhamSymbol.htmlMoney(sale.vat)}</span></div>
+                    <div style="display:flex; justify-content:space-between; align-items:baseline; font-size:13px; font-weight:900; border-top:1px dashed #000; padding-top:4px; margin-top:4px;"><span>TOTAL (INCL. 5% VAT):</span><span>${UaeDirhamSymbol.htmlMoney(sale.grossTotal)}</span></div>
                   </div>
                   <div style="text-align:center; margin-top:8px; border-top:1px dashed #000; padding-top:6px; font-size:9.5px;">
                     $statusFooter<br>Thank you for visiting ${escapeHtml(shop.name)}!
@@ -415,10 +415,10 @@ object AtelierPrintManager {
         val body = when (tab) {
             DocPrintTab.ALL -> "<div class=\"page-break\">${buildCustomerCopy(context, shop, order, abayas)}</div>" +
                 "<div class=\"page-break\">${buildCuttingGatePass(shop, order, abayas)}</div>" +
-                "<div class=\"page-break\">${buildDeliverySlip(shop, order, abayas)}</div>"
+                "<div class=\"page-break\">${buildDeliverySlip(context, shop, order, abayas)}</div>"
             DocPrintTab.CUSTOMER -> buildCustomerCopy(context, shop, order, abayas)
             DocPrintTab.KOT -> buildCuttingGatePass(shop, order, abayas)
-            DocPrintTab.DELIVERY -> buildDeliverySlip(shop, order, abayas)
+            DocPrintTab.DELIVERY -> buildDeliverySlip(context, shop, order, abayas)
         }
         val html = wrapPrintHtml(
             title = "${shop.name} - #${order.invoiceNo}",
@@ -479,8 +479,7 @@ object AtelierPrintManager {
                 <div class="tag-code-txt">$code</div>
               </div>
               <div class="tag-price-row" style="font-size:$priceSize;">
-                ${UaeDirhamSymbol.svgMarkup("1.08em", "#0f172a")}
-                <span style="font-weight:900; color:#0f172a; font-variant-numeric:tabular-nums;">${String.format(Locale.US, "%.2f", price)}</span>
+                ${UaeDirhamSymbol.htmlMoney(price, "0.90em", "#0f172a")}
                 <span class="tag-vat-note">${if (inclVat) "Incl. 5% VAT" else "Excl. VAT"}</span>
               </div>
             </div>
@@ -526,7 +525,7 @@ object AtelierPrintManager {
         val isPaid = !isRefunded && (order.balanceDue <= 0.0 || order.status == OrderStatus.DELIVERED)
         val logoTag = SketchAndImageUtils.shopLogoToDataUri(context, shop.logoPath)
             .takeIf { it.isNotEmpty() }
-            ?.let { "<img src=\"$it\" style=\"max-height:48px; border-radius:6px; margin-bottom:4px;\"><br>" }
+            ?.let { "<img src=\"$it\" style=\"max-height:112px; max-width:240px; object-fit:contain; margin-bottom:6px;\"><br>" }
             ?: ""
         val rows = abayas.mapIndexed { idx, ab ->
             val clothParts = buildList {
@@ -543,7 +542,7 @@ object AtelierPrintManager {
         val invBarcodeSvg = Code39Barcode.generateSvg(order.invoiceNo, 34)
         val billQrSvg = QrCodeGenerator.generateSvg(
             QrCodeGenerator.buildBespokeBillQrUrl(shop, order, abayas),
-            88
+            116
         )
         return """
             <div style="position:relative; padding:4px;">
@@ -559,19 +558,19 @@ object AtelierPrintManager {
                 <div style="text-align:right;"><b>Invoice:</b> #${escapeHtml(order.invoiceNo)}<br><b>Bill Date:</b> ${escapeHtml(formatDateTime(order.dateIso, order.createdAtMillis))}<br><b>Due Date:</b> ${escapeHtml(order.deliveryDate)}<br>${if (!order.deliveredDateIso.isNullOrBlank()) "<b style=\"color:#047857;\">Delivered: ${formatDateTime(order.deliveredDateIso)}</b>" else ""}</div>
               </div>
               <table style="width:100%; border-collapse:collapse; font-size:12px; margin-bottom:10px; border:1px solid #cbd5e1;">
-                <thead><tr style="background:#f1f5f9;"><th style="padding:6px; text-align:left;">Model &amp; Description</th><th style="padding:6px; text-align:center;">Qty</th><th style="padding:6px; text-align:right;">Price (AED)</th></tr></thead>
+                <thead><tr style="background:#f1f5f9;"><th style="padding:6px; text-align:left;">Model &amp; Description</th><th style="padding:6px; text-align:center;">Qty</th><th style="padding:6px; text-align:right;">Price</th></tr></thead>
                 <tbody>$rows</tbody>
               </table>
-              <div style="text-align:right; font-size:12px; line-height:1.6;">
-                <div>Order Total (Incl. 5% VAT): <b>${formatMoney(order.grossTotal)}</b></div>
-                <div>Included 5% UAE VAT: <b>${formatMoney(order.vat)}</b></div>
-                <div>Taxable Net (Excl. VAT): <b>${formatMoney(order.netTotal)}</b></div>
-                <div style="font-size:14px; font-weight:900; border-top:1px solid #000; padding-top:4px;">Total Payable: ${formatMoney(order.grossTotal)}</div>
-                <div>Advance Paid: <b>${formatMoney(order.advancePaid)}</b></div>
+              <div style="text-align:right; font-size:12px; line-height:1.7;">
+                <div>Order Total (Incl. 5% VAT): <b>${UaeDirhamSymbol.htmlMoney(order.grossTotal)}</b></div>
+                <div>Included 5% UAE VAT: <b>${UaeDirhamSymbol.htmlMoney(order.vat)}</b></div>
+                <div>Taxable Net (Excl. VAT): <b>${UaeDirhamSymbol.htmlMoney(order.netTotal)}</b></div>
+                <div style="font-size:14px; font-weight:900; border-top:1px solid #000; padding-top:4px; margin-top:2px;">Total Payable: ${UaeDirhamSymbol.htmlMoney(order.grossTotal)}</div>
+                <div>Advance Paid: <b>${UaeDirhamSymbol.htmlMoney(order.advancePaid)}</b></div>
                 <div style="font-size:14px; font-weight:900; color:${if (isPaid) "#047857" else "#dc2626"};">Balance Due: ${when {
-                    isRefunded -> "0.00 AED (REFUNDED)"
-                    isPaid -> "0.00 AED (FULLY PAID)"
-                    else -> formatMoney(order.balanceDue)
+                    isRefunded -> "${UaeDirhamSymbol.htmlAmount("0.00", "0.88em", "#dc2626")} (REFUNDED)"
+                    isPaid -> "${UaeDirhamSymbol.htmlAmount("0.00", "0.88em", "#047857")} (FULLY PAID)"
+                    else -> UaeDirhamSymbol.htmlMoney(order.balanceDue, "0.88em", "#dc2626")
                 }}</div>
               </div>
               <div style="display:flex; justify-content:space-between; align-items:center; margin-top:14px; padding-top:10px; border-top:1px dashed #94a3b8;">
@@ -645,7 +644,7 @@ object AtelierPrintManager {
             <div style="border:1.5px solid #334155; border-radius:8px; padding:12px; margin-bottom:12px; page-break-inside:avoid;$pageBreakStyle">
               <div style="display:flex; justify-content:space-between; font-size:12.5px; font-weight:900; background:#e2e8f0; padding:6px 10px; border-radius:4px; margin-bottom:8px;">
                 <span>Piece #${idx + 1} • MODEL: ${escapeHtml(ab.modelNumber)} (${escapeHtml(ab.fabric)})</span>
-                <span>🧵 ${escapeHtml(ab.assignedTailor)} | Wage: ${String.format(Locale.US, "%.0f", ab.tailorPieceRate)} AED</span>
+                <span>🧵 ${escapeHtml(ab.assignedTailor)} | Wage: ${UaeDirhamSymbol.htmlAmount(String.format(Locale.US, "%.0f", ab.tailorPieceRate), "0.88em", "#0f172a")}</span>
               </div>
               <table style="width:100%; text-align:center; font-size:10.5px; border-collapse:collapse; border:1px solid #94a3b8; margin-bottom:8px;">
                 <thead><tr style="background:#f8fafc;"><th>1.Full Length</th><th>2.Sleeve Length</th><th>3.Regal</th><th>4.Sleeve Opening</th><th>5.Chest</th><th>6.Hip</th><th>7.Bottom</th><th>8.Neck</th><th style="min-width:44px;">${escapeHtml(ab.m.ninthHeaderLabel())}</th></tr></thead>
@@ -687,21 +686,27 @@ object AtelierPrintManager {
     }
 
     private fun buildDeliverySlip(
+        context: Context,
         shop: ShopSettingsEntity,
         order: OrderEntity,
         abayas: List<BespokeAbayaItem> = emptyList()
     ): String {
         val isRefunded = order.status == OrderStatus.REFUNDED
         val isPaid = !isRefunded && (order.balanceDue <= 0.0 || order.status == OrderStatus.DELIVERED)
+        val logoTag = SketchAndImageUtils.shopLogoToDataUri(context, shop.logoPath)
+            .takeIf { it.isNotEmpty() }
+            ?.let { "<img src=\"$it\" style=\"max-height:98px; max-width:220px; object-fit:contain; margin-bottom:6px;\"><br>" }
+            ?: ""
         val invBarcodeSvg = Code39Barcode.generateSvg(order.invoiceNo, 32)
         val billQrSvg = QrCodeGenerator.generateSvg(
             QrCodeGenerator.buildBespokeBillQrUrl(shop, order, abayas),
-            84
+            114
         )
         return """
             <div style="position:relative; padding:4px;">
               ${buildPaidSeal(order)}
               <div style="text-align:center; border-bottom:2px solid #000; padding-bottom:8px; margin-bottom:10px;">
+                $logoTag
                 <h2 style="font-size:16px; font-weight:900; margin:0;">${escapeHtml(shop.name)} — DELIVERY TIME SLIP</h2>
                 <div style="font-size:11px; color:#333;">إيصال التسليم وتحصيل المتبقي</div>
               </div>
@@ -710,13 +715,13 @@ object AtelierPrintManager {
                 <div style="text-align:right;"><b>Scheduled Due:</b> ${escapeHtml(order.deliveryDate)}<br><b>Status:</b> ${escapeHtml(order.status)}<br>${if (!order.deliveredDateIso.isNullOrBlank()) "<b style=\"color:#047857;\">Delivered On: ${formatDateTime(order.deliveredDateIso)}</b>" else ""}</div>
               </div>
               <div style="border:2px solid ${if (isPaid) "#059669" else "#dc2626"}; border-radius:10px; padding:12px; background:${if (isPaid) "#ecfdf5" else "#fef2f2"}; margin-bottom:16px;">
-                <div style="display:flex; justify-content:space-between; font-size:12px; margin-bottom:4px;"><span>Gross Total (Inc. 5% VAT):</span><b>${formatMoney(order.grossTotal)}</b></div>
-                <div style="display:flex; justify-content:space-between; font-size:12px; margin-bottom:6px;"><span>Advance Collected:</span><b>${formatMoney(order.advancePaid)}</b></div>
+                <div style="display:flex; justify-content:space-between; font-size:12px; margin-bottom:4px;"><span>Gross Total (Inc. 5% VAT):</span><b>${UaeDirhamSymbol.htmlMoney(order.grossTotal)}</b></div>
+                <div style="display:flex; justify-content:space-between; font-size:12px; margin-bottom:6px;"><span>Advance Collected:</span><b>${UaeDirhamSymbol.htmlMoney(order.advancePaid)}</b></div>
                 <div style="display:flex; justify-content:space-between; font-size:16px; font-weight:900; color:${if (isPaid) "#047857" else "#dc2626"}; border-top:1px dashed #64748b; padding-top:6px;">
                   <span>BALANCE TO COLLECT:</span><span>${when {
-                      isRefunded -> "0.00 AED (REFUNDED)"
-                      isPaid -> "0.00 AED (PAID)"
-                      else -> formatMoney(order.balanceDue)
+                      isRefunded -> "${UaeDirhamSymbol.htmlAmount("0.00", "0.88em", "#dc2626")} (REFUNDED)"
+                      isPaid -> "${UaeDirhamSymbol.htmlAmount("0.00", "0.88em", "#047857")} (PAID)"
+                      else -> UaeDirhamSymbol.htmlMoney(order.balanceDue, "0.88em", "#dc2626")
                   }}</span>
                 </div>
                 ${if (!order.deliveredPaymentMethod.isNullOrBlank()) "<div style=\"font-size:11px; margin-top:4px;\">Payment Mode: <b>${escapeHtml(order.deliveredPaymentMethod)}</b></div>" else ""}
@@ -975,7 +980,7 @@ object AtelierPrintManager {
 
         val logoTag = SketchAndImageUtils.shopLogoToDataUri(context, shop.logoPath)
             .takeIf { it.isNotEmpty() }
-            ?.let { "<img src=\"$it\" style=\"max-height:46px; border-radius:6px; margin-bottom:4px;\"><br>" }
+            ?.let { "<img src=\"$it\" style=\"max-height:92px; max-width:220px; object-fit:contain; margin-bottom:6px;\"><br>" }
             ?: ""
 
         val orderRows = if (monthOrders.isEmpty()) {
@@ -1021,28 +1026,28 @@ object AtelierPrintManager {
                       <tr style="background:#f1f5f9;">
                         <th style="padding:6px; text-align:left;">Summary Category</th>
                         <th style="padding:6px; text-align:center;">Count</th>
-                        <th style="padding:6px; text-align:right;">Net (AED)</th>
-                        <th style="padding:6px; text-align:right;">VAT 5% (AED)</th>
-                        <th style="padding:6px; text-align:right;">Total (AED)</th>
+                        <th style="padding:6px; text-align:right;">Net</th>
+                        <th style="padding:6px; text-align:right;">VAT 5%</th>
+                        <th style="padding:6px; text-align:right;">Total</th>
                       </tr>
                     </thead>
                     <tbody>
-                      <tr style="border-top:1px solid #cbd5e1;"><td style="padding:6px;">Bespoke Orders (Output)</td><td style="text-align:center;">${monthOrders.size}</td><td style="text-align:right; padding:6px;">${String.format(Locale.US, "%.2f", bespokeNet)}</td><td style="text-align:right; padding:6px;">${String.format(Locale.US, "%.2f", bespokeVat)}</td><td style="text-align:right; padding:6px;"><b>${String.format(Locale.US, "%.2f", bespokeGross)}</b></td></tr>
-                      <tr style="border-top:1px solid #cbd5e1;"><td style="padding:6px;">POS Retail Sales (Output)</td><td style="text-align:center;">${monthSales.size}</td><td style="text-align:right; padding:6px;">${String.format(Locale.US, "%.2f", posNet)}</td><td style="text-align:right; padding:6px;">${String.format(Locale.US, "%.2f", posVat)}</td><td style="text-align:right; padding:6px;"><b>${String.format(Locale.US, "%.2f", posGross)}</b></td></tr>
-                      <tr style="border-top:1px solid #cbd5e1; background:#ecfdf5;"><td style="padding:6px;"><b>Total Output VAT Collected</b></td><td style="text-align:center;"><b>${monthOrders.size + monthSales.size}</b></td><td style="text-align:right; padding:6px;"><b>${String.format(Locale.US, "%.2f", bespokeNet + posNet)}</b></td><td style="text-align:right; padding:6px;"><b>${String.format(Locale.US, "%.2f", totalOutputVat)}</b></td><td style="text-align:right; padding:6px;"><b>${String.format(Locale.US, "%.2f", bespokeGross + posGross)}</b></td></tr>
-                      <tr style="border-top:1px solid #cbd5e1; background:#fef2f2;"><td style="padding:6px;">Business Expenses (Input VAT)</td><td style="text-align:center;">${monthExpenses.size}</td><td style="text-align:right; padding:6px;">${String.format(Locale.US, "%.2f", totalExpenses - inputVat)}</td><td style="text-align:right; padding:6px;">${String.format(Locale.US, "%.2f", inputVat)}</td><td style="text-align:right; padding:6px;">${String.format(Locale.US, "%.2f", totalExpenses)}</td></tr>
-                      <tr style="border-top:2px solid #0f172a; background:#fffbeb;"><td colspan="3" style="padding:8px; font-weight:900; font-size:13px;">NET VAT PAYABLE TO FTA (Output − Input)</td><td colspan="2" style="padding:8px; text-align:right; font-weight:900; font-size:14px; color:#b45309;">${formatMoney(netVatPayable)}</td></tr>
+                      <tr style="border-top:1px solid #cbd5e1;"><td style="padding:6px;">Bespoke Orders (Output)</td><td style="text-align:center;">${monthOrders.size}</td><td style="text-align:right; padding:6px;">${String.format(Locale.US, "%,.2f", bespokeNet)}</td><td style="text-align:right; padding:6px;">${String.format(Locale.US, "%,.2f", bespokeVat)}</td><td style="text-align:right; padding:6px;"><b>${String.format(Locale.US, "%,.2f", bespokeGross)}</b></td></tr>
+                      <tr style="border-top:1px solid #cbd5e1;"><td style="padding:6px;">POS Retail Sales (Output)</td><td style="text-align:center;">${monthSales.size}</td><td style="text-align:right; padding:6px;">${String.format(Locale.US, "%,.2f", posNet)}</td><td style="text-align:right; padding:6px;">${String.format(Locale.US, "%,.2f", posVat)}</td><td style="text-align:right; padding:6px;"><b>${String.format(Locale.US, "%,.2f", posGross)}</b></td></tr>
+                      <tr style="border-top:1px solid #cbd5e1; background:#ecfdf5;"><td style="padding:6px;"><b>Total Output VAT Collected</b></td><td style="text-align:center;"><b>${monthOrders.size + monthSales.size}</b></td><td style="text-align:right; padding:6px;"><b>${String.format(Locale.US, "%,.2f", bespokeNet + posNet)}</b></td><td style="text-align:right; padding:6px;"><b>${String.format(Locale.US, "%,.2f", totalOutputVat)}</b></td><td style="text-align:right; padding:6px;"><b>${String.format(Locale.US, "%,.2f", bespokeGross + posGross)}</b></td></tr>
+                      <tr style="border-top:1px solid #cbd5e1; background:#fef2f2;"><td style="padding:6px;">Business Expenses (Input VAT)</td><td style="text-align:center;">${monthExpenses.size}</td><td style="text-align:right; padding:6px;">${String.format(Locale.US, "%,.2f", totalExpenses - inputVat)}</td><td style="text-align:right; padding:6px;">${String.format(Locale.US, "%,.2f", inputVat)}</td><td style="text-align:right; padding:6px;">${String.format(Locale.US, "%,.2f", totalExpenses)}</td></tr>
+                      <tr style="border-top:2px solid #0f172a; background:#fffbeb;"><td colspan="3" style="padding:8px; font-weight:900; font-size:13px;">NET VAT PAYABLE TO FTA (Output − Input)</td><td colspan="2" style="padding:8px; text-align:right; font-weight:900; font-size:14px; color:#b45309;">${UaeDirhamSymbol.htmlMoney(netVatPayable, "0.88em", "#b45309")}</td></tr>
                     </tbody>
                   </table>
 
                   <h4 style="margin:10px 0 4px 0;">Monthly Cash vs Card &amp; Bank Collections (${escapeHtml(formatMonthLabel(yearMonth))})</h4>
                   <table style="width:100%; border-collapse:collapse; border:1px solid #cbd5e1; font-size:10.5px; margin-bottom:10px;">
-                    <thead><tr style="background:#f8fafc;"><th style="padding:5px; text-align:left;">Payment Mode</th><th style="padding:5px; text-align:right;">Sales Inflow (AED)</th><th style="padding:5px; text-align:right;">Expenses Out (AED)</th><th style="padding:5px; text-align:right;">Net (AED)</th></tr></thead>
+                    <thead><tr style="background:#f8fafc;"><th style="padding:5px; text-align:left;">Payment Mode</th><th style="padding:5px; text-align:right;">Sales Inflow</th><th style="padding:5px; text-align:right;">Expenses Out</th><th style="padding:5px; text-align:right;">Net</th></tr></thead>
                     <tbody>
-                      <tr style="border-top:1px solid #cbd5e1;"><td style="padding:5px;">Cash</td><td style="padding:5px; text-align:right;">${String.format(Locale.US, "%.2f", payReport.cashInflow)}</td><td style="padding:5px; text-align:right;">${String.format(Locale.US, "%.2f", payReport.cashExpenses)}</td><td style="padding:5px; text-align:right;"><b>${String.format(Locale.US, "%.2f", payReport.netCashInDrawer)}</b></td></tr>
-                      <tr style="border-top:1px solid #cbd5e1;"><td style="padding:5px;">Card / POS Machine</td><td style="padding:5px; text-align:right;">${String.format(Locale.US, "%.2f", payReport.cardInflow)}</td><td style="padding:5px; text-align:right;">${String.format(Locale.US, "%.2f", payReport.cardExpenses)}</td><td style="padding:5px; text-align:right;"><b>${String.format(Locale.US, "%.2f", payReport.cardInflow - payReport.cardExpenses)}</b></td></tr>
-                      <tr style="border-top:1px solid #cbd5e1;"><td style="padding:5px;">Bank Transfer</td><td style="padding:5px; text-align:right;">${String.format(Locale.US, "%.2f", payReport.bankInflow)}</td><td style="padding:5px; text-align:right;">${String.format(Locale.US, "%.2f", payReport.bankExpenses)}</td><td style="padding:5px; text-align:right;"><b>${String.format(Locale.US, "%.2f", payReport.bankInflow - payReport.bankExpenses)}</b></td></tr>
-                      <tr style="border-top:1.5px solid #0f172a; background:#f8fafc;"><td style="padding:5px;"><b>Total Collections</b></td><td style="padding:5px; text-align:right;"><b>${String.format(Locale.US, "%.2f", payReport.totalSalesInflow)}</b></td><td style="padding:5px; text-align:right;"><b>${String.format(Locale.US, "%.2f", payReport.cashExpenses + payReport.cardExpenses + payReport.bankExpenses)}</b></td><td style="padding:5px; text-align:right;"><b>${String.format(Locale.US, "%.2f", payReport.totalSalesInflow - (payReport.cashExpenses + payReport.cardExpenses + payReport.bankExpenses))}</b></td></tr>
+                      <tr style="border-top:1px solid #cbd5e1;"><td style="padding:5px;">Cash</td><td style="padding:5px; text-align:right;">${String.format(Locale.US, "%,.2f", payReport.cashInflow)}</td><td style="padding:5px; text-align:right;">${String.format(Locale.US, "%,.2f", payReport.cashExpenses)}</td><td style="padding:5px; text-align:right;"><b>${String.format(Locale.US, "%,.2f", payReport.netCashInDrawer)}</b></td></tr>
+                      <tr style="border-top:1px solid #cbd5e1;"><td style="padding:5px;">Card / POS Machine</td><td style="padding:5px; text-align:right;">${String.format(Locale.US, "%,.2f", payReport.cardInflow)}</td><td style="padding:5px; text-align:right;">${String.format(Locale.US, "%,.2f", payReport.cardExpenses)}</td><td style="padding:5px; text-align:right;"><b>${String.format(Locale.US, "%,.2f", payReport.cardInflow - payReport.cardExpenses)}</b></td></tr>
+                      <tr style="border-top:1px solid #cbd5e1;"><td style="padding:5px;">Bank Transfer</td><td style="padding:5px; text-align:right;">${String.format(Locale.US, "%,.2f", payReport.bankInflow)}</td><td style="padding:5px; text-align:right;">${String.format(Locale.US, "%,.2f", payReport.bankExpenses)}</td><td style="padding:5px; text-align:right;"><b>${String.format(Locale.US, "%,.2f", payReport.bankInflow - payReport.bankExpenses)}</b></td></tr>
+                      <tr style="border-top:1.5px solid #0f172a; background:#f8fafc;"><td style="padding:5px;"><b>Total Collections</b></td><td style="padding:5px; text-align:right;"><b>${String.format(Locale.US, "%,.2f", payReport.totalSalesInflow)}</b></td><td style="padding:5px; text-align:right;"><b>${String.format(Locale.US, "%,.2f", payReport.cashExpenses + payReport.cardExpenses + payReport.bankExpenses)}</b></td><td style="padding:5px; text-align:right;"><b>${String.format(Locale.US, "%,.2f", payReport.totalSalesInflow - (payReport.cashExpenses + payReport.cardExpenses + payReport.bankExpenses))}</b></td></tr>
                     </tbody>
                   </table>
 
@@ -1082,7 +1087,7 @@ object AtelierPrintManager {
     ) {
         val logoTag = SketchAndImageUtils.shopLogoToDataUri(context, shop.logoPath)
             .takeIf { it.isNotEmpty() }
-            ?.let { "<img src=\"$it\" style=\"max-height:46px; border-radius:6px; margin-bottom:4px;\"><br>" }
+            ?.let { "<img src=\"$it\" style=\"max-height:92px; max-width:220px; object-fit:contain; margin-bottom:6px;\"><br>" }
             ?: ""
         val totalBalance = items.sumOf { it.order.balanceDue.coerceAtLeast(0.0) }
         val rows = if (items.isEmpty()) {
@@ -1118,7 +1123,7 @@ object AtelierPrintManager {
                     <div style="margin-top:6px; display:inline-block; background:#991b1b; color:#fff; font-weight:900; padding:3px 12px; border-radius:4px; font-size:12px;">
                       UNCOLLECTED &amp; OVERDUE REPORT (7+ DAYS / 1+ WEEK)
                     </div>
-                    <div style="font-size:10px; color:#475569; margin-top:4px;">Generated: ${formatDateTime(currentIsoTimestamp())} • Total Orders: ${items.size} • Outstanding Balance: ${formatMoney(totalBalance)}</div>
+                    <div style="font-size:10px; color:#475569; margin-top:4px;">Generated: ${formatDateTime(currentIsoTimestamp())} • Total Orders: ${items.size} • Outstanding Balance: ${UaeDirhamSymbol.htmlMoney(totalBalance, "0.88em", "#475569")}</div>
                   </div>
                   <table style="width:100%; border-collapse:collapse; border:1px solid #cbd5e1; font-size:10.5px;">
                     <thead>
@@ -1128,7 +1133,7 @@ object AtelierPrintManager {
                         <th style="padding:5px; text-align:left;">Due Date</th>
                         <th style="padding:5px; text-align:left;">Overdue / Age</th>
                         <th style="padding:5px; text-align:left;">Status</th>
-                        <th style="padding:5px; text-align:right;">Balance (AED)</th>
+                        <th style="padding:5px; text-align:right;">Balance</th>
                         <th style="padding:5px; text-align:left;">WA Reminder</th>
                       </tr>
                     </thead>
@@ -1138,5 +1143,50 @@ object AtelierPrintManager {
             """.trimIndent()
         )
         printHtml(context, "${shop.name} - 7+ Days Overdue Report", html)
+    }
+
+    fun printScannedQrBill(
+        context: Context,
+        shop: ShopSettingsEntity,
+        bill: ScannedBillPdfData
+    ) {
+        val logoTag = SketchAndImageUtils.shopLogoToDataUri(context, shop.logoPath)
+            .takeIf { it.isNotEmpty() }
+            ?.let { "<img src=\"$it\" style=\"max-height:98px; max-width:240px; object-fit:contain; margin-bottom:6px;\"><br>" }
+            ?: ""
+        val isPos = bill.billType.equals("POS", ignoreCase = true)
+        val badge = if (isPos) "SIMPLIFIED TAX INVOICE" else "CUSTOMER COPY — UAE 5% TAX INVOICE"
+        val itemsHtml = bill.itemsSummary.lines()
+            .filter { it.isNotBlank() }
+            .joinToString("") { line -> "<div style=\"padding:3px 0; border-bottom:1px solid #e2e8f0;\">${escapeHtml(line)}</div>" }
+        val invBarcodeSvg = Code39Barcode.generateSvg(bill.billNo, 36)
+        val html = wrapPrintHtml(
+            title = "${bill.shopName.ifBlank { shop.name }} - #${bill.billNo}",
+            pageCss = "@page { size: A4 portrait; margin: 10mm; }",
+            body = """
+                <div style="max-width:460px; margin:0 auto; padding:8px;">
+                  <div style="text-align:center; border-bottom:2px solid #000; padding-bottom:8px; margin-bottom:10px;">
+                    $logoTag
+                    <h2 style="font-size:17px; font-weight:900; margin:0;">${escapeHtml(bill.shopName.ifBlank { shop.name })}</h2>
+                    <div style="font-size:11px; font-weight:900; margin-top:4px; background:#000; color:#fff; display:inline-block; padding:2px 10px; border-radius:4px;">$badge #${escapeHtml(bill.billNo)}</div>
+                  </div>
+                  <div style="font-size:12px; line-height:1.6; margin-bottom:10px;">
+                    ${if (bill.dateTimeDisplay.isNotBlank()) "<div><b>Bill Date:</b> ${escapeHtml(bill.dateTimeDisplay)}</div>" else ""}
+                    ${if (bill.customerName.isNotBlank()) "<div><b>Customer:</b> ${escapeHtml(bill.customerName)}</div>" else ""}
+                    ${if (bill.paymentMode.isNotBlank()) "<div><b>Payment:</b> ${escapeHtml(bill.paymentMode)}</div>" else ""}
+                    ${if (bill.statusLabel.isNotBlank()) "<div><b>Status:</b> ${escapeHtml(bill.statusLabel)}</div>" else ""}
+                  </div>
+                  ${if (itemsHtml.isNotBlank()) "<div style=\"font-size:12px; margin-bottom:10px;\"><b>Items:</b>$itemsHtml</div>" else ""}
+                  <div style="border-top:2px solid #0f172a; padding-top:8px; font-size:15px; font-weight:900; display:flex; justify-content:space-between; align-items:baseline;">
+                    <span>Total (Incl. 5% VAT)</span><span>${UaeDirhamSymbol.htmlMoney(bill.grossTotal)}</span>
+                  </div>
+                  <div style="text-align:center; margin-top:14px;">
+                    <div style="max-width:240px; margin:0 auto;">$invBarcodeSvg</div>
+                    <div style="font-family:monospace; font-size:10px; font-weight:800; letter-spacing:1.5px; margin-top:2px;">${escapeHtml(bill.billNo)}</div>
+                  </div>
+                </div>
+            """.trimIndent()
+        )
+        printHtml(context, "KIFAF_Bill_${bill.billNo}", html)
     }
 }

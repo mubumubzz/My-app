@@ -676,6 +676,7 @@ fun KifafAtelierApp(vm: AtelierViewModel, isDarkTheme: Boolean) {
 
     scannedQrBill?.let { qrBill ->
         ScannedQrBillPdfDialog(
+            shop = shop,
             bill = qrBill,
             onDismiss = vm::closeScannedQrBill
         )
@@ -911,7 +912,8 @@ private fun AtelierTopHeader(
                             .size(42.dp)
                             .clip(RoundedCornerShape(10.dp))
                             .background(BrandCreamBg)
-                            .border(1.5.dp, BurnishedGold, RoundedCornerShape(10.dp)),
+                            .border(1.5.dp, BurnishedGold, RoundedCornerShape(10.dp))
+                            .padding(3.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         val logoFile = logoPath.takeIf { it.isNotBlank() }?.let { File(it) }?.takeIf { it.exists() }
@@ -922,14 +924,14 @@ private fun AtelierTopHeader(
                                 contentDescription = shopName,
                                 placeholder = fallbackPainter,
                                 error = fallbackPainter,
-                                contentScale = ContentScale.Crop,
+                                contentScale = ContentScale.Fit,
                                 modifier = Modifier.fillMaxSize()
                             )
                         } else {
                             Image(
                                 painter = fallbackPainter,
                                 contentDescription = shopName,
-                                contentScale = ContentScale.Crop,
+                                contentScale = ContentScale.Fit,
                                 modifier = Modifier.fillMaxSize()
                             )
                         }

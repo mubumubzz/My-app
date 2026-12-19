@@ -126,7 +126,8 @@ data class BarcodePrinterState(
     val selectedProductId: String = "",
     val isThermal50x30: Boolean = true,
     val copies: Int = 4,
-    val inclVat: Boolean = true
+    val inclVat: Boolean = true,
+    val includeLogo: Boolean = true
 )
 
 data class CloudSyncStatus(

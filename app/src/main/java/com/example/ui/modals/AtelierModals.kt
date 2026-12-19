@@ -69,6 +69,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -114,6 +115,7 @@ import com.example.ui.theme.SlateBorder
 import com.example.util.AtelierPrintManager
 import com.example.util.Code39Barcode
 import com.example.util.Code39BarcodeView
+import com.example.util.UaeDirhamSymbolIcon
 import com.example.util.DocPrintTab
 import com.example.util.DueDateUtils
 import com.example.util.QrCodeGenerator
@@ -1348,7 +1350,7 @@ fun BarcodePrinterDialog(
                                 contentColor = if (state.isThermal50x30) PureWhite else kc.textPrimary
                             ),
                             border = BorderStroke(1.dp, if (state.isThermal50x30) AtelierBlue else kc.slateBorder),
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("tag_size_50x30_button")
                         ) {
                             Text("50×30mm Sticker", fontSize = 11.5.sp)
                         }
@@ -1359,9 +1361,34 @@ fun BarcodePrinterDialog(
                                 contentColor = if (!state.isThermal50x30) PureWhite else kc.textPrimary
                             ),
                             border = BorderStroke(1.dp, if (!state.isThermal50x30) AtelierBlue else kc.slateBorder),
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("tag_size_a4_button")
                         ) {
                             Text("A4 Multi-Tag", fontSize = 11.5.sp)
+                        }
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedButton(
+                            onClick = { onUpdate { it.copy(includeLogo = true) } },
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = if (state.includeLogo) NavyObsidian else kc.cardBg,
+                                contentColor = if (state.includeLogo) PureWhite else kc.textPrimary
+                            ),
+                            border = BorderStroke(1.dp, if (state.includeLogo) BurnishedGold else kc.slateBorder),
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("tag_with_logo_button")
+                        ) {
+                            Text("With Logo", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                        OutlinedButton(
+                            onClick = { onUpdate { it.copy(includeLogo = false) } },
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = if (!state.includeLogo) NavyObsidian else kc.cardBg,
+                                contentColor = if (!state.includeLogo) PureWhite else kc.textPrimary
+                            ),
+                            border = BorderStroke(1.dp, if (!state.includeLogo) BurnishedGold else kc.slateBorder),
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("tag_without_logo_button")
+                        ) {
+                            Text("Without Logo", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
                     }
 
@@ -1391,6 +1418,9 @@ fun BarcodePrinterDialog(
                     if (selectedProd != null) {
                         val price = if (state.inclVat) selectedProd.sellPrice * 1.05 else selectedProd.sellPrice
                         val code = Code39Barcode.sanitize(selectedProd.barcode.ifBlank { selectedProd.modelNumber })
+                        val customLogoFile = remember(shop.logoPath) {
+                            shop.logoPath.takeIf { it.isNotBlank() }?.let { File(it) }?.takeIf { it.exists() }
+                        }
                         Surface(
                             shape = RoundedCornerShape(10.dp),
                             color = kc.chipNeutralBg,
@@ -1403,37 +1433,168 @@ fun BarcodePrinterDialog(
                             ) {
                                 repeat(state.copies.coerceIn(1, 24)) {
                                     Surface(
-                                        modifier = Modifier.width(178.dp),
+                                        modifier = Modifier.width(if (state.isThermal50x30) 190.dp else 212.dp),
                                         shape = RoundedCornerShape(6.dp),
                                         color = PureWhite,
                                         contentColor = NavyObsidian,
-                                        border = BorderStroke(1.dp, SlateBorder)
+                                        border = BorderStroke(1.2.dp, NavyObsidian)
                                     ) {
                                         Column(
-                                            modifier = Modifier.padding(6.dp),
                                             horizontalAlignment = Alignment.CenterHorizontally
                                         ) {
-                                            Text("${shop.name} / ${shop.nameAr}", fontSize = 8.5.sp, fontWeight = FontWeight.Black, maxLines = 1)
-                                            HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.SpaceBetween,
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Surface(color = Color.Black, shape = RoundedCornerShape(3.dp)) {
-                                                    Text(selectedProd.modelNumber, color = PureWhite, fontSize = 8.5.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp))
-                                                }
-                                                Text(selectedProd.name, fontSize = 9.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(start = 4.dp))
-                                            }
-                                            Spacer(modifier = Modifier.height(4.dp))
-                                            Code39BarcodeView(code = code, modifier = Modifier.fillMaxWidth().height(30.dp))
-                                            Text(code, fontFamily = FontFamily.Monospace, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
-                                            HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
-                                            Text(
-                                                "AED ${String.format(Locale.US, "%.2f", price)} ${if (state.inclVat) "(Incl. VAT)" else "(Net)"}",
-                                                fontSize = 10.5.sp,
-                                                fontWeight = FontWeight.Black
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(2.5.dp)
+                                                    .background(
+                                                        Brush.horizontalGradient(
+                                                            listOf(NavyObsidian, BurnishedGold, NavyObsidian)
+                                                        )
+                                                    )
                                             )
+                                            Column(
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                                horizontalAlignment = Alignment.CenterHorizontally
+                                            ) {
+                                                if (state.includeLogo) {
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.Center,
+                                                        modifier = Modifier.fillMaxWidth()
+                                                    ) {
+                                                        if (customLogoFile != null) {
+                                                            AsyncImage(
+                                                                model = customLogoFile,
+                                                                contentDescription = shop.name,
+                                                                contentScale = ContentScale.Fit,
+                                                                modifier = Modifier.height(20.dp).widthIn(max = 26.dp)
+                                                            )
+                                                        } else {
+                                                            Image(
+                                                                painter = painterResource(id = R.drawable.kifaf_logo_mark),
+                                                                contentDescription = shop.name,
+                                                                contentScale = ContentScale.Fit,
+                                                                modifier = Modifier.height(20.dp).widthIn(max = 26.dp)
+                                                            )
+                                                        }
+                                                        Spacer(modifier = Modifier.width(5.dp))
+                                                        Column(horizontalAlignment = Alignment.Start) {
+                                                            Text(
+                                                                shop.name.uppercase(Locale.US),
+                                                                fontSize = 8.5.sp,
+                                                                fontWeight = FontWeight.Black,
+                                                                letterSpacing = 0.8.sp,
+                                                                lineHeight = 9.5.sp,
+                                                                color = NavyObsidian,
+                                                                maxLines = 1,
+                                                                overflow = TextOverflow.Ellipsis
+                                                            )
+                                                            Text(
+                                                                shop.nameAr,
+                                                                fontSize = 7.5.sp,
+                                                                fontWeight = FontWeight.Bold,
+                                                                lineHeight = 8.5.sp,
+                                                                color = GoldDark,
+                                                                maxLines = 1
+                                                            )
+                                                        }
+                                                    }
+                                                } else {
+                                                    Text(
+                                                        shop.name.uppercase(Locale.US),
+                                                        fontSize = 9.sp,
+                                                        fontWeight = FontWeight.Black,
+                                                        letterSpacing = 1.1.sp,
+                                                        lineHeight = 10.sp,
+                                                        color = NavyObsidian,
+                                                        maxLines = 1
+                                                    )
+                                                    Text(
+                                                        shop.nameAr,
+                                                        fontSize = 7.5.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        lineHeight = 8.5.sp,
+                                                        color = MutedSlate,
+                                                        maxLines = 1
+                                                    )
+                                                }
+                                                HorizontalDivider(
+                                                    modifier = Modifier.padding(vertical = 3.dp),
+                                                    thickness = 0.75.dp,
+                                                    color = SlateBorder
+                                                )
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Surface(color = NavyObsidian, shape = RoundedCornerShape(3.dp)) {
+                                                        Text(
+                                                            selectedProd.modelNumber,
+                                                            color = PureWhite,
+                                                            fontSize = 7.5.sp,
+                                                            fontWeight = FontWeight.Bold,
+                                                            letterSpacing = 0.4.sp,
+                                                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                                        )
+                                                    }
+                                                    Text(
+                                                        selectedProd.name,
+                                                        fontSize = 8.5.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = NavyObsidian,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        textAlign = TextAlign.End,
+                                                        modifier = Modifier.weight(1f).padding(start = 5.dp)
+                                                    )
+                                                }
+                                                Spacer(modifier = Modifier.height(3.dp))
+                                                Code39BarcodeView(
+                                                    code = code,
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .padding(horizontal = 4.dp)
+                                                        .height(if (state.includeLogo) 28.dp else 33.dp)
+                                                )
+                                                Text(
+                                                    code,
+                                                    fontFamily = FontFamily.Monospace,
+                                                    fontSize = 8.5.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    letterSpacing = 1.6.sp,
+                                                    color = NavyObsidian
+                                                )
+                                                HorizontalDivider(
+                                                    modifier = Modifier.padding(vertical = 3.dp),
+                                                    thickness = 0.75.dp,
+                                                    color = SlateBorder
+                                                )
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.Center
+                                                ) {
+                                                    UaeDirhamSymbolIcon(
+                                                        modifier = Modifier.size(12.dp),
+                                                        color = NavyObsidian
+                                                    )
+                                                    Spacer(modifier = Modifier.width(2.dp))
+                                                    Text(
+                                                        String.format(Locale.US, "%.2f", price),
+                                                        fontSize = 11.5.sp,
+                                                        fontWeight = FontWeight.Black,
+                                                        color = NavyObsidian
+                                                    )
+                                                    Spacer(modifier = Modifier.width(4.dp))
+                                                    Text(
+                                                        if (state.inclVat) "INCL. 5% VAT" else "EXCL. VAT",
+                                                        fontSize = 6.5.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = MutedSlate,
+                                                        letterSpacing = 0.2.sp
+                                                    )
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -1460,15 +1621,17 @@ fun BarcodePrinterDialog(
                                     product = selectedProd,
                                     copies = state.copies,
                                     isThermal50x30 = state.isThermal50x30,
-                                    inclVat = state.inclVat
+                                    inclVat = state.inclVat,
+                                    includeLogo = state.includeLogo
                                 )
                             }
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = AtelierBlue)
+                        colors = ButtonDefaults.buttonColors(containerColor = AtelierBlue),
+                        modifier = Modifier.testTag("print_barcode_tags_button")
                     ) {
                         Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Print Barcode Tag(s)")
+                        Text(if (state.includeLogo) "Print (With Logo)" else "Print (No Logo)")
                     }
                 }
             }

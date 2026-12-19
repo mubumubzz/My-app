@@ -434,29 +434,54 @@ object AtelierPrintManager {
         product: ProductEntity,
         copies: Int,
         isThermal50x30: Boolean,
-        inclVat: Boolean
+        inclVat: Boolean,
+        includeLogo: Boolean = true
     ) {
         val base = product.sellPrice
         val price = if (inclVat) base * 1.05 else base
         val code = Code39Barcode.sanitize(product.barcode.ifBlank { product.modelNumber })
-        val svgH = if (isThermal50x30) 30 else 38
+        val svgH = if (isThermal50x30) (if (includeLogo) 26 else 31) else (if (includeLogo) 34 else 40)
         val svg = Code39Barcode.generateSvg(code, svgH)
         val sizeClass = if (isThermal50x30) "size-50x30" else "size-a4"
-        val titleSize = if (isThermal50x30) "8.5px" else "10px"
-        val priceSize = if (isThermal50x30) "11px" else "13px"
+        val titleSize = if (isThermal50x30) "8px" else "9.5px"
+        val arSize = if (isThermal50x30) "7px" else "8px"
+        val priceSize = if (isThermal50x30) "11.5px" else "14px"
+        val logoH = if (isThermal50x30) "17px" else "22px"
+        val logoDataUri = if (includeLogo) SketchAndImageUtils.shopTagLogoToDataUri(context, shop.logoPath) else ""
+        val headerHtml = if (includeLogo && logoDataUri.isNotEmpty()) {
+            """
+            <div class="tag-header tag-header-logo">
+              <img src="$logoDataUri" alt="" style="height:$logoH; width:auto; object-fit:contain; flex-shrink:0;" />
+              <div style="text-align:left; line-height:1.12; min-width:0;">
+                <div style="font-size:$titleSize; font-weight:900; letter-spacing:0.8px; color:#0f172a; text-transform:uppercase; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(shop.name)}</div>
+                <div style="font-size:$arSize; font-weight:700; color:#8a6721; letter-spacing:0.2px;">${escapeHtml(shop.nameAr)}</div>
+              </div>
+            </div>
+            """.trimIndent()
+        } else {
+            """
+            <div class="tag-header tag-header-text">
+              <div style="font-size:$titleSize; font-weight:900; letter-spacing:1.1px; color:#0f172a; text-transform:uppercase; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(shop.name)}</div>
+              <div style="font-size:$arSize; font-weight:700; color:#64748b;">${escapeHtml(shop.nameAr)}</div>
+            </div>
+            """.trimIndent()
+        }
         val tagHtml = """
             <div class="barcode-tag $sizeClass">
-              <div style="font-size:$titleSize; font-weight:900; width:100%; border-bottom:1px solid #cbd5e1; padding-bottom:2px;">${escapeHtml(shop.name)} / ${escapeHtml(shop.nameAr)}</div>
-              <div style="width:100%; display:flex; justify-content:space-between; align-items:center; font-size:9.5px; margin-top:2px;">
-                <b style="background:#000; color:#fff; padding:1px 5px; border-radius:3px;">${escapeHtml(product.modelNumber)}</b>
-                <span style="font-weight:700; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:56%;">${escapeHtml(product.name)}</span>
+              <div class="tag-top-accent"></div>
+              $headerHtml
+              <div class="tag-meta">
+                <b class="tag-model-pill">${escapeHtml(product.modelNumber)}</b>
+                <span class="tag-prod-name">${escapeHtml(product.name)}</span>
               </div>
-              <div style="width:100%; padding:2px 0;">
+              <div class="tag-barcode-zone">
                 $svg
-                <div style="font-family:monospace; font-size:9.5px; font-weight:800; letter-spacing:1.5px;">$code</div>
+                <div class="tag-code-txt">$code</div>
               </div>
-              <div style="font-size:$priceSize; font-weight:900; width:100%; border-top:1px dashed #cbd5e1; padding-top:2px;">
-                AED ${String.format(Locale.US, "%.2f", price)} <span style="font-size:8px; font-weight:600;">${if (inclVat) "(Incl. VAT)" else "(Net)"}</span>
+              <div class="tag-price-row" style="font-size:$priceSize;">
+                ${UaeDirhamSymbol.svgMarkup("1.08em", "#0f172a")}
+                <span style="font-weight:900; color:#0f172a; font-variant-numeric:tabular-nums;">${String.format(Locale.US, "%.2f", price)}</span>
+                <span class="tag-vat-note">${if (inclVat) "Incl. 5% VAT" else "Excl. VAT"}</span>
               </div>
             </div>
         """.trimIndent()
@@ -465,7 +490,7 @@ object AtelierPrintManager {
             repeat(copies.coerceIn(1, 24)) { append(tagHtml) }
             append("</div>")
         }
-        val pageCss = if (isThermal50x30) "@page { size: 54mm 34mm; margin: 2mm; }"
+        val pageCss = if (isThermal50x30) "@page { size: 54mm 34mm; margin: 1.5mm; }"
         else "@page { size: A4 portrait; margin: 8mm; }"
         printHtml(context, "${shop.name} - Barcodes", wrapPrintHtml("${shop.name} - Barcodes", pageCss, sheet))
     }
@@ -725,10 +750,20 @@ object AtelierPrintManager {
             .luxury-paid-seal .seal-en { font-size: 24px; font-weight: 900; color: #dc2626; letter-spacing: 3px; line-height: 1; }
             .luxury-paid-seal .seal-ar { font-size: 14px; font-weight: 900; color: #dc2626; margin-top: 2px; }
             .luxury-paid-seal .seal-date { font-size: 9px; font-weight: 800; color: #991b1b; margin-top: 4px; padding-top: 2px; border-top: 1px dashed #dc2626; }
-            .barcode-sheet { display: flex; flex-wrap: wrap; gap: 3mm; }
-            .barcode-tag { background: #fff; color: #000; border: 1px dashed #94a3b8; border-radius: 4px; display: flex; flex-direction: column; align-items: center; justify-content: space-between; text-align: center; padding: 4px 6px; page-break-inside: avoid; }
+            .barcode-sheet { display: flex; flex-wrap: wrap; gap: 3.5mm; }
+            .barcode-tag { position: relative; background: #fff; color: #0f172a; border: 1.2px solid #0f172a; border-radius: 5px; display: flex; flex-direction: column; align-items: center; justify-content: space-between; text-align: center; padding: 3px 6px 3px 6px; overflow: hidden; page-break-inside: avoid; break-inside: avoid; }
             .barcode-tag.size-50x30 { width: 50mm; height: 30mm; }
-            .barcode-tag.size-a4 { width: 64mm; height: 35mm; padding: 6px 8px; }
+            .barcode-tag.size-a4 { width: 64mm; height: 38mm; padding: 5px 8px 4px 8px; box-shadow: 0 0 0 1px #fff, 0 0 0 1.5px #cbd5e1; }
+            .tag-top-accent { position: absolute; top: 0; left: 0; right: 0; height: 2px; background: linear-gradient(90deg, #0f172a 0%, #a17f3d 50%, #0f172a 100%); }
+            .tag-header { width: 100%; border-bottom: 0.8px solid #cbd5e1; padding: 2px 0 2px 0; display: flex; align-items: center; justify-content: center; gap: 5px; }
+            .tag-header-text { flex-direction: column; gap: 0; line-height: 1.1; }
+            .tag-meta { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 4px; font-size: 8.5px; margin-top: 1px; }
+            .tag-model-pill { background: #0f172a; color: #fff; padding: 1px 4px; border-radius: 2.5px; font-size: 7.5px; letter-spacing: 0.4px; flex-shrink: 0; }
+            .tag-prod-name { font-weight: 800; color: #334155; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; flex: 1; }
+            .tag-barcode-zone { width: 100%; background: #fff; padding: 1px 4px 0 4px; }
+            .tag-code-txt { font-family: monospace; font-size: 8.5px; font-weight: 800; letter-spacing: 1.8px; color: #0f172a; line-height: 1.1; margin-top: 1px; }
+            .tag-price-row { width: 100%; border-top: 0.8px dashed #94a3b8; padding-top: 2px; display: flex; align-items: center; justify-content: center; gap: 2px; line-height: 1.05; }
+            .tag-vat-note { font-size: 6.5px; font-weight: 700; color: #475569; letter-spacing: 0.2px; margin-left: 3px; text-transform: uppercase; }
         </style></head><body>$body</body></html>"""
     }
 

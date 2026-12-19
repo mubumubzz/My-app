@@ -67,6 +67,15 @@ object SketchAndImageUtils {
         }.getOrDefault("")
     }
 
+    fun shopTagLogoToDataUri(context: Context, logoPath: String): String {
+        val custom = fileToDataUri(logoPath)
+        if (custom.isNotEmpty()) return custom
+        return runCatching {
+            val bytes = context.resources.openRawResource(R.drawable.kifaf_logo_mark).use { it.readBytes() }
+            "data:image/png;base64,${Base64.encodeToString(bytes, Base64.NO_WRAP)}"
+        }.getOrDefault("")
+    }
+
     fun encodeForCloudSync(
         path: String,
         maxDim: Int = 220,

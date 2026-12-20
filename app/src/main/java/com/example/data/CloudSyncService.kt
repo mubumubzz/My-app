@@ -719,11 +719,21 @@ class CloudSyncService {
 
                         if (rowType == "ORDER_REFUNDED") {
                             val existing = byInvoice[key] ?: continue
+                            val rawStatus = obj.optString("status")
+                            val rawReason = obj.optString("refundReason")
+                            val resolvedStatus = if (
+                                rawStatus.equals(OrderStatus.CANCELLED, ignoreCase = true) ||
+                                rawReason.startsWith("CANCELLED", ignoreCase = true)
+                            ) {
+                                OrderStatus.CANCELLED
+                            } else {
+                                OrderStatus.REFUNDED
+                            }
                             byInvoice[key] = existing.copy(
-                                status = OrderStatus.REFUNDED,
+                                status = resolvedStatus,
                                 balanceDue = 0.0,
                                 refundAmount = optDoubleSafe(obj, "refundAmount", existing.advancePaid),
-                                refundReason = obj.optString("refundReason").ifEmpty { existing.refundReason },
+                                refundReason = rawReason.ifEmpty { existing.refundReason },
                                 refundedDateIso = obj.optString("refundedDate").ifEmpty { existing.refundedDateIso }
                             )
                             continue
@@ -751,7 +761,7 @@ class CloudSyncService {
                             obj.optString("status", existing?.status ?: OrderStatus.IN_CUTTING)
                                 .ifEmpty { existing?.status ?: OrderStatus.IN_CUTTING }
                         )
-                        val bal = if (status == OrderStatus.DELIVERED || status == OrderStatus.REFUNDED) 0.0
+                        val bal = if (status == OrderStatus.DELIVERED || OrderStatus.isClosedOut(status)) 0.0
                         else if (obj.has("balanceDue")) optDoubleSafe(obj, "balanceDue", (gross - adv).coerceAtLeast(0.0))
                         else (gross - adv).coerceAtLeast(0.0)
 
@@ -948,6 +958,7 @@ class CloudSyncService {
             clean.equals(OrderStatus.IN_STITCHING, ignoreCase = true) -> OrderStatus.IN_STITCHING
             clean.equals(OrderStatus.DELIVERED, ignoreCase = true) -> OrderStatus.DELIVERED
             clean.equals(OrderStatus.REFUNDED, ignoreCase = true) -> OrderStatus.REFUNDED
+            clean.equals(OrderStatus.CANCELLED, ignoreCase = true) -> OrderStatus.CANCELLED
             else -> clean.ifEmpty { OrderStatus.IN_CUTTING }
         }
     }

@@ -16,7 +16,7 @@ class ExampleRobolectricTest {
   fun `read string from context`() {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val appName = context.getString(R.string.app_name)
-    assertEquals("KIFAF Couture", appName)
+    assertEquals("Al Kaffaf Cloaks", appName)
   }
 
   @Test
@@ -129,7 +129,7 @@ class ExampleRobolectricTest {
   @Test
   fun `qrCodeGenerator builds valid matrix and roundtrips POS and Bespoke bill URLs`() {
     val shop = com.example.data.ShopSettingsEntity(
-      name = "KIFAF COUTURE",
+      name = "AL KAFFAF CLOAKS",
       phone = "+971500000000",
       trn = "100123456789003"
     )

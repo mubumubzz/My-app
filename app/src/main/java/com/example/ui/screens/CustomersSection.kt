@@ -675,7 +675,7 @@ fun CustomerDetailsDialog(
                     customer.orders.forEachIndexed { orderIdx, o ->
                         val isDelivered = o.status == OrderStatus.DELIVERED
                         val isReady = o.status == OrderStatus.READY_FOR_DISPATCH
-                        val isRefunded = o.status == OrderStatus.REFUNDED
+                        val isRefunded = OrderStatus.isClosedOut(o.status)
                         val pieces = remember(o.invoiceNo, o.abayasJson) { parseAbayas(o) }
 
                         Surface(

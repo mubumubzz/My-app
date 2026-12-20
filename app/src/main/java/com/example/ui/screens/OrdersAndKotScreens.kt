@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -38,6 +39,7 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.CloudSync
@@ -46,7 +48,9 @@ import androidx.compose.material.icons.filled.Dialpad
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Keyboard
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Search
@@ -94,9 +98,11 @@ import com.example.data.BespokeAbayaItem
 import com.example.data.CustomerCallRecord
 import com.example.data.CustomerSummary
 import com.example.data.CustomerVipTier
+import com.example.data.OrderCancelRequest
 import com.example.data.OrderEntity
 import com.example.data.OrderStatus
 import com.example.data.ShopSettingsEntity
+import com.example.data.StaffEntity
 import com.example.data.TailorEntity
 import com.example.ui.KotBannerState
 import com.example.ui.components.DueDateColumnCard
@@ -105,6 +111,7 @@ import com.example.ui.components.DueDateStatusPill
 import com.example.ui.components.OrderProgressSummaryRow
 import com.example.ui.components.WorkshopProgressSummaryRow
 import com.example.ui.modals.BarcodeScannerDialog
+import com.example.ui.modals.ManagerApprovalPinDialog
 import com.example.ui.theme.AmberHighlight
 import com.example.ui.theme.AmberSoft
 import com.example.ui.theme.AtelierBlue
@@ -126,6 +133,7 @@ import com.example.util.AtelierPrintManager
 import com.example.util.CustomerCallLogStore
 import com.example.util.DocPrintTab
 import com.example.util.DueDateUtils
+import com.example.util.QrCodeGenerator
 import com.example.util.WeeklyPendingOrderInfo
 import com.example.util.WeeklyReminderRecord
 import java.io.File
@@ -163,7 +171,12 @@ fun OrdersAndDeliveryScreen(
     onOpenSettlement: (OrderEntity) -> Unit,
     onRefundOrder: (OrderEntity, Double, String) -> Unit,
     onDeleteOrder: (OrderEntity) -> Unit,
-    onLookupBill: (String) -> Boolean = { false }
+    onLookupBill: (String) -> Boolean = { false },
+    cancelRequests: List<OrderCancelRequest> = emptyList(),
+    onVerifyManagerPin: (String) -> StaffEntity? = { null },
+    onRequestCancelOrder: (OrderEntity, Double, String) -> Unit = { _, _, _ -> },
+    onCancelOrder: (OrderEntity, Double, String, String?) -> Unit = { _, _, _, _ -> },
+    onRejectCancelRequest: (OrderCancelRequest) -> Unit = {}
 ) {
     val context = LocalContext.current
     val kc = LocalKifafColors.current
@@ -173,8 +186,13 @@ fun OrdersAndDeliveryScreen(
     var phoneKeypadMode by remember { mutableStateOf(false) }
     var showBillScanner by remember { mutableStateOf(false) }
     var orderToRefund by remember { mutableStateOf<OrderEntity?>(null) }
+    var orderToCancel by remember { mutableStateOf<OrderEntity?>(null) }
     var orderToDelete by remember { mutableStateOf<OrderEntity?>(null) }
+    var pendingCancelPinData by remember { mutableStateOf<Triple<OrderEntity, Double, String>?>(null) }
 
+    val pendingCancelInvSet = remember(cancelRequests) {
+        cancelRequests.map { it.invoiceNo.trim().uppercase() }.toSet()
+    }
     val orderStats = remember(orders) { DueDateUtils.computeOrderProgressStats(orders) }
     val weeklyPendingOrders = remember(orders, weeklyReminders) {
         DueDateUtils.findWeeklyPendingOrders(orders, weeklyReminders)
@@ -182,7 +200,7 @@ fun OrdersAndDeliveryScreen(
     val weeklyPendingSet = remember(weeklyPendingOrders) {
         weeklyPendingOrders.map { it.order.invoiceNo }.toSet()
     }
-    val uncollected = orders.filter { it.status != OrderStatus.REFUNDED }.sumOf { it.balanceDue }
+    val uncollected = orders.filter { !OrderStatus.isClosedOut(it.status) }.sumOf { it.balanceDue }
 
     val filtered = remember(orders, searchQuery, statusFilter, weeklyPendingSet) {
         val q = searchQuery.trim().lowercase()
@@ -190,7 +208,7 @@ fun OrdersAndDeliveryScreen(
         orders.filter { o ->
             val matchStatus = when (statusFilter) {
                 "all" -> true
-                "pending" -> o.status != OrderStatus.DELIVERED && o.status != OrderStatus.REFUNDED
+                "pending" -> o.status != OrderStatus.DELIVERED && !OrderStatus.isClosedOut(o.status)
                 "due_soon" -> {
                     val info = DueDateUtils.evaluateOrderDue(o)
                     info != null && info.daysRemaining <= 3
@@ -264,6 +282,19 @@ fun OrdersAndDeliveryScreen(
                     fontWeight = FontWeight.Bold,
                     color = if (uncollected > 0) kc.crimson else kc.emerald,
                     modifier = Modifier.padding(horizontal = 4.dp)
+                )
+            }
+        }
+
+        if (canManageBills && cancelRequests.isNotEmpty()) {
+            item {
+                PendingCancelRequestsCard(
+                    requests = cancelRequests,
+                    orders = orders,
+                    onApprove = { req, order ->
+                        onCancelOrder(order, req.refundAmount, req.reason, null)
+                    },
+                    onReject = onRejectCancelRequest
                 )
             }
         }
@@ -429,7 +460,8 @@ fun OrdersAndDeliveryScreen(
                                 OrderStatus.IN_STITCHING to OrderStatus.IN_STITCHING,
                                 OrderStatus.READY_FOR_DISPATCH to OrderStatus.READY_FOR_DISPATCH,
                                 OrderStatus.DELIVERED to "Completed (${orderStats.completedOrders})",
-                                OrderStatus.REFUNDED to OrderStatus.REFUNDED
+                                OrderStatus.REFUNDED to OrderStatus.REFUNDED,
+                                OrderStatus.CANCELLED to OrderStatus.CANCELLED
                             ).forEach { (st, lbl) ->
                                 val selected = statusFilter == st
                                 OutlinedButton(
@@ -708,7 +740,9 @@ fun OrdersAndDeliveryScreen(
             items(filtered, key = { it.invoiceNo }) { o ->
                 val isDel = o.status == OrderStatus.DELIVERED
                 val isReady = isReadyStatus(o.status)
-                val isRefunded = o.status == OrderStatus.REFUNDED
+                val isCancelled = OrderStatus.isCancelled(o.status)
+                val isRefunded = OrderStatus.isClosedOut(o.status)
+                val hasPendingCancel = !isRefunded && !isDel && (o.invoiceNo.trim().uppercase() in pendingCancelInvSet)
                 val matchedCustomer = customers.firstOrNull { c -> c.orders.any { it.invoiceNo == o.invoiceNo } }
                 Surface(
                     shape = RoundedCornerShape(12.dp),
@@ -767,6 +801,7 @@ fun OrdersAndDeliveryScreen(
                             ) {
                                 Text(
                                     text = when {
+                                        isCancelled -> "CANCELLED"
                                         isRefunded -> "REFUNDED"
                                         isReady -> "READY PICKUP"
                                         else -> o.status
@@ -783,6 +818,22 @@ fun OrdersAndDeliveryScreen(
                             }
                         }
 
+                        if (hasPendingCancel) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = kc.amberSoft,
+                                border = BorderStroke(1.dp, BurnishedGold)
+                            ) {
+                                Text(
+                                    text = "⏳ Cancel Approval Pending — Waiting for Owner",
+                                    color = kc.goldText,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Black,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+
                         Text(
                             text = "Billed: ${AtelierPrintManager.formatDateTime(o.dateIso, o.createdAtMillis)}",
                             fontSize = 11.sp,
@@ -792,7 +843,8 @@ fun OrdersAndDeliveryScreen(
 
                         if (isRefunded) {
                             Text(
-                                text = "Refunded: ${AtelierPrintManager.formatMoney(o.refundAmount)}" +
+                                text = (if (isCancelled) "Cancelled" else "Refunded") +
+                                    ": ${AtelierPrintManager.formatMoney(o.refundAmount)}" +
                                     (o.refundReason?.takeIf { it.isNotBlank() }?.let { " • $it" } ?: ""),
                                 fontSize = 11.5.sp,
                                 color = kc.crimson,
@@ -959,6 +1011,16 @@ fun OrdersAndDeliveryScreen(
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Text("Settle & Deliver", fontSize = 11.5.sp)
                                 }
+                                OutlinedButton(
+                                    onClick = { orderToCancel = o },
+                                    border = BorderStroke(1.2.dp, CrimsonError),
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = CrimsonError),
+                                    modifier = Modifier.heightIn(min = 48.dp).testTag("cancel_order_${o.invoiceNo}")
+                                ) {
+                                    Icon(Icons.Default.Cancel, contentDescription = null, modifier = Modifier.size(15.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(if (hasPendingCancel && !canManageBills) "Pending Cancel" else "Cancel Order", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                                }
                             }
                             if (canManageBills) {
                                 if (!isRefunded) {
@@ -1048,6 +1110,39 @@ fun OrdersAndDeliveryScreen(
         )
     }
 
+    orderToCancel?.let { target ->
+        CancelBespokeOrderDialog(
+            order = target,
+            isAdmin = canManageBills,
+            onDismiss = { orderToCancel = null },
+            onDirectCancel = { amount, reason ->
+                orderToCancel = null
+                onCancelOrder(target, amount, reason, null)
+            },
+            onRequestOwnerApproval = { amount, reason ->
+                orderToCancel = null
+                onRequestCancelOrder(target, amount, reason)
+            },
+            onRequestOwnerPin = { amount, reason ->
+                orderToCancel = null
+                pendingCancelPinData = Triple(target, amount, reason)
+            }
+        )
+    }
+
+    pendingCancelPinData?.let { (target, amount, reason) ->
+        ManagerApprovalPinDialog(
+            title = "Owner Approval: Cancel #${target.invoiceNo}",
+            subtitle = "Enter an Owner / Admin PIN to immediately cancel ${target.customerName}'s order (${AtelierPrintManager.formatMoney(target.grossTotal)}).",
+            onVerifyPin = onVerifyManagerPin,
+            onApproved = { ownerName ->
+                pendingCancelPinData = null
+                onCancelOrder(target, amount, reason, ownerName)
+            },
+            onDismiss = { pendingCancelPinData = null }
+        )
+    }
+
     orderToDelete?.let { target ->
         AlertDialog(
             onDismissRequest = { orderToDelete = null },
@@ -1120,7 +1215,8 @@ fun CuttingKotScreen(
     onAdvanceStatus: (OrderEntity, String) -> Unit,
     onPrintGatePass: (OrderEntity) -> Unit,
     onReassignTailors: (OrderEntity, List<BespokeAbayaItem>, Boolean) -> Unit = { _, _, _ -> },
-    onNotifyTailor: (OrderEntity, String) -> Unit = { _, _ -> }
+    onNotifyTailor: (OrderEntity, String) -> Unit = { _, _ -> },
+    onLookupBill: (String) -> Boolean = { false }
 ) {
     val context = LocalContext.current
     val kc = LocalKifafColors.current
@@ -1128,6 +1224,7 @@ fun CuttingKotScreen(
     var kotStatusFilter by remember { mutableStateOf("active") }
     var zoomedImagePath by remember { mutableStateOf<String?>(null) }
     var reassignOrder by remember { mutableStateOf<OrderEntity?>(null) }
+    var showKotScanner by remember { mutableStateOf(false) }
 
     val scopedOrders = remember(orders, isTailorOnly, activeTailorName) {
         if (!isTailorOnly) {
@@ -1144,7 +1241,7 @@ fun CuttingKotScreen(
         val qDigits = q.filter { it.isDigit() }
         scopedOrders.filter { o ->
             val matchStatus = when (kotStatusFilter) {
-                "active" -> o.status != OrderStatus.DELIVERED && o.status != OrderStatus.REFUNDED
+                "active" -> o.status != OrderStatus.DELIVERED && !OrderStatus.isClosedOut(o.status)
                 "due_soon" -> {
                     val info = DueDateUtils.evaluateOrderDue(o, forTailor = isTailorOnly)
                     info != null && info.daysRemaining <= 3
@@ -1374,26 +1471,61 @@ fun CuttingKotScreen(
                         }
                     }
 
-                    OutlinedTextField(
-                        value = kotSearch,
-                        onValueChange = { kotSearch = it },
-                        placeholder = {
-                            Text(
-                                if (isTailorOnly) "Search Ticket #, Model #, Fabric..."
-                                else "Search Ticket #, Client, Model #, Tailor..."
-                            )
-                        },
-                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                        trailingIcon = {
-                            if (kotSearch.isNotEmpty()) {
-                                IconButton(onClick = { kotSearch = "" }) {
-                                    Icon(Icons.Default.Clear, contentDescription = "Clear search")
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = kotSearch,
+                            onValueChange = { kotSearch = it },
+                            placeholder = {
+                                Text(
+                                    if (isTailorOnly) "Search Ticket #, Model #, Fabric..."
+                                    else "Search Ticket #, Client, Model #, Tailor..."
+                                )
+                            },
+                            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                            trailingIcon = {
+                                if (kotSearch.isNotEmpty()) {
+                                    IconButton(onClick = { kotSearch = "" }) {
+                                        Icon(Icons.Default.Clear, contentDescription = "Clear search")
+                                    }
                                 }
-                            }
-                        },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth().testTag("kot_search_input")
-                    )
+                            },
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(
+                                onSearch = {
+                                    val clean = kotSearch.trim()
+                                    if (clean.isNotEmpty()) {
+                                        val found = onLookupBill(clean)
+                                        if (found) kotSearch = ""
+                                    }
+                                }
+                            ),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f).testTag("kot_search_input")
+                        )
+                        Button(
+                            onClick = { showKotScanner = true },
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = NavyObsidian,
+                                contentColor = BurnishedGold
+                            ),
+                            contentPadding = PaddingValues(horizontal = 12.dp),
+                            modifier = Modifier
+                                .height(52.dp)
+                                .widthIn(min = 52.dp)
+                                .testTag("kot_barcode_scan_btn")
+                        ) {
+                            Icon(
+                                Icons.Default.QrCodeScanner,
+                                contentDescription = "Scan barcode or invoice QR",
+                                modifier = Modifier.size(21.dp)
+                            )
+                        }
+                    }
 
                     Row(
                         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -1495,7 +1627,7 @@ fun CuttingKotScreen(
                                     fontWeight = FontWeight.SemiBold,
                                     color = kc.textPrimary
                                 )
-                                if (!isTailorOnly && o.deliveryDate.isNotBlank() && o.status != OrderStatus.DELIVERED && o.status != OrderStatus.REFUNDED) {
+                                if (!isTailorOnly && o.deliveryDate.isNotBlank() && o.status != OrderStatus.DELIVERED && !OrderStatus.isClosedOut(o.status)) {
                                     Text(
                                         text = "Tailor Due (-2d): ${DueDateUtils.formatTailorDueDate(o.deliveryDate)}",
                                         fontSize = 10.5.sp,
@@ -1508,7 +1640,7 @@ fun CuttingKotScreen(
                             Surface(
                                 shape = RoundedCornerShape(999.dp),
                                 color = when {
-                                    o.status == OrderStatus.REFUNDED -> kc.crimsonSoft
+                                    OrderStatus.isClosedOut(o.status) -> kc.crimsonSoft
                                     o.status == OrderStatus.DELIVERED || isReadyStatus(o.status) -> kc.emeraldSoft
                                     else -> kc.amberSoft
                                 }
@@ -1516,11 +1648,12 @@ fun CuttingKotScreen(
                                 Text(
                                     when {
                                         isReadyStatus(o.status) -> "READY PICKUP"
+                                        OrderStatus.isCancelled(o.status) -> "CANCELLED"
                                         o.status == OrderStatus.REFUNDED -> "REFUNDED"
                                         else -> o.status
                                     },
                                     color = when {
-                                        o.status == OrderStatus.REFUNDED -> kc.crimson
+                                        OrderStatus.isClosedOut(o.status) -> kc.crimson
                                         o.status == OrderStatus.DELIVERED || isReadyStatus(o.status) -> kc.emerald
                                         else -> kc.amberOnSoft
                                     },
@@ -1532,7 +1665,7 @@ fun CuttingKotScreen(
                         }
 
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            if (o.status != OrderStatus.DELIVERED && o.status != OrderStatus.REFUNDED && nextStatus.isNotEmpty()) {
+                            if (o.status != OrderStatus.DELIVERED && !OrderStatus.isClosedOut(o.status) && nextStatus.isNotEmpty()) {
                                 Button(
                                     onClick = { onAdvanceStatus(o, nextStatus) },
                                     colors = ButtonDefaults.buttonColors(containerColor = AtelierBlue)
@@ -1555,7 +1688,7 @@ fun CuttingKotScreen(
                                 }
                             }
                             if (!isTailorOnly) {
-                                if (o.status != OrderStatus.DELIVERED && o.status != OrderStatus.REFUNDED && allAbayas.isNotEmpty()) {
+                                if (o.status != OrderStatus.DELIVERED && !OrderStatus.isClosedOut(o.status) && allAbayas.isNotEmpty()) {
                                     OutlinedButton(
                                         onClick = { reassignOrder = o },
                                         border = BorderStroke(1.2.dp, BurnishedGold),
@@ -1583,28 +1716,56 @@ fun CuttingKotScreen(
                                         }
                                     }
                                 }
-                                OutlinedButton(onClick = { onPrintGatePass(o) }) {
-                                    Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(15.dp))
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Gate Pass", fontSize = 12.sp)
-                                }
-                                Button(
+                            }
+                            OutlinedButton(
+                                onClick = { onPrintGatePass(o) },
+                                modifier = Modifier.heightIn(min = 48.dp).testTag("kot_gate_pass_${o.invoiceNo}")
+                            ) {
+                                Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(15.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(if (isTailorOnly) "Gate Pass / PDF" else "Gate Pass", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            }
+                            if (isTailorOnly) {
+                                OutlinedButton(
                                     onClick = {
-                                        AtelierPrintManager.shareBespokePdfToWhatsApp(
+                                        AtelierPrintManager.viewBespokePdf(
                                             context = context,
                                             shop = shop,
                                             order = o,
-                                            abayas = allAbayas,
-                                            tab = DocPrintTab.KOT
+                                            abayas = visibleAbayas,
+                                            tab = DocPrintTab.KOT,
+                                            hidePrivateDetails = true
                                         )
                                     },
-                                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldSuccess),
-                                    modifier = Modifier.testTag("kot_whatsapp_pdf_${o.invoiceNo}")
+                                    border = BorderStroke(1.2.dp, AtelierBlue),
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        containerColor = kc.blueSoft,
+                                        contentColor = kc.blue
+                                    ),
+                                    modifier = Modifier.heightIn(min = 48.dp).testTag("kot_view_pdf_${o.invoiceNo}")
                                 ) {
-                                    Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(15.dp))
+                                    Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(15.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("WhatsApp PDF", fontSize = 12.sp)
+                                    Text("View PDF", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                 }
+                            }
+                            Button(
+                                onClick = {
+                                    AtelierPrintManager.shareBespokePdfToWhatsApp(
+                                        context = context,
+                                        shop = shop,
+                                        order = o,
+                                        abayas = if (isTailorOnly) visibleAbayas else allAbayas,
+                                        tab = DocPrintTab.KOT,
+                                        hidePrivateDetails = isTailorOnly
+                                    )
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = EmeraldSuccess),
+                                modifier = Modifier.heightIn(min = 48.dp).testTag("kot_whatsapp_pdf_${o.invoiceNo}")
+                            ) {
+                                Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(15.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(if (isTailorOnly) "Share PDF" else "WhatsApp PDF", fontSize = 12.sp)
                             }
                             if (canSettleOrders) {
                                 OutlinedButton(
@@ -1754,6 +1915,40 @@ fun CuttingKotScreen(
                 onReassignTailors(orderToEdit, updatedAbayas, notify)
                 reassignOrder = null
             }
+        )
+    }
+
+    if (showKotScanner) {
+        BarcodeScannerDialog(
+            cartItems = emptyList(),
+            onScanBarcode = { null },
+            onLookupBill = { code ->
+                val scannedRef = QrCodeGenerator.parseBillScan(code)?.billNo ?: code.trim()
+                val refKey = scannedRef.lowercase()
+                val matchedLocal = scopedOrders.firstOrNull { o ->
+                    o.invoiceNo.equals(scannedRef, ignoreCase = true) ||
+                        o.invoiceNo.lowercase().endsWith(refKey)
+                }
+                if (matchedLocal != null) {
+                    kotSearch = matchedLocal.invoiceNo
+                    onPrintGatePass(matchedLocal)
+                    showKotScanner = false
+                    true
+                } else {
+                    val found = if (!isTailorOnly) onLookupBill(code) else onLookupBill(scannedRef)
+                    if (found) {
+                        kotSearch = ""
+                        showKotScanner = false
+                        true
+                    } else {
+                        kotSearch = scannedRef
+                        false
+                    }
+                }
+            },
+            onAddModelWithBarcode = null,
+            onProceedToBill = { showKotScanner = false },
+            onDismiss = { showKotScanner = false }
         )
     }
 
@@ -2250,4 +2445,209 @@ fun ReassignTailorDialog(
         }
     }
 }
+
+@Composable
+fun PendingCancelRequestsCard(
+    requests: List<OrderCancelRequest>,
+    orders: List<OrderEntity>,
+    onApprove: (OrderCancelRequest, OrderEntity) -> Unit,
+    onReject: (OrderCancelRequest) -> Unit
+) {
+    val kc = LocalKifafColors.current
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = kc.crimsonSoft,
+        border = BorderStroke(1.8.dp, CrimsonError),
+        modifier = Modifier.fillMaxWidth().testTag("pending_cancel_requests_card")
+    ) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(Icons.Default.Cancel, contentDescription = null, tint = kc.crimson)
+                Column {
+                    Text(
+                        "Pending Order Cancel Approvals (${requests.size})",
+                        fontWeight = FontWeight.Black,
+                        fontSize = 13.5.sp,
+                        color = kc.crimson
+                    )
+                    Text(
+                        "Sales team requested cancellation — approve or reject below",
+                        fontSize = 11.sp,
+                        color = kc.textPrimary
+                    )
+                }
+            }
+            requests.forEach { req ->
+                val order = orders.firstOrNull { it.invoiceNo.equals(req.invoiceNo, ignoreCase = true) }
+                    ?: return@forEach
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = kc.cardBg,
+                    border = BorderStroke(1.dp, CrimsonError.copy(alpha = 0.5f))
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    "#${order.invoiceNo} • ${order.customerName}",
+                                    fontWeight = FontWeight.Black,
+                                    fontSize = 13.sp,
+                                    color = kc.textPrimary
+                                )
+                                Text(
+                                    "By ${req.requestedBy} • Reason: ${req.reason}",
+                                    fontSize = 11.5.sp,
+                                    color = kc.textMuted
+                                )
+                            }
+                            Text(
+                                AtelierPrintManager.formatMoney(order.grossTotal),
+                                fontWeight = FontWeight.Black,
+                                fontSize = 12.5.sp,
+                                color = kc.crimson
+                            )
+                        }
+                        if (req.refundAmount > 0.0) {
+                            Text(
+                                "Advance to refund: ${AtelierPrintManager.formatMoney(req.refundAmount)}",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = kc.goldText
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = { onReject(req) },
+                                border = BorderStroke(1.dp, kc.slateBorder),
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("reject_cancel_${order.invoiceNo}")
+                            ) {
+                                Text("Reject", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            }
+                            Button(
+                                onClick = { onApprove(req, order) },
+                                colors = ButtonDefaults.buttonColors(containerColor = CrimsonError),
+                                modifier = Modifier.weight(1.4f).heightIn(min = 48.dp).testTag("approve_cancel_${order.invoiceNo}")
+                            ) {
+                                Text("Approve Cancel", fontWeight = FontWeight.Black, fontSize = 12.sp)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CancelBespokeOrderDialog(
+    order: OrderEntity,
+    isAdmin: Boolean,
+    onDismiss: () -> Unit,
+    onDirectCancel: (Double, String) -> Unit,
+    onRequestOwnerApproval: (Double, String) -> Unit,
+    onRequestOwnerPin: (Double, String) -> Unit
+) {
+    val kc = LocalKifafColors.current
+    var refundAmtStr by remember(order.invoiceNo) {
+        mutableStateOf(
+            if (order.advancePaid > 0.0) String.format(java.util.Locale.US, "%.2f", order.advancePaid) else "0.00"
+        )
+    }
+    var reason by remember(order.invoiceNo) { mutableStateOf("") }
+
+    val parsedRefund = refundAmtStr.toDoubleOrNull()?.coerceIn(0.0, order.grossTotal.coerceAtLeast(0.0)) ?: 0.0
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = {
+            Icon(Icons.Default.Cancel, contentDescription = null, tint = CrimsonError, modifier = Modifier.size(28.dp))
+        },
+        title = {
+            Text("Cancel Order #${order.invoiceNo}?", fontWeight = FontWeight.Black, fontSize = 16.sp)
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    if (isAdmin) {
+                        "Cancels ${order.customerName}'s order (${AtelierPrintManager.formatMoney(order.grossTotal)}), removes it from active KOT/sales/VAT totals, and marks the bill CANCELLED across all devices."
+                    } else {
+                        "Sales orders require Owner approval to cancel. You can either send an approval request to the Owner's phone or enter the Owner's PIN now."
+                    },
+                    fontSize = 12.sp,
+                    color = kc.textMuted
+                )
+                OutlinedTextField(
+                    value = refundAmtStr,
+                    onValueChange = { refundAmtStr = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                    label = { Text("Advance Refund Amount (AED)") },
+                    supportingText = { Text("Advance paid on order: ${AtelierPrintManager.formatMoney(order.advancePaid)}") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("cancel_order_refund_input")
+                )
+                OutlinedTextField(
+                    value = reason,
+                    onValueChange = { reason = it },
+                    label = { Text("Cancellation Reason") },
+                    placeholder = { Text("e.g. Customer changed mind") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("cancel_order_reason_input")
+                )
+                if (!isAdmin) {
+                    OutlinedButton(
+                        onClick = { onRequestOwnerPin(parsedRefund, reason.trim()) },
+                        border = BorderStroke(1.2.dp, BurnishedGold),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = kc.amberSoft,
+                            contentColor = kc.goldText
+                        ),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("cancel_order_owner_pin_btn")
+                    ) {
+                        Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Owner PIN Approval (Instant)", fontWeight = FontWeight.Black, fontSize = 12.sp)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val r = reason.trim().ifBlank { "Customer cancelled order" }
+                    if (isAdmin) {
+                        onDirectCancel(parsedRefund, r)
+                    } else {
+                        onRequestOwnerApproval(parsedRefund, r)
+                    }
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = CrimsonError),
+                modifier = Modifier.heightIn(min = 48.dp).testTag("confirm_cancel_order_btn")
+            ) {
+                Text(
+                    if (isAdmin) "Confirm Cancel" else "Send Request to Owner",
+                    fontWeight = FontWeight.Black
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text("Keep Order")
+            }
+        }
+    )
+}
+
 

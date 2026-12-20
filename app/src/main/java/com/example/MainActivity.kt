@@ -198,6 +198,7 @@ fun KifafAtelierApp(vm: AtelierViewModel, isDarkTheme: Boolean) {
     val cloudSyncStatus by vm.cloudSyncStatus.collectAsStateWithLifecycle()
 
     val intercomCalls by vm.intercomCalls.collectAsStateWithLifecycle()
+    val pendingCancelRequests by vm.pendingCancelRequests.collectAsStateWithLifecycle()
     val unreadIntercomCount by vm.unreadIntercomCount.collectAsStateWithLifecycle()
     val intercomBanner by vm.intercomBanner.collectAsStateWithLifecycle()
     val isIntercomOpen by vm.isIntercomOpen.collectAsStateWithLifecycle()
@@ -513,6 +514,8 @@ fun KifafAtelierApp(vm: AtelierViewModel, isDarkTheme: Boolean) {
                             onLookupBill = vm::lookupAndOpenBill,
                             onViewSaleReceipt = vm::openPosSaleReceipt,
                             onRefundSale = vm::refundRetailSale,
+                            onExchangeSale = vm::exchangeRetailSale,
+                            onVerifyManagerPin = vm::verifyManagerPin,
                             onDeleteSale = vm::deleteRetailSale
                         )
                         AtelierWorkspace.BESPOKE -> BespokeOrderScreen(
@@ -581,7 +584,12 @@ fun KifafAtelierApp(vm: AtelierViewModel, isDarkTheme: Boolean) {
                             onCallCustomer = vm::recordCustomerCall,
                             onRefundOrder = vm::refundBespokeOrder,
                             onDeleteOrder = vm::deleteBespokeOrder,
-                            onLookupBill = vm::lookupAndOpenBill
+                            onLookupBill = vm::lookupAndOpenBill,
+                            cancelRequests = pendingCancelRequests,
+                            onVerifyManagerPin = vm::verifyManagerPin,
+                            onRequestCancelOrder = vm::requestOrderCancel,
+                            onCancelOrder = vm::cancelBespokeOrder,
+                            onRejectCancelRequest = vm::rejectOrderCancelRequest
                         )
                         AtelierWorkspace.KOT -> CuttingKotScreen(
                             shop = shop,
@@ -602,7 +610,8 @@ fun KifafAtelierApp(vm: AtelierViewModel, isDarkTheme: Boolean) {
                             onReassignTailors = { o, updatedAbayas, notify ->
                                 vm.reassignOrderTailors(o, updatedAbayas, notify)
                             },
-                            onNotifyTailor = vm::notifyTailorForOrder
+                            onNotifyTailor = vm::notifyTailorForOrder,
+                            onLookupBill = vm::lookupAndOpenBill
                         )
                         AtelierWorkspace.DASHBOARD -> if (isAdmin) {
                             DashboardScreen(
@@ -630,7 +639,12 @@ fun KifafAtelierApp(vm: AtelierViewModel, isDarkTheme: Boolean) {
                                 onRecordWeeklyReminder = vm::markWeeklyReminderSent,
                                 onCallCustomer = vm::recordCustomerCall,
                                 onOpenOrder = { o -> vm.openDocPrintModal(o, DocPrintTab.ALL) },
-                                onToast = vm::emitToast
+                                onToast = vm::emitToast,
+                                cancelRequests = pendingCancelRequests,
+                                onApproveCancelOrder = { req, ord ->
+                                    vm.cancelBespokeOrder(ord, req.refundAmount, req.reason, null)
+                                },
+                                onRejectCancelRequest = vm::rejectOrderCancelRequest
                             )
                         }
                         AtelierWorkspace.SETTINGS -> if (isAdmin) {
@@ -707,6 +721,8 @@ fun KifafAtelierApp(vm: AtelierViewModel, isDarkTheme: Boolean) {
             abayas = vm.parseOrderAbayas(order),
             activeTab = if (isWorkshopRestricted) DocPrintTab.KOT else docPrintTab,
             canViewPrices = !isWorkshopRestricted,
+            isTailorOnly = isTailorOnly,
+            activeTailorName = activeStaff?.name.orEmpty(),
             onSwitchTab = vm::switchDocPrintTab,
             onDismiss = vm::closeDocPrintModal
         )
@@ -1159,7 +1175,7 @@ private fun BrandStartupLoadingScreen(
             )
             Spacer(modifier = Modifier.height(18.dp))
             Text(
-                text = shopName.ifBlank { "KIFAF COUTURE" },
+                text = shopName.ifBlank { "AL KAFFAF CLOAKS" },
                 color = PureWhite,
                 fontWeight = FontWeight.Black,
                 fontSize = 20.sp,
@@ -1168,7 +1184,7 @@ private fun BrandStartupLoadingScreen(
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = shopNameAr.ifBlank { "كفاف للأزياء الراقية" },
+                text = shopNameAr.ifBlank { "الكفاف للعباءات" },
                 color = GoldLight,
                 fontWeight = FontWeight.Bold,
                 fontSize = 14.sp,

@@ -37,6 +37,7 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Print
@@ -79,6 +80,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -93,6 +95,8 @@ import com.example.data.OrderEntity
 import com.example.data.OrderStatus
 import com.example.data.ProductEntity
 import com.example.data.ShopSettingsEntity
+import com.example.data.StaffEntity
+import com.example.sync.BackgroundAlertEngine
 import com.example.ui.BarcodePrinterState
 import com.example.ui.ProductEditorState
 import com.example.ui.components.DueDateStatusPill
@@ -135,13 +139,45 @@ fun DocPrintCenterDialog(
     activeTab: DocPrintTab,
     onSwitchTab: (DocPrintTab) -> Unit,
     onDismiss: () -> Unit,
-    canViewPrices: Boolean = true
+    canViewPrices: Boolean = true,
+    isTailorOnly: Boolean = false,
+    activeTailorName: String = ""
 ) {
     val context = LocalContext.current
     val kc = LocalKifafColors.current
-    val isPaid = order.balanceDue <= 0.0 || order.status == OrderStatus.DELIVERED
-    val visibleTabs = if (canViewPrices) DocPrintTab.entries else listOf(DocPrintTab.KOT)
-    val effectiveTab = if (canViewPrices) activeTab else DocPrintTab.KOT
+    val isCancelled = OrderStatus.isCancelled(order.status)
+    val isRefunded = order.status == OrderStatus.REFUNDED
+    val isClosedOut = OrderStatus.isClosedOut(order.status)
+    val isPaid = !isClosedOut && (order.balanceDue <= 0.01 || order.status == OrderStatus.DELIVERED)
+    val sealTitleEn = when {
+        isCancelled -> "CANCELLED"
+        isRefunded -> "CANCELLED & REFUNDED"
+        isPaid -> "PAID"
+        else -> ""
+    }
+    val sealTitleAr = when {
+        isCancelled -> "ملغي"
+        isRefunded -> "ملغي ومسترد"
+        isPaid -> "مدفوع بالكامل"
+        else -> ""
+    }
+    val sealDate = if (isClosedOut) (order.refundedDateIso ?: order.dateIso) else (order.deliveredDateIso ?: order.dateIso)
+    val sealFallbackMillis = if (isClosedOut) {
+        if (order.refundedDateIso.isNullOrBlank()) order.createdAtMillis else 0L
+    } else {
+        if (order.deliveredDateIso.isNullOrBlank()) order.createdAtMillis else 0L
+    }
+    val hidePrivate = isTailorOnly
+    val displayAbayas = remember(abayas, isTailorOnly, activeTailorName) {
+        if (isTailorOnly && activeTailorName.isNotBlank()) {
+            abayas.filter { BackgroundAlertEngine.matchesTailorName(it.assignedTailor, activeTailorName) }
+                .ifEmpty { abayas }
+        } else {
+            abayas
+        }
+    }
+    val visibleTabs = if (canViewPrices && !isTailorOnly) DocPrintTab.entries else listOf(DocPrintTab.KOT)
+    val effectiveTab = if (canViewPrices && !isTailorOnly) activeTab else DocPrintTab.KOT
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -165,7 +201,11 @@ fun DocPrintCenterDialog(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        if (canViewPrices) "3-in-1 Print Center (Customer • KOT • Delivery)" else "Cutting Master Gate Pass",
+                        when {
+                            isTailorOnly -> "Tailor Gate Pass (Zero Prices / No Phone)"
+                            canViewPrices -> "3-in-1 Print Center (Customer • KOT • Delivery)"
+                            else -> "Cutting Master Gate Pass"
+                        },
                         fontWeight = FontWeight.Black,
                         fontSize = 14.sp,
                         color = kc.textPrimary,
@@ -213,9 +253,10 @@ fun DocPrintCenterDialog(
                     if (effectiveTab == DocPrintTab.ALL || effectiveTab == DocPrintTab.CUSTOMER) {
                         PrintPreviewCard(
                             tag = "Page 1 • Customer Copy (5% UAE VAT)",
-                            showPaidSeal = isPaid,
-                            stampDate = order.deliveredDateIso ?: order.dateIso,
-                            stampFallbackMillis = if (order.deliveredDateIso.isNullOrBlank()) order.createdAtMillis else 0L
+                            sealTitleEn = sealTitleEn,
+                            sealTitleAr = sealTitleAr,
+                            stampDate = sealDate,
+                            stampFallbackMillis = sealFallbackMillis
                         ) {
                             val previewLogoFile = shop.logoPath.takeIf { it.isNotBlank() }?.let { File(it) }?.takeIf { it.exists() }
                             Box(
@@ -233,7 +274,7 @@ fun DocPrintCenterDialog(
                                     )
                                 } else {
                                     Image(
-                                        painter = painterResource(id = R.drawable.kifaf_brand_logo),
+                                        painter = painterResource(id = R.drawable.al_kaffaf_bill_logo),
                                         contentDescription = shop.name,
                                         contentScale = ContentScale.Fit,
                                         modifier = Modifier.height(98.dp).widthIn(max = 220.dp)
@@ -324,9 +365,14 @@ fun DocPrintCenterDialog(
                                 )
                             }
                             UaeDirhamAmountText(
-                                amount = if (isPaid) 0.0 else order.balanceDue,
+                                amount = if (isClosedOut || isPaid) 0.0 else order.balanceDue,
                                 prefix = "Balance Due: ",
-                                suffix = if (isPaid) " (FULLY PAID)" else "",
+                                suffix = when {
+                                    isCancelled -> " (CANCELLED)"
+                                    isRefunded -> " (CANCELLED & REFUNDED)"
+                                    isPaid -> " (FULLY PAID)"
+                                    else -> ""
+                                },
                                 fontWeight = FontWeight.Black,
                                 fontSize = 13.sp,
                                 color = if (isPaid) EmeraldSuccess else CrimsonError
@@ -373,31 +419,44 @@ fun DocPrintCenterDialog(
 
                     if (effectiveTab == DocPrintTab.ALL || effectiveTab == DocPrintTab.KOT) {
                         PrintPreviewCard(
-                            tag = "Page 2 • Cutting Master Gate Pass (Zero Prices)",
-                            showPaidSeal = false,
+                            tag = if (hidePrivate) {
+                                "Tailor Gate Pass • Assigned Pieces (No Prices / No Phone)"
+                            } else {
+                                "Page 2 • Cutting Master Gate Pass (Zero Prices)"
+                            },
+                            sealTitleEn = "",
+                            sealTitleAr = "",
                             stampDate = ""
                         ) {
-                            Text("${shop.name} — CUTTING MASTER GATE PASS", fontWeight = FontWeight.Black, fontSize = 14.sp)
+                            Text(
+                                if (hidePrivate) "${shop.name} — TAILOR GATE PASS" else "${shop.name} — CUTTING MASTER GATE PASS",
+                                fontWeight = FontWeight.Black,
+                                fontSize = 14.sp
+                            )
                             Text(
                                 "Invoice #${order.invoiceNo} • Ordered: ${AtelierPrintManager.formatDateTime(order.dateIso, order.createdAtMillis)}",
                                 fontSize = 11.sp,
                                 color = MutedSlate
                             )
                             Text(
-                                "Due Date: ${DueDateUtils.formatShortDate(order.deliveryDate)} • Customer: ${order.customerName}",
+                                if (hidePrivate) {
+                                    "Tailor Due (-2d): ${DueDateUtils.formatTailorDueDate(order.deliveryDate)} • Assigned Pieces: ${displayAbayas.size}"
+                                } else {
+                                    "Due Date: ${DueDateUtils.formatShortDate(order.deliveryDate)} • Tailor Due (-2d): ${DueDateUtils.formatTailorDueDate(order.deliveryDate)} • Customer: ${order.customerName}"
+                                },
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.Bold
                             )
-                            DueDateStatusPill(order = order)
+                            DueDateStatusPill(order = order, forTailor = hidePrivate)
                             Spacer(modifier = Modifier.height(6.dp))
-                            if (abayas.isEmpty()) {
+                            if (displayAbayas.isEmpty()) {
                                 Text(
                                     "No piece details available on this legacy cloud entry.",
                                     fontSize = 11.5.sp,
                                     color = MutedSlate
                                 )
                             }
-                            abayas.forEachIndexed { idx, ab ->
+                            displayAbayas.forEachIndexed { idx, ab ->
                                 Surface(
                                     shape = RoundedCornerShape(8.dp),
                                     color = IvoryPaper,
@@ -409,11 +468,33 @@ fun DocPrintCenterDialog(
                                         modifier = Modifier.padding(8.dp),
                                         verticalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
-                                        Text(
-                                            "Piece #${idx + 1} • ${ab.modelNumber} (${ab.fabric}) • ${ab.assignedTailor} (${ab.tailorPieceRate.toInt()} AED)",
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 11.5.sp
-                                        )
+                                        if (hidePrivate) {
+                                            Text(
+                                                "Piece #${idx + 1} • ${ab.modelNumber} (${ab.fabric}) • ${ab.assignedTailor}",
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 11.5.sp
+                                            )
+                                        } else {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween
+                                            ) {
+                                                Text(
+                                                    "Piece #${idx + 1} • ${ab.modelNumber} (${ab.fabric}) • ${ab.assignedTailor}",
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 11.5.sp,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                                UaeDirhamAmountText(
+                                                    amount = ab.tailorPieceRate,
+                                                    prefix = "Wage: ",
+                                                    fontSize = 10.5.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MutedSlate
+                                                )
+                                            }
+                                        }
                                         val ninthVal = if (ab.m.customBox.isNotBlank() || ab.m.customBoxLabel.isNotBlank()) {
                                             " | ${ab.m.ninthHeaderLabel()} ${ab.m.customBox.ifBlank { "-" }}"
                                         } else ""
@@ -496,9 +577,10 @@ fun DocPrintCenterDialog(
                     if (effectiveTab == DocPrintTab.ALL || effectiveTab == DocPrintTab.DELIVERY) {
                         PrintPreviewCard(
                             tag = "Page 3 • Delivery Time Slip",
-                            showPaidSeal = isPaid,
-                            stampDate = order.deliveredDateIso ?: order.dateIso,
-                            stampFallbackMillis = if (order.deliveredDateIso.isNullOrBlank()) order.createdAtMillis else 0L
+                            sealTitleEn = sealTitleEn,
+                            sealTitleAr = sealTitleAr,
+                            stampDate = sealDate,
+                            stampFallbackMillis = sealFallbackMillis
                         ) {
                             Text(
                                 "${shop.name} — DELIVERY TIME SLIP",
@@ -537,9 +619,14 @@ fun DocPrintCenterDialog(
                                         fontSize = 11.5.sp
                                     )
                                     UaeDirhamAmountText(
-                                        amount = if (isPaid) 0.0 else order.balanceDue,
+                                        amount = if (isClosedOut || isPaid) 0.0 else order.balanceDue,
                                         prefix = "BALANCE TO COLLECT: ",
-                                        suffix = if (isPaid) " (PAID)" else "",
+                                        suffix = when {
+                                            isCancelled -> " (CANCELLED)"
+                                            isRefunded -> " (CANCELLED & REFUNDED)"
+                                            isPaid -> " (PAID)"
+                                            else -> ""
+                                        },
                                         fontWeight = FontWeight.Black,
                                         fontSize = 13.5.sp,
                                         color = if (isPaid) EmeraldSuccess else CrimsonError
@@ -607,12 +694,19 @@ fun DocPrintCenterDialog(
                     ) {
                         Button(
                             onClick = {
-                                AtelierPrintManager.printBespokeDocuments(context, shop, order, abayas, effectiveTab)
+                                AtelierPrintManager.printBespokeDocuments(
+                                    context = context,
+                                    shop = shop,
+                                    order = order,
+                                    abayas = if (hidePrivate) displayAbayas else abayas,
+                                    tab = effectiveTab,
+                                    hidePrivateDetails = hidePrivate
+                                )
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = AtelierBlue),
                             modifier = Modifier
                                 .weight(1f)
-                                .height(46.dp)
+                                .height(48.dp)
                                 .testTag("doc_print_button")
                         ) {
                             Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(17.dp))
@@ -625,19 +719,20 @@ fun DocPrintCenterDialog(
                                     context = context,
                                     shop = shop,
                                     order = order,
-                                    abayas = abayas,
-                                    tab = effectiveTab
+                                    abayas = if (hidePrivate) displayAbayas else abayas,
+                                    tab = effectiveTab,
+                                    hidePrivateDetails = hidePrivate
                                 )
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = EmeraldSuccess),
                             modifier = Modifier
                                 .weight(1f)
-                                .height(46.dp)
+                                .height(48.dp)
                                 .testTag("doc_whatsapp_pdf_button")
                         ) {
                             Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(5.dp))
-                            Text(waPdfLabel, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                            Text(if (hidePrivate) "Share PDF" else waPdfLabel, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                         }
                     }
                     Row(
@@ -650,8 +745,9 @@ fun DocPrintCenterDialog(
                                     context = context,
                                     shop = shop,
                                     order = order,
-                                    abayas = abayas,
-                                    tab = effectiveTab
+                                    abayas = if (hidePrivate) displayAbayas else abayas,
+                                    tab = effectiveTab,
+                                    hidePrivateDetails = hidePrivate
                                 )
                             },
                             border = BorderStroke(1.2.dp, AtelierBlue),
@@ -718,9 +814,87 @@ fun DocPrintCenterDialog(
 }
 
 @Composable
+fun ManagerApprovalPinDialog(
+    title: String,
+    subtitle: String,
+    onVerifyPin: (String) -> StaffEntity?,
+    onApproved: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val kc = LocalKifafColors.current
+    var pin by remember { mutableStateOf("") }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = {
+            Icon(
+                Icons.Default.Lock,
+                contentDescription = null,
+                tint = BurnishedGold,
+                modifier = Modifier.size(28.dp)
+            )
+        },
+        title = {
+            Text(title, fontWeight = FontWeight.Black, fontSize = 16.sp, color = kc.textPrimary)
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(subtitle, fontSize = 12.sp, color = kc.textMuted)
+                OutlinedTextField(
+                    value = pin,
+                    onValueChange = { next ->
+                        pin = next.filter { it.isDigit() }.take(8)
+                        errorMsg = null
+                    },
+                    label = { Text("Owner / Manager PIN") },
+                    placeholder = { Text("Enter admin PIN") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                    isError = errorMsg != null,
+                    supportingText = errorMsg?.let { msg -> { Text(msg, color = CrimsonError, fontSize = 11.5.sp) } },
+                    modifier = Modifier.fillMaxWidth().testTag("manager_approval_pin_input")
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val clean = pin.trim()
+                    if (clean.isEmpty()) {
+                        errorMsg = "Please enter an Owner / Manager PIN."
+                        return@Button
+                    }
+                    val manager = onVerifyPin(clean)
+                    if (manager == null) {
+                        errorMsg = "Invalid Owner / Manager PIN. Approval denied."
+                    } else {
+                        onApproved(manager.name)
+                    }
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = NavyObsidian, contentColor = BurnishedGold),
+                modifier = Modifier.heightIn(min = 48.dp).testTag("manager_approval_confirm_btn")
+            ) {
+                Text("Approve", fontWeight = FontWeight.Black)
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.heightIn(min = 48.dp).testTag("manager_approval_cancel_btn")
+            ) {
+                Text("Cancel")
+            }
+        }
+    )
+}
+
+@Composable
 private fun PrintPreviewCard(
     tag: String,
-    showPaidSeal: Boolean,
+    sealTitleEn: String = "",
+    sealTitleAr: String = "",
     stampDate: String,
     stampFallbackMillis: Long = 0L,
     content: @Composable () -> Unit
@@ -746,23 +920,44 @@ private fun PrintPreviewCard(
                 content()
             }
 
-            if (showPaidSeal) {
+            if (sealTitleEn.isNotBlank()) {
+                val isLong = sealTitleEn.length > 12
                 Surface(
                     modifier = Modifier
                         .align(Alignment.CenterEnd)
-                        .padding(end = 12.dp)
+                        .padding(end = 10.dp)
                         .rotate(-14f),
                     shape = RoundedCornerShape(10.dp),
                     color = CrimsonSoft.copy(alpha = 0.92f),
                     border = BorderStroke(3.dp, CrimsonError)
                 ) {
                     Column(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Text("PAID", color = CrimsonError, fontWeight = FontWeight.Black, fontSize = 20.sp, letterSpacing = 2.sp)
-                        Text("مدفوع بالكامل", color = CrimsonError, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                        Text(AtelierPrintManager.formatDateTime(stampDate, stampFallbackMillis), color = Color(0xFF991B1B), fontSize = 8.5.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            sealTitleEn,
+                            color = CrimsonError,
+                            fontWeight = FontWeight.Black,
+                            fontSize = if (isLong) 13.sp else 20.sp,
+                            letterSpacing = if (isLong) 1.sp else 2.sp,
+                            textAlign = TextAlign.Center
+                        )
+                        if (sealTitleAr.isNotBlank()) {
+                            Text(
+                                sealTitleAr,
+                                color = CrimsonError,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = if (isLong) 11.sp else 12.sp,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                        Text(
+                            AtelierPrintManager.formatDateTime(stampDate, stampFallbackMillis),
+                            color = Color(0xFF991B1B),
+                            fontSize = 8.5.sp,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                 }
             }
@@ -1723,10 +1918,13 @@ fun ScannedQrBillPdfDialog(
                         Icon(Icons.Default.Clear, contentDescription = "Close scanned bill", tint = PureWhite)
                     }
                 }
+                val statusLower = bill.statusLabel.lowercase(Locale.US)
+                val isStatusRefunded = statusLower.contains("refund")
+                val isStatusCancelled = !isStatusRefunded && statusLower.contains("cancel")
+                Box(modifier = Modifier.fillMaxWidth().background(PureWhite)) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(PureWhite)
                         .verticalScroll(rememberScrollState())
                         .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -1741,7 +1939,7 @@ fun ScannedQrBillPdfDialog(
                             )
                         } else {
                             Image(
-                                painter = painterResource(id = R.drawable.kifaf_brand_logo),
+                                painter = painterResource(id = R.drawable.al_kaffaf_bill_logo),
                                 contentDescription = shop.name,
                                 contentScale = ContentScale.Fit,
                                 modifier = Modifier.height(94.dp).widthIn(max = 220.dp)
@@ -1749,7 +1947,7 @@ fun ScannedQrBillPdfDialog(
                         }
                     }
                     Text(
-                        bill.shopName.ifBlank { shop.name.ifBlank { "KIFAF COUTURE" } },
+                        bill.shopName.ifBlank { shop.name.ifBlank { "AL KAFFAF CLOAKS" } },
                         fontWeight = FontWeight.Black,
                         fontSize = 16.sp,
                         color = NavyObsidian,
@@ -1768,7 +1966,17 @@ fun ScannedQrBillPdfDialog(
                         Text("Payment: ${bill.paymentMode}", fontSize = 12.sp, color = NavyObsidian)
                     }
                     if (bill.statusLabel.isNotBlank()) {
-                        Text("Status: ${bill.statusLabel}", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = EmeraldSuccess)
+                        val displayStatus = when {
+                            isStatusRefunded -> "CANCELLED & REFUNDED (ملغي ومسترد)"
+                            isStatusCancelled -> "CANCELLED (ملغي)"
+                            else -> bill.statusLabel
+                        }
+                        Text(
+                            "Status: $displayStatus",
+                            fontWeight = FontWeight.Black,
+                            fontSize = 12.sp,
+                            color = if (isStatusRefunded || isStatusCancelled) CrimsonError else EmeraldSuccess
+                        )
                     }
                     if (bill.itemsSummary.isNotBlank()) {
                         HorizontalDivider()
@@ -1797,6 +2005,46 @@ fun ScannedQrBillPdfDialog(
                         color = NavyObsidian,
                         modifier = Modifier.fillMaxWidth()
                     )
+                }
+                if (isStatusRefunded || isStatusCancelled) {
+                    Surface(
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .rotate(-14f),
+                        shape = RoundedCornerShape(10.dp),
+                        color = CrimsonSoft.copy(alpha = 0.93f),
+                        border = BorderStroke(3.dp, CrimsonError)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(
+                                if (isStatusRefunded) "CANCELLED & REFUNDED" else "CANCELLED",
+                                color = CrimsonError,
+                                fontWeight = FontWeight.Black,
+                                fontSize = if (isStatusRefunded) 13.sp else 20.sp,
+                                letterSpacing = if (isStatusRefunded) 1.sp else 2.sp,
+                                textAlign = TextAlign.Center
+                            )
+                            Text(
+                                if (isStatusRefunded) "ملغي ومسترد" else "ملغي",
+                                color = CrimsonError,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 11.5.sp,
+                                textAlign = TextAlign.Center
+                            )
+                            if (bill.dateTimeDisplay.isNotBlank()) {
+                                Text(
+                                    bill.dateTimeDisplay,
+                                    color = Color(0xFF991B1B),
+                                    fontSize = 8.5.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                }
                 }
                 HorizontalDivider(color = kc.sandBorder)
                 Row(

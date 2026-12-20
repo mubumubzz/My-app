@@ -60,6 +60,7 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -113,6 +114,7 @@ import com.example.data.CashSessionRecord
 import com.example.data.CategoryEntity
 import com.example.data.CustomerCallRecord
 import com.example.data.ExpenseEntity
+import com.example.data.OrderCancelRequest
 import com.example.data.OrderEntity
 import com.example.data.OrderStatus
 import com.example.data.PaymentModeReport
@@ -147,6 +149,7 @@ import com.example.util.BackupSummary
 import com.example.util.CashDrawerStore
 import com.example.util.DueDateUtils
 import com.example.util.PaymentBreakdownCalculator
+import com.example.util.UaeDirhamAmountText
 import com.example.util.WeeklyPendingOrderInfo
 import com.example.util.WeeklyReminderRecord
 import java.io.File
@@ -197,7 +200,10 @@ fun DashboardScreen(
     onRecordWeeklyReminder: (String) -> Unit = {},
     onCallCustomer: (String, String, String) -> Unit = { _, _, _ -> },
     onOpenOrder: (OrderEntity) -> Unit = {},
-    onToast: (String) -> Unit
+    onToast: (String) -> Unit,
+    cancelRequests: List<OrderCancelRequest> = emptyList(),
+    onApproveCancelOrder: (OrderCancelRequest, OrderEntity) -> Unit = { _, _ -> },
+    onRejectCancelRequest: (OrderCancelRequest) -> Unit = {}
 ) {
     val context = LocalContext.current
     val kc = LocalKifafColors.current
@@ -237,7 +243,7 @@ fun DashboardScreen(
     }
 
     val activeOrders = remember(orders) {
-        orders.filter { it.status != OrderStatus.REFUNDED }
+        orders.filter { !OrderStatus.isClosedOut(it.status) }
     }
     val activeRetail = remember(retailSales) {
         retailSales.filter { !it.status.equals("Refunded", ignoreCase = true) }
@@ -896,6 +902,17 @@ fun DashboardScreen(
                 }
             }
 
+            if (cancelRequests.isNotEmpty()) {
+                item {
+                    PendingCancelRequestsCard(
+                        requests = cancelRequests,
+                        orders = orders,
+                        onApprove = onApproveCancelOrder,
+                        onReject = onRejectCancelRequest
+                    )
+                }
+            }
+
             if (orderProgressStats.urgentTwoDayOrders.isNotEmpty()) {
                 item {
                     DueDateNotificationBanner(
@@ -909,6 +926,13 @@ fun DashboardScreen(
                 DueDateColumnCard(
                     stats = orderProgressStats,
                     onOrderClick = onOpenOrder
+                )
+            }
+
+            item {
+                PeakHoursCard(
+                    orders = orders,
+                    retailSales = retailSales
                 )
             }
 
@@ -1235,7 +1259,8 @@ fun DashboardScreen(
                             )
                         } else {
                             recentOrdersInPeriod.take(5).forEach { o ->
-                                val isRefunded = o.status == OrderStatus.REFUNDED
+                                val isCancelled = OrderStatus.isCancelled(o.status)
+                                val isRefunded = OrderStatus.isClosedOut(o.status)
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -1247,7 +1272,7 @@ fun DashboardScreen(
                                             if (isRefunded) {
                                                 Surface(shape = RoundedCornerShape(999.dp), color = kc.crimsonSoft) {
                                                     Text(
-                                                        "REFUNDED",
+                                                        if (isCancelled) "CANCELLED" else "REFUNDED",
                                                         fontSize = 9.sp,
                                                         fontWeight = FontWeight.Black,
                                                         color = kc.crimson,
@@ -2452,7 +2477,7 @@ fun SettingsScreen(
                         value = website,
                         onValueChange = { website = it },
                         label = { Text("Website") },
-                        placeholder = { Text("www.kifafcouture.com") },
+                        placeholder = { Text("www.alkaffafcloaks.com") },
                         singleLine = true,
                         modifier = Modifier.weight(1f).testTag("settings_website_input")
                     )
@@ -2460,7 +2485,7 @@ fun SettingsScreen(
                         value = socialMedia,
                         onValueChange = { socialMedia = it },
                         label = { Text("Social Media") },
-                        placeholder = { Text("@kifafcouture") },
+                        placeholder = { Text("@alkaffafcloaks") },
                         singleLine = true,
                         modifier = Modifier.weight(1f).testTag("settings_social_input")
                     )
@@ -2537,7 +2562,7 @@ fun SettingsScreen(
                             val script = context.assets.open("google_apps_script_kifaf_v2.gs")
                                 .bufferedReader(Charsets.UTF_8).use { it.readText() }
                             val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                            cm.setPrimaryClip(android.content.ClipData.newPlainText("KIFAF Google Sheets Script v2", script))
+                            cm.setPrimaryClip(android.content.ClipData.newPlainText("AL KAFFAF CLOAKS Google Sheets Script v2", script))
                             Toast.makeText(
                                 context,
                                 "Multi-tab Google Sheets Script (v2) copied! Paste in Extensions → Apps Script → Code.gs",
@@ -2958,7 +2983,7 @@ fun SettingsScreen(
                     Button(
                         onClick = {
                             val dateStr = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-                            backupSaveLauncher.launch("KIFAF_Couture_Backup_$dateStr.json")
+                            backupSaveLauncher.launch("AL_KAFFAF_CLOAKS_Backup_$dateStr.json")
                         },
                         enabled = !isWorkingBackup,
                         colors = ButtonDefaults.buttonColors(containerColor = EmeraldSuccess, contentColor = PureWhite),
@@ -2978,7 +3003,7 @@ fun SettingsScreen(
                                     val dateStr = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
                                     val outFile = withContext(Dispatchers.IO) {
                                         val cacheDir = File(context.cacheDir, "shared_pdfs").apply { mkdirs() }
-                                        File(cacheDir, "KIFAF_Couture_Backup_$dateStr.json").apply {
+                                        File(cacheDir, "AL_KAFFAF_CLOAKS_Backup_$dateStr.json").apply {
                                             writeText(json, Charsets.UTF_8)
                                         }
                                     }
@@ -3111,3 +3136,209 @@ fun SettingsScreen(
         )
     }
 }
+
+private data class PeakHourBucket(
+    val hour: Int,
+    val billCount: Int,
+    val revenue: Double
+) {
+    val label: String
+        get() {
+            val h12 = when {
+                hour == 0 -> 12
+                hour > 12 -> hour - 12
+                else -> hour
+            }
+            val suffix = if (hour < 12) "AM" else "PM"
+            return "$h12 $suffix"
+        }
+}
+
+@Composable
+private fun PeakHoursCard(
+    orders: List<OrderEntity>,
+    retailSales: List<RetailSaleEntity>
+) {
+    val kc = LocalKifafColors.current
+    val buckets = remember(orders, retailSales) {
+        val counts = IntArray(24)
+        val totals = DoubleArray(24)
+        val cal = java.util.Calendar.getInstance()
+
+        fun extractHour(millis: Long, dateIso: String): Int? {
+            if (millis > 0L) {
+                cal.timeInMillis = millis
+                return cal.get(java.util.Calendar.HOUR_OF_DAY)
+            }
+            val match = Regex("""[T ](\d{2}):(\d{2})""").find(dateIso)
+            return match?.groupValues?.getOrNull(1)?.toIntOrNull()?.takeIf { it in 0..23 }
+        }
+
+        orders.forEach { o ->
+            if (!OrderStatus.isClosedOut(o.status)) {
+                val h = extractHour(o.createdAtMillis, o.dateIso)
+                if (h != null) {
+                    counts[h] += 1
+                    totals[h] += o.grossTotal
+                }
+            }
+        }
+        retailSales.forEach { s ->
+            if (!s.status.equals("Refunded", ignoreCase = true)) {
+                val h = extractHour(s.createdAtMillis, s.dateIso)
+                if (h != null) {
+                    counts[h] += 1
+                    totals[h] += s.grossTotal
+                }
+            }
+        }
+        (0..23).mapNotNull { h ->
+            if (counts[h] > 0) PeakHourBucket(h, counts[h], totals[h]) else null
+        }
+    }
+
+    val peakBucket = remember(buckets) {
+        buckets.maxWithOrNull(compareBy<PeakHourBucket> { it.billCount }.thenBy { it.revenue })
+    }
+    val topBuckets = remember(buckets) {
+        buckets.sortedWith(compareByDescending<PeakHourBucket> { it.billCount }.thenByDescending { it.revenue }).take(6)
+    }
+    val maxCount = peakBucket?.billCount?.coerceAtLeast(1) ?: 1
+
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = kc.cardBg,
+        border = BorderStroke(1.5.dp, BurnishedGold.copy(alpha = 0.7f)),
+        modifier = Modifier.fillMaxWidth().testTag("dashboard_peak_hours_card")
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(Icons.Default.Schedule, contentDescription = null, tint = kc.goldText)
+                    Column {
+                        Text(
+                            "Peak Hours (Live Sales Traffic)",
+                            fontWeight = FontWeight.Black,
+                            fontSize = 14.sp,
+                            color = kc.textPrimary
+                        )
+                        Text(
+                            "Combined non-refunded Bespoke Orders & POS bills",
+                            fontSize = 10.5.sp,
+                            color = kc.textMuted
+                        )
+                    }
+                }
+                if (peakBucket != null) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = kc.amberSoft,
+                        border = BorderStroke(1.dp, BurnishedGold)
+                    ) {
+                        Text(
+                            "Peak: ${peakBucket.label}",
+                            color = kc.goldText,
+                            fontWeight = FontWeight.Black,
+                            fontSize = 11.sp,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+            }
+
+            if (peakBucket == null) {
+                Text(
+                    "No sales timestamps recorded yet. Peak hours will appear automatically after your next order or POS sale.",
+                    fontSize = 12.sp,
+                    color = kc.textMuted
+                )
+            } else {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = kc.subtleBg,
+                    border = BorderStroke(1.dp, kc.sandBorder)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text("Busiest Hour", fontSize = 10.5.sp, color = kc.textMuted, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                "${peakBucket.label} (${peakBucket.billCount} bill${if (peakBucket.billCount == 1) "" else "s"})",
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.Black,
+                                color = kc.textPrimary
+                            )
+                        }
+                        UaeDirhamAmountText(
+                            amount = peakBucket.revenue,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Black,
+                            color = kc.emerald
+                        )
+                    }
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    topBuckets.forEach { b ->
+                        val ratio = (b.billCount.toFloat() / maxCount.toFloat()).coerceIn(0.05f, 1f)
+                        val isPeak = b.hour == peakBucket.hour
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                b.label,
+                                fontSize = 11.sp,
+                                fontWeight = if (isPeak) FontWeight.Black else FontWeight.SemiBold,
+                                color = if (isPeak) kc.goldText else kc.textPrimary,
+                                modifier = Modifier.width(46.dp)
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(14.dp)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(kc.chipNeutralBg)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(ratio)
+                                        .height(14.dp)
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(if (isPeak) BurnishedGold else AtelierBlue)
+                                )
+                            }
+                            Text(
+                                "${b.billCount}",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Black,
+                                color = kc.textPrimary,
+                                textAlign = TextAlign.End,
+                                modifier = Modifier.width(24.dp)
+                            )
+                            UaeDirhamAmountText(
+                                amount = b.revenue,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = kc.textMuted
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+

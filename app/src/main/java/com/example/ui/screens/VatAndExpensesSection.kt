@@ -118,7 +118,7 @@ fun LazyListScope.vatAndExpensesItems(
 
         val monthOrders = remember(orders, selectedYearMonth) {
             orders.filter {
-                it.status != OrderStatus.REFUNDED &&
+                !OrderStatus.isClosedOut(it.status) &&
                     AtelierPrintManager.matchesYearMonth(it.dateIso, it.createdAtMillis, selectedYearMonth)
             }
         }
@@ -130,7 +130,7 @@ fun LazyListScope.vatAndExpensesItems(
         }
         val refundedCount = remember(orders, retailSales, selectedYearMonth) {
             val oRef = orders.count {
-                it.status == OrderStatus.REFUNDED &&
+                OrderStatus.isClosedOut(it.status) &&
                     AtelierPrintManager.matchesYearMonth(it.dateIso, it.createdAtMillis, selectedYearMonth)
             }
             val sRef = retailSales.count {
@@ -388,7 +388,7 @@ fun LazyListScope.vatAndExpensesItems(
                     ) {
                         Button(
                             onClick = {
-                                pdfLauncher.launch("KIFAF_Monthly_Report_${selectedYearMonth}.pdf")
+                                pdfLauncher.launch("AL_KAFFAF_CLOAKS_Monthly_Report_${selectedYearMonth}.pdf")
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = GoldDark, contentColor = PureWhite),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
@@ -424,7 +424,7 @@ fun LazyListScope.vatAndExpensesItems(
 
                     OutlinedButton(
                         onClick = {
-                            csvLauncher.launch("KIFAF_VAT_Report_${selectedYearMonth}.csv")
+                            csvLauncher.launch("AL_KAFFAF_CLOAKS_VAT_Report_${selectedYearMonth}.csv")
                         },
                         border = BorderStroke(1.dp, kc.emerald),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = kc.emerald),

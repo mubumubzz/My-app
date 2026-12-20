@@ -171,9 +171,18 @@ object AtelierPrintManager {
             OrderStatus.REFUNDED -> {
                 val refStr = String.format(Locale.US, "%.2f", order.refundAmount)
                 "✨ *${shop.name}* ✨\n" +
-                    "Dear *${order.customerName}*, your order *#${order.invoiceNo}* has been refunded ($refStr AED).\n\n" +
+                    "Dear *${order.customerName}*, your order *#${order.invoiceNo}* has been cancelled & refunded ($refStr AED).\n\n" +
                     "──────────\n" +
-                    "عزيزتنا *${order.customerName}*، تم إرجاع الطلب رقم *#${order.invoiceNo}* لدى *$shopAr* بمبلغ $refStr درهم."
+                    "عزيزتنا *${order.customerName}*، تم إلغاء وإرجاع الطلب رقم *#${order.invoiceNo}* لدى *$shopAr* بمبلغ $refStr درهم."
+            }
+            OrderStatus.CANCELLED -> {
+                val refStr = String.format(Locale.US, "%.2f", order.refundAmount)
+                "✨ *${shop.name}* ✨\n" +
+                    "Dear *${order.customerName}*, your order *#${order.invoiceNo}* has been cancelled" +
+                    (if (order.refundAmount > 0.0) " (Advance refunded: $refStr AED)" else "") +
+                    ".\n\n──────────\n" +
+                    "عزيزتنا *${order.customerName}*، تم إلغاء الطلب رقم *#${order.invoiceNo}* لدى *$shopAr*" +
+                    (if (order.refundAmount > 0.0) " (استرجاع العربون: $refStr درهم)" else "") + "."
             }
             else -> {
                 "✨ *${shop.name}* ✨\n" +
@@ -262,8 +271,8 @@ object AtelierPrintManager {
 
     fun buildPosWhatsAppMessage(shop: ShopSettingsEntity, sale: RetailSaleEntity): String {
         val shopAr = shop.nameAr.ifBlank { shop.name }
-        val statusNoteEn = if (sale.status.equals("Refunded", ignoreCase = true)) "\nStatus: REFUNDED" else ""
-        val statusNoteAr = if (sale.status.equals("Refunded", ignoreCase = true)) "\nالحالة: مسترجع" else ""
+        val statusNoteEn = if (sale.status.equals("Refunded", ignoreCase = true)) "\nStatus: CANCELLED & REFUNDED" else ""
+        val statusNoteAr = if (sale.status.equals("Refunded", ignoreCase = true)) "\nالحالة: ملغي ومسترد" else ""
         return "✨ *${shop.name}* ($shopAr) ✨\n" +
             "Thank you for shopping with us!\n" +
             "• Tax Receipt: ${sale.receiptNo}\n" +
@@ -278,9 +287,10 @@ object AtelierPrintManager {
         shop: ShopSettingsEntity,
         order: OrderEntity,
         abayas: List<BespokeAbayaItem>,
-        tab: DocPrintTab
+        tab: DocPrintTab,
+        hidePrivateDetails: Boolean = false
     ) {
-        PdfShareGenerator.shareBespokePdfToWhatsApp(context, shop, order, abayas, tab)
+        PdfShareGenerator.shareBespokePdfToWhatsApp(context, shop, order, abayas, tab, hidePrivateDetails)
     }
 
     fun viewBespokePdf(
@@ -288,9 +298,10 @@ object AtelierPrintManager {
         shop: ShopSettingsEntity,
         order: OrderEntity,
         abayas: List<BespokeAbayaItem>,
-        tab: DocPrintTab
+        tab: DocPrintTab,
+        hidePrivateDetails: Boolean = false
     ) {
-        PdfShareGenerator.viewBespokePdf(context, shop, order, abayas, tab)
+        PdfShareGenerator.viewBespokePdf(context, shop, order, abayas, tab, hidePrivateDetails)
     }
 
     fun sharePosReceiptPdfToWhatsApp(
@@ -356,10 +367,22 @@ object AtelierPrintManager {
                 "<td style=\"text-align:center;\">${item.qty}</td>" +
                 "<td style=\"text-align:right;\">${String.format(Locale.US, "%.2f", item.price * item.qty * itemMult)}</td></tr>"
         }
-        val statusFooter = if (sale.status.equals("Refunded", ignoreCase = true)) {
-            "<b style=\"color:#dc2626;\">REFUNDED BILL (${UaeDirhamSymbol.htmlMoney(sale.refundAmount.takeIf { it > 0 } ?: sale.grossTotal, "0.88em", "#dc2626")})</b>"
+        val isSaleRefunded = sale.status.equals("Refunded", ignoreCase = true)
+        val statusFooter = if (isSaleRefunded) {
+            "<b style=\"color:#dc2626;\">CANCELLED &amp; REFUNDED (${UaeDirhamSymbol.htmlMoney(sale.refundAmount.takeIf { it > 0 } ?: sale.grossTotal, "0.88em", "#dc2626")})</b>"
         } else {
             "<b>PAID (${escapeHtml(sale.paymentMode)})</b>"
+        }
+        val posSealHtml = if (isSaleRefunded) {
+            """
+                <div class="luxury-paid-seal" style="right:4%; padding:6px 10px;">
+                  <div class="seal-en seal-en-long" style="font-size:12px; letter-spacing:0.8px;">CANCELLED &amp; REFUNDED</div>
+                  <div class="seal-ar" style="font-size:11px;">ملغي ومسترد</div>
+                  <div class="seal-date">${formatDateTime(sale.refundedDateIso ?: sale.dateIso, sale.createdAtMillis)}</div>
+                </div>
+            """.trimIndent()
+        } else {
+            ""
         }
         val posBarcodeSvg = Code39Barcode.generateSvg(sale.receiptNo, 34)
         val posQrUrl = QrCodeGenerator.buildPosBillQrUrl(shop, sale, items)
@@ -368,7 +391,8 @@ object AtelierPrintManager {
             title = "${shop.name} - 80mm Receipt",
             pageCss = "@page { size: 80mm auto; margin: 3mm; }",
             body = """
-                <div style="width:74mm; margin:0 auto; font-family:monospace; font-size:11px; line-height:1.4; color:#000;">
+                <div style="position:relative; width:74mm; margin:0 auto; font-family:monospace; font-size:11px; line-height:1.4; color:#000;">
+                  $posSealHtml
                   <div style="text-align:center; border-bottom:1px dashed #000; padding-bottom:6px; margin-bottom:6px;">
                     $logoTag
                     <div style="font-size:14px; font-weight:900;">${escapeHtml(shop.name)}</div>
@@ -411,14 +435,15 @@ object AtelierPrintManager {
         shop: ShopSettingsEntity,
         order: OrderEntity,
         abayas: List<BespokeAbayaItem>,
-        tab: DocPrintTab
+        tab: DocPrintTab,
+        hidePrivateDetails: Boolean = false
     ) {
         val body = when (tab) {
             DocPrintTab.ALL -> "<div class=\"page-break\">${buildCustomerCopy(context, shop, order, abayas)}</div>" +
-                "<div class=\"page-break\">${buildCuttingGatePass(shop, order, abayas)}</div>" +
+                "<div class=\"page-break\">${buildCuttingGatePass(shop, order, abayas, hidePrivateDetails)}</div>" +
                 "<div class=\"page-break\">${buildDeliverySlip(context, shop, order, abayas)}</div>"
             DocPrintTab.CUSTOMER -> buildCustomerCopy(context, shop, order, abayas)
-            DocPrintTab.KOT -> buildCuttingGatePass(shop, order, abayas)
+            DocPrintTab.KOT -> buildCuttingGatePass(shop, order, abayas, hidePrivateDetails)
             DocPrintTab.DELIVERY -> buildDeliverySlip(context, shop, order, abayas)
         }
         val html = wrapPrintHtml(
@@ -496,11 +521,20 @@ object AtelierPrintManager {
     }
 
     private fun buildPaidSeal(order: OrderEntity): String {
+        if (OrderStatus.isCancelled(order.status)) {
+            return """
+                <div class="luxury-paid-seal">
+                  <div class="seal-en">CANCELLED</div>
+                  <div class="seal-ar">ملغي</div>
+                  <div class="seal-date">${formatDateTime(order.refundedDateIso ?: order.dateIso)}</div>
+                </div>
+            """.trimIndent()
+        }
         if (order.status == OrderStatus.REFUNDED) {
             return """
                 <div class="luxury-paid-seal">
-                  <div class="seal-en">REFUNDED</div>
-                  <div class="seal-ar">تم الاسترجاع</div>
+                  <div class="seal-en seal-en-long">CANCELLED &amp; REFUNDED</div>
+                  <div class="seal-ar">ملغي ومسترد</div>
                   <div class="seal-date">${formatDateTime(order.refundedDateIso ?: order.dateIso)}</div>
                 </div>
             """.trimIndent()
@@ -522,7 +556,7 @@ object AtelierPrintManager {
         order: OrderEntity,
         abayas: List<BespokeAbayaItem>
     ): String {
-        val isRefunded = order.status == OrderStatus.REFUNDED
+        val isRefunded = OrderStatus.isClosedOut(order.status)
         val isPaid = !isRefunded && (order.balanceDue <= 0.0 || order.status == OrderStatus.DELIVERED)
         val logoTag = SketchAndImageUtils.shopLogoToDataUri(context, shop.logoPath)
             .takeIf { it.isNotEmpty() }
@@ -570,7 +604,8 @@ object AtelierPrintManager {
                 <div style="font-size:14px; font-weight:900; border-top:1px solid #000; padding-top:4px; margin-top:2px;">Total Payable: ${UaeDirhamSymbol.htmlMoney(order.grossTotal)}</div>
                 <div>Advance Paid: <b>${UaeDirhamSymbol.htmlMoney(order.advancePaid)}</b></div>
                 <div style="font-size:14px; font-weight:900; color:${if (isPaid) "#047857" else "#dc2626"};">Balance Due: ${when {
-                    isRefunded -> "${UaeDirhamSymbol.htmlAmount("0.00", "0.88em", "#dc2626")} (REFUNDED)"
+                    OrderStatus.isCancelled(order.status) -> "${UaeDirhamSymbol.htmlAmount("0.00", "0.88em", "#dc2626")} (CANCELLED)"
+                    isRefunded -> "${UaeDirhamSymbol.htmlAmount("0.00", "0.88em", "#dc2626")} (CANCELLED &amp; REFUNDED)"
                     isPaid -> "${UaeDirhamSymbol.htmlAmount("0.00", "0.88em", "#047857")} (FULLY PAID)"
                     else -> UaeDirhamSymbol.htmlMoney(order.balanceDue, "0.88em", "#dc2626")
                 }}</div>
@@ -592,7 +627,8 @@ object AtelierPrintManager {
     private fun buildCuttingGatePass(
         shop: ShopSettingsEntity,
         order: OrderEntity,
-        abayas: List<BespokeAbayaItem>
+        abayas: List<BespokeAbayaItem>,
+        hidePrivateDetails: Boolean = false
     ): String {
         val piecesHtml = abayas.mapIndexed { idx, ab ->
             val photoUri = SketchAndImageUtils.fileToDataUri(ab.photoPath)
@@ -646,7 +682,7 @@ object AtelierPrintManager {
             <div style="border:1.5px solid #334155; border-radius:8px; padding:12px; margin-bottom:12px; page-break-inside:avoid;$pageBreakStyle">
               <div style="display:flex; justify-content:space-between; font-size:12.5px; font-weight:900; background:#e2e8f0; padding:6px 10px; border-radius:4px; margin-bottom:8px;">
                 <span>Piece #${idx + 1} • MODEL: ${escapeHtml(ab.modelNumber)} (${escapeHtml(ab.fabric)})</span>
-                <span>🧵 ${escapeHtml(ab.assignedTailor)} | Wage: ${UaeDirhamSymbol.htmlAmount(String.format(Locale.US, "%.0f", ab.tailorPieceRate), "0.88em", "#0f172a")}</span>
+                <span>🧵 ${escapeHtml(ab.assignedTailor)}${if (hidePrivateDetails) "" else " | Wage: ${UaeDirhamSymbol.htmlAmount(String.format(Locale.US, "%.0f", ab.tailorPieceRate), "0.88em", "#0f172a")}"}</span>
               </div>
               <table style="width:100%; text-align:center; font-size:10.5px; border-collapse:collapse; border:1px solid #94a3b8; margin-bottom:8px;">
                 <thead><tr style="background:#f8fafc;"><th>1.Full Length</th><th>2.Sleeve Length</th><th>3.Regal</th><th>4.Sleeve Opening</th><th>5.Chest</th><th>6.Hip</th><th>7.Bottom</th><th>8.Neck</th><th style="min-width:44px;">${escapeHtml(ab.m.ninthHeaderLabel())}</th></tr></thead>
@@ -680,7 +716,7 @@ object AtelierPrintManager {
                 </div>
               </div>
               <div style="background:#f1f5f9; padding:7px 10px; border-radius:6px; font-size:12px; font-weight:700; margin-bottom:10px;">
-                Customer: ${escapeHtml(order.customerName)} (${escapeHtml(order.mobile)}) • Total Pieces: ${abayas.size}
+                ${if (hidePrivateDetails) "Assigned Pieces: ${abayas.size} • Tailor Workshop Copy (No Prices / No Phone)" else "Customer: ${escapeHtml(order.customerName)} (${escapeHtml(order.mobile)}) • Total Pieces: ${abayas.size}"}
               </div>
               $piecesHtml
             </div>
@@ -693,7 +729,7 @@ object AtelierPrintManager {
         order: OrderEntity,
         abayas: List<BespokeAbayaItem> = emptyList()
     ): String {
-        val isRefunded = order.status == OrderStatus.REFUNDED
+        val isRefunded = OrderStatus.isClosedOut(order.status)
         val isPaid = !isRefunded && (order.balanceDue <= 0.0 || order.status == OrderStatus.DELIVERED)
         val logoTag = SketchAndImageUtils.shopLogoToDataUri(context, shop.logoPath)
             .takeIf { it.isNotEmpty() }
@@ -722,7 +758,8 @@ object AtelierPrintManager {
                 <div style="display:flex; justify-content:space-between; font-size:12px; margin-bottom:6px;"><span>Advance Collected:</span><b>${UaeDirhamSymbol.htmlMoney(order.advancePaid)}</b></div>
                 <div style="display:flex; justify-content:space-between; font-size:16px; font-weight:900; color:${if (isPaid) "#047857" else "#dc2626"}; border-top:1px dashed #64748b; padding-top:6px;">
                   <span>BALANCE TO COLLECT:</span><span>${when {
-                      isRefunded -> "${UaeDirhamSymbol.htmlAmount("0.00", "0.88em", "#dc2626")} (REFUNDED)"
+                      OrderStatus.isCancelled(order.status) -> "${UaeDirhamSymbol.htmlAmount("0.00", "0.88em", "#dc2626")} (CANCELLED)"
+                      isRefunded -> "${UaeDirhamSymbol.htmlAmount("0.00", "0.88em", "#dc2626")} (CANCELLED &amp; REFUNDED)"
                       isPaid -> "${UaeDirhamSymbol.htmlAmount("0.00", "0.88em", "#047857")} (PAID)"
                       else -> UaeDirhamSymbol.htmlMoney(order.balanceDue, "0.88em", "#dc2626")
                   }}</span>
@@ -756,6 +793,7 @@ object AtelierPrintManager {
             .page-break:last-child { page-break-after: auto; break-after: auto; }
             .luxury-paid-seal { position: absolute; top: 44%; right: 8%; transform: translate(0,-50%) rotate(-15deg); border: 4px double #dc2626; border-radius: 12px; padding: 8px 18px; text-align: center; background: rgba(254,242,242,0.92); box-shadow: 0 0 0 2px #dc2626; z-index: 20; }
             .luxury-paid-seal .seal-en { font-size: 24px; font-weight: 900; color: #dc2626; letter-spacing: 3px; line-height: 1; }
+            .luxury-paid-seal .seal-en.seal-en-long { font-size: 14px; letter-spacing: 1.2px; white-space: nowrap; }
             .luxury-paid-seal .seal-ar { font-size: 14px; font-weight: 900; color: #dc2626; margin-top: 2px; }
             .luxury-paid-seal .seal-date { font-size: 9px; font-weight: 800; color: #991b1b; margin-top: 4px; padding-top: 2px; border-top: 1px dashed #dc2626; }
             .barcode-sheet { display: flex; flex-wrap: wrap; gap: 3.5mm; }
@@ -906,7 +944,7 @@ object AtelierPrintManager {
 
         return buildString {
             append('\uFEFF')
-            appendLine("${csv("KIFAF COUTURE - MONTHLY UAE 5% VAT REPORT")}")
+            appendLine("${csv("AL KAFFAF CLOAKS - MONTHLY UAE 5% VAT REPORT")}")
             appendLine("${csv("Shop Name")},${csv(shop.name)},${csv("TRN")},${csv(shop.trn)}")
             appendLine("${csv("Period")},${csv(formatMonthLabel(yearMonth) + " ($yearMonth)")},${csv("Generated On")},${csv(formatDateTime(currentIsoTimestamp()))}")
             appendLine()
@@ -1165,11 +1203,37 @@ object AtelierPrintManager {
             .filter { it.isNotBlank() }
             .joinToString("") { line -> "<div style=\"padding:3px 0; border-bottom:1px solid #e2e8f0;\">${escapeHtml(line)}</div>" }
         val invBarcodeSvg = Code39Barcode.generateSvg(bill.billNo, 36)
+        val statusLower = bill.statusLabel.lowercase(Locale.US)
+        val isQrRefunded = statusLower.contains("refund")
+        val isQrCancelled = statusLower.contains("cancel")
+        val qrSealHtml = when {
+            isQrRefunded -> """
+                <div class="luxury-paid-seal">
+                  <div class="seal-en seal-en-long">CANCELLED &amp; REFUNDED</div>
+                  <div class="seal-ar">ملغي ومسترد</div>
+                  <div class="seal-date">${escapeHtml(bill.dateTimeDisplay)}</div>
+                </div>
+            """.trimIndent()
+            isQrCancelled -> """
+                <div class="luxury-paid-seal">
+                  <div class="seal-en">CANCELLED</div>
+                  <div class="seal-ar">ملغي</div>
+                  <div class="seal-date">${escapeHtml(bill.dateTimeDisplay)}</div>
+                </div>
+            """.trimIndent()
+            else -> ""
+        }
+        val qrDisplayStatus = when {
+            isQrRefunded -> "CANCELLED & REFUNDED (ملغي ومسترد)"
+            isQrCancelled -> "CANCELLED (ملغي)"
+            else -> bill.statusLabel
+        }
         val html = wrapPrintHtml(
             title = "${bill.shopName.ifBlank { shop.name }} - #${bill.billNo}",
             pageCss = "@page { size: A4 portrait; margin: 10mm; }",
             body = """
-                <div style="max-width:460px; margin:0 auto; padding:8px;">
+                <div style="position:relative; max-width:460px; margin:0 auto; padding:8px;">
+                  $qrSealHtml
                   <div style="text-align:center; border-bottom:2px solid #000; padding-bottom:8px; margin-bottom:10px;">
                     $logoTag
                     <h2 style="font-size:17px; font-weight:900; margin:0;">${escapeHtml(bill.shopName.ifBlank { shop.name })}</h2>
@@ -1179,7 +1243,7 @@ object AtelierPrintManager {
                     ${if (bill.dateTimeDisplay.isNotBlank()) "<div><b>Bill Date:</b> ${escapeHtml(bill.dateTimeDisplay)}</div>" else ""}
                     ${if (bill.customerName.isNotBlank()) "<div><b>Customer:</b> ${escapeHtml(bill.customerName)}</div>" else ""}
                     ${if (bill.paymentMode.isNotBlank()) "<div><b>Payment:</b> ${escapeHtml(bill.paymentMode)}</div>" else ""}
-                    ${if (bill.statusLabel.isNotBlank()) "<div><b>Status:</b> ${escapeHtml(bill.statusLabel)}</div>" else ""}
+                    ${if (qrDisplayStatus.isNotBlank()) "<div><b>Status:</b> ${if (isQrRefunded || isQrCancelled) "<b style=\"color:#dc2626;\">${escapeHtml(qrDisplayStatus)}</b>" else escapeHtml(qrDisplayStatus)}</div>" else ""}
                   </div>
                   ${if (itemsHtml.isNotBlank()) "<div style=\"font-size:12px; margin-bottom:10px;\"><b>Items:</b>$itemsHtml</div>" else ""}
                   <div style="border-top:2px solid #0f172a; padding-top:8px; font-size:15px; font-weight:900; display:flex; justify-content:space-between; align-items:baseline;">
@@ -1192,6 +1256,6 @@ object AtelierPrintManager {
                 </div>
             """.trimIndent()
         )
-        printHtml(context, "KIFAF_Bill_${bill.billNo}", html)
+        printHtml(context, "AL_KAFFAF_CLOAKS_Bill_${bill.billNo}", html)
     }
 }

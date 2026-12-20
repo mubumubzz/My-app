@@ -204,7 +204,7 @@ object QrCodeGenerator {
                             customerName = obj.optString("cu", ""),
                             grossTotal = obj.optString("gt", "0").toDoubleOrNull() ?: 0.0,
                             dateTimeDisplay = obj.optString("dt", ""),
-                            shopName = obj.optString("sh", "KIFAF COUTURE"),
+                            shopName = obj.optString("sh", "AL KAFFAF CLOAKS"),
                             paymentMode = obj.optString("pm", ""),
                             statusLabel = obj.optString("ss", ""),
                             itemsSummary = itemsStr,

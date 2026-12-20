@@ -104,7 +104,7 @@ object KotNotificationHelper {
                 CHANNEL_MONITOR_NAME,
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "Keeps KIFAF lock-screen & closed-app KOT/Intercom alerts active"
+                description = "Keeps AL KAFFAF CLOAKS lock-screen & closed-app KOT/Intercom alerts active"
                 lockscreenVisibility = Notification.VISIBILITY_SECRET
                 setShowBadge(false)
                 setSound(null, null)
@@ -138,7 +138,7 @@ object KotNotificationHelper {
         return NotificationCompat.Builder(context, CHANNEL_MONITOR_ID)
             .setSmallIcon(R.drawable.ic_stat_kifaf)
             .setLargeIcon(brandLogoBitmap(context))
-            .setContentTitle("KIFAF Alerts Active (Lock Screen Ready)")
+            .setContentTitle("AL KAFFAF CLOAKS Alerts Active")
             .setContentText("Listening for new KOT orders, due alerts & intercom calls")
             .setColor(0xFFC59B27.toInt())
             .setPriority(NotificationCompat.PRIORITY_LOW)
@@ -356,7 +356,7 @@ object KotNotificationHelper {
             .setSmallIcon(R.drawable.ic_stat_kifaf)
             .setLargeIcon(brandLogoBitmap(context))
             .setColor(0xFFC59B27.toInt())
-            .setContentTitle("KIFAF Lock-Screen Bell Active")
+            .setContentTitle("AL KAFFAF CLOAKS Lock-Screen Bell Active")
             .setContentText("New KOT orders, due reminders & intercom calls will ring even when locked or closed.")
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)

@@ -19,6 +19,7 @@ import com.example.data.CustomerProfile
 import com.example.data.CustomerSummary
 import com.example.data.CustomerVipTier
 import com.example.data.ExpenseEntity
+import com.example.data.OrderCancelRequest
 import com.example.data.OrderEntity
 import com.example.data.OrderStatus
 import com.example.data.PaymentModeReport
@@ -173,7 +174,7 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     val pendingOrdersCount: StateFlow<Int> = orders
-        .map { list -> list.count { it.status != OrderStatus.DELIVERED && it.status != OrderStatus.REFUNDED } }
+        .map { list -> list.count { it.status != OrderStatus.DELIVERED && !OrderStatus.isClosedOut(it.status) } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
 
     val kotPendingCount: StateFlow<Int> = orders
@@ -182,7 +183,7 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
                 it.status != OrderStatus.DELIVERED &&
                     !it.status.equals(OrderStatus.READY_FOR_DISPATCH, ignoreCase = true) &&
                     !it.status.equals("Ready Pickup", ignoreCase = true) &&
-                    it.status != OrderStatus.REFUNDED
+                    !OrderStatus.isClosedOut(it.status)
             }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
@@ -281,6 +282,46 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
     // Intercom State
     private val _intercomCalls = MutableStateFlow(IntercomManager.loadCalls(application))
     val intercomCalls: StateFlow<List<IntercomCallDto>> = _intercomCalls.asStateFlow()
+
+    val pendingCancelRequests: StateFlow<List<OrderCancelRequest>> = combine(_intercomCalls, orders) { calls, ordList ->
+        val openInvoices = ordList
+            .filter { it.status != OrderStatus.DELIVERED && !OrderStatus.isClosedOut(it.status) }
+            .associateBy { it.invoiceNo.trim().uppercase() }
+        val latestReqByInv = linkedMapOf<String, IntercomCallDto>()
+        val latestResolutionByInv = mutableMapOf<String, Long>()
+        calls.sortedBy { it.createdAtMillis }.forEach { c ->
+            val ref = c.orderRef.trim().uppercase()
+            if (ref.isEmpty()) return@forEach
+            val msg = c.message.trim()
+            if (msg.startsWith("[CANCEL_REQUEST]", ignoreCase = true)) {
+                latestReqByInv[ref] = c
+            } else if (
+                msg.startsWith("[CANCEL_APPROVED]", ignoreCase = true) ||
+                msg.startsWith("[CANCEL_REJECTED]", ignoreCase = true)
+            ) {
+                val prev = latestResolutionByInv[ref] ?: 0L
+                if (c.createdAtMillis > prev) latestResolutionByInv[ref] = c.createdAtMillis
+            }
+        }
+        latestReqByInv.entries.mapNotNull { (refKey, reqCall) ->
+            val ord = openInvoices[refKey] ?: return@mapNotNull null
+            val resolvedAt = latestResolutionByInv[refKey] ?: 0L
+            if (resolvedAt >= reqCall.createdAtMillis) return@mapNotNull null
+            val body = reqCall.message.removePrefix("[CANCEL_REQUEST]").trim()
+            val amtMatch = Regex("""\[REFUND:([0-9]+(?:\.[0-9]+)?)\]""").find(body)
+            val parsedAmt = amtMatch?.groupValues?.getOrNull(1)?.toDoubleOrNull() ?: ord.advancePaid
+            val cleanReason = body.replace(Regex("""\[REFUND:[^\]]*\]"""), "").trim()
+            OrderCancelRequest(
+                id = reqCall.id,
+                invoiceNo = ord.invoiceNo,
+                requestedBy = reqCall.senderName.ifBlank { "Sales" },
+                reason = cleanReason.ifBlank { "Customer cancelled order" },
+                refundAmount = parsedAmt.coerceAtLeast(0.0),
+                createdAtMillis = reqCall.createdAtMillis,
+                dateIso = reqCall.dateIso
+            )
+        }.sortedByDescending { it.createdAtMillis }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     private val _unreadIntercomCount = MutableStateFlow(0)
     val unreadIntercomCount: StateFlow<Int> = _unreadIntercomCount.asStateFlow()
@@ -890,28 +931,38 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
             add(clean.removePrefix("#").trim())
         }.distinctBy { it.uppercase() }
 
+        val staff = activeStaff.value
+        val tailorMode = staff?.role == "tailor"
+        val myName = staff?.name.orEmpty()
+
         for (ref in candidateRefs) {
-            val matchedSale = retailSales.value.firstOrNull {
-                it.receiptNo.removePrefix("#").equals(ref, ignoreCase = true)
+            if (!tailorMode) {
+                val matchedSale = retailSales.value.firstOrNull {
+                    it.receiptNo.removePrefix("#").equals(ref, ignoreCase = true)
+                }
+                if (matchedSale != null) {
+                    openPosSaleReceipt(matchedSale)
+                    SoundAlertHelper.playScanBeep()
+                    emitToast("Opened POS Bill ${matchedSale.receiptNo}")
+                    return true
+                }
             }
-            if (matchedSale != null) {
-                openPosSaleReceipt(matchedSale)
-                SoundAlertHelper.playScanBeep()
-                emitToast("Opened POS Bill ${matchedSale.receiptNo}")
-                return true
-            }
-            val matchedOrder = orders.value.firstOrNull {
-                it.invoiceNo.removePrefix("#").equals(ref, ignoreCase = true)
+            val matchedOrder = orders.value.firstOrNull { o ->
+                o.invoiceNo.removePrefix("#").equals(ref, ignoreCase = true) &&
+                    (!tailorMode || parseOrderAbayas(o).any { BackgroundAlertEngine.matchesTailorName(it.assignedTailor, myName) })
             }
             if (matchedOrder != null) {
-                openDocPrintModal(matchedOrder, DocPrintTab.CUSTOMER)
+                openDocPrintModal(
+                    matchedOrder,
+                    if (tailorMode || staff?.role == "cutting_master") DocPrintTab.KOT else DocPrintTab.CUSTOMER
+                )
                 SoundAlertHelper.playScanBeep()
-                emitToast("Opened Order #${matchedOrder.invoiceNo}")
+                emitToast("Opened ${if (tailorMode) "Ticket" else "Order"} #${matchedOrder.invoiceNo}")
                 return true
             }
         }
 
-        if (scanned != null && scanned.isFromQrPayload) {
+        if (!tailorMode && scanned != null && scanned.isFromQrPayload) {
             _scannedQrBill.value = scanned
             SoundAlertHelper.playScanBeep()
             emitToast("Opened Digital Bill ${scanned.billNo}")
@@ -1015,22 +1066,107 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
         _receiptModalSale.value = sale to parseSaleItems(sale)
     }
 
-    fun refundRetailSale(sale: RetailSaleEntity, reason: String) {
-        if (activeStaff.value?.role != "admin") {
-            emitToast("Only Owner / Admin can process refunds")
+    fun verifyManagerPin(pin: String): StaffEntity? {
+        val clean = pin.trim()
+        if (clean.isEmpty()) return null
+        return staffList.value.firstOrNull {
+            it.role.equals("admin", ignoreCase = true) && it.pin.trim() == clean
+        }
+    }
+
+    fun refundRetailSale(
+        sale: RetailSaleEntity,
+        reason: String,
+        approvedBy: String? = null
+    ) {
+        val isAdmin = activeStaff.value?.role == "admin"
+        val approver = when {
+            !approvedBy.isNullOrBlank() -> approvedBy.trim()
+            isAdmin -> activeStaff.value?.name ?: "Owner"
+            else -> null
+        }
+        if (approver == null) {
+            emitToast("Manager / Owner PIN approval required for refunds")
             return
+        }
+        val finalReason = buildString {
+            append(reason.trim().ifBlank { "Customer Refund" })
+            append(" • Approved by ")
+            append(approver)
         }
         viewModelScope.launch {
             val updated = repo.refundRetailSale(
                 sale = sale,
-                reason = reason,
+                reason = finalReason,
                 refundedDateIso = AtelierPrintManager.currentIsoTimestamp(),
                 webhookUrl = shopSettings.value.webhookUrl
             )
             if (_receiptModalSale.value?.first?.receiptNo == sale.receiptNo) {
                 _receiptModalSale.value = updated to parseSaleItems(updated)
             }
-            emitToast("Bill ${sale.receiptNo} refunded & stock restored!")
+            emitToast("Bill ${sale.receiptNo} refunded (Approved by $approver)!")
+        }
+    }
+
+    fun exchangeRetailSale(
+        sale: RetailSaleEntity,
+        returnedItem: RetailCartItem,
+        replacementProduct: ProductEntity,
+        paymentMode: String,
+        reason: String,
+        approvedBy: String? = null
+    ) {
+        val isAdmin = activeStaff.value?.role == "admin"
+        val approver = when {
+            !approvedBy.isNullOrBlank() -> approvedBy.trim()
+            isAdmin -> activeStaff.value?.name ?: "Owner"
+            else -> null
+        }
+        if (approver == null) {
+            emitToast("Manager / Owner PIN approval required for exchanges")
+            return
+        }
+        val qty = returnedItem.qty.coerceAtLeast(1)
+        val newGross = kotlin.math.round((replacementProduct.sellPrice * qty) * 100.0) / 100.0
+        val newNet = kotlin.math.round((newGross / 1.05) * 100.0) / 100.0
+        val newVat = kotlin.math.round((newGross - newNet) * 100.0) / 100.0
+        val refundReasonText = buildString {
+            append("EXCHANGE → ${replacementProduct.modelNumber}")
+            if (reason.isNotBlank()) append(" (${reason.trim()})")
+            append(" • Approved by ")
+            append(approver)
+        }
+        val newItems = listOf(
+            RetailCartItem(
+                productId = replacementProduct.id,
+                modelNumber = replacementProduct.modelNumber,
+                name = replacementProduct.name,
+                price = replacementProduct.sellPrice,
+                qty = qty
+            )
+        )
+        val newReceiptNo = "POS-${Random.nextInt(1000, 9999)}"
+        val newSale = RetailSaleEntity(
+            receiptNo = newReceiptNo,
+            dateIso = AtelierPrintManager.currentIsoTimestamp(),
+            createdAtMillis = System.currentTimeMillis(),
+            staff = activeStaff.value?.name ?: "Staff",
+            paymentMode = "Exchange / $paymentMode",
+            subtotal = newNet,
+            vat = newVat,
+            grossTotal = newGross,
+            itemsJson = repo.serializeCartItems(newItems)
+        )
+        viewModelScope.launch {
+            repo.refundRetailSale(
+                sale = sale,
+                reason = refundReasonText,
+                refundedDateIso = AtelierPrintManager.currentIsoTimestamp(),
+                webhookUrl = shopSettings.value.webhookUrl
+            )
+            repo.recordRetailSale(newSale, newItems, shopSettings.value.webhookUrl)
+            _receiptModalSale.value = newSale to newItems
+            emitToast("Exchange done! New bill $newReceiptNo (Approved by $approver)")
         }
     }
 
@@ -1132,7 +1268,7 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
         }
         return grouped.entries.map { (key, list) ->
             val sorted = list.sortedWith(DueDateUtils.orderNewestFirstComparator)
-            val activeOrders = sorted.filter { it.status != OrderStatus.REFUNDED }
+            val activeOrders = sorted.filter { !OrderStatus.isClosedOut(it.status) }
             val latest = activeOrders.firstOrNull() ?: sorted.first()
             val latestAbaya = parseOrderAbayas(latest).firstOrNull()
             val orderCount = activeOrders.size
@@ -1845,6 +1981,78 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun requestOrderCancel(order: OrderEntity, refundAmount: Double, reason: String) {
+        val cleanReason = reason.trim().ifBlank { "Customer requested cancellation" }
+        val amt = refundAmount.coerceAtLeast(0.0)
+        val amtStr = String.format(Locale.US, "%.2f", amt)
+        sendIntercomCall(
+            targetRole = "admin",
+            targetName = "Owner",
+            message = "[CANCEL_REQUEST] $cleanReason [REFUND:$amtStr]",
+            orderRef = order.invoiceNo,
+            isReply = false
+        )
+        emitToast("Cancel approval request sent to Owner for #${order.invoiceNo}")
+    }
+
+    fun cancelBespokeOrder(
+        order: OrderEntity,
+        refundAmount: Double,
+        reason: String,
+        approvedBy: String? = null
+    ) {
+        val isAdmin = activeStaff.value?.role == "admin"
+        val approver = when {
+            !approvedBy.isNullOrBlank() -> approvedBy.trim()
+            isAdmin -> activeStaff.value?.name ?: "Owner"
+            else -> null
+        }
+        if (approver == null) {
+            emitToast("Owner / Manager approval required to cancel orders")
+            return
+        }
+        viewModelScope.launch {
+            val updated = repo.cancelBespokeOrder(
+                order = order,
+                refundAmount = refundAmount,
+                reason = reason,
+                approvedBy = approver,
+                cancelledDateIso = AtelierPrintManager.currentIsoTimestamp(),
+                webhookUrl = shopSettings.value.webhookUrl
+            )
+            if (_docPrintOrder.value?.invoiceNo == order.invoiceNo) {
+                _docPrintOrder.value = updated
+            }
+            if (_settlementOrder.value?.invoiceNo == order.invoiceNo) {
+                _settlementOrder.value = null
+            }
+            sendIntercomCall(
+                targetRole = "all",
+                targetName = "Sales & Workshop",
+                message = "[CANCEL_APPROVED] Order #${order.invoiceNo} cancelled by $approver",
+                orderRef = order.invoiceNo,
+                isReply = true
+            )
+            emitToast("Order #${order.invoiceNo} cancelled (Approved by $approver)")
+        }
+    }
+
+    fun rejectOrderCancelRequest(request: OrderCancelRequest) {
+        val reviewer = activeStaff.value?.name ?: "Owner"
+        if (activeStaff.value?.role != "admin") {
+            emitToast("Only Owner / Admin can reject cancel requests")
+            return
+        }
+        sendIntercomCall(
+            targetRole = "front_desk",
+            targetName = request.requestedBy.ifBlank { "Sales" },
+            message = "[CANCEL_REJECTED] Cancel request for #${request.invoiceNo} rejected by $reviewer",
+            orderRef = request.invoiceNo,
+            isReply = true
+        )
+        emitToast("Cancel request for #${request.invoiceNo} rejected")
+    }
+
     fun deleteBespokeOrder(order: OrderEntity) {
         if (activeStaff.value?.role != "admin") {
             emitToast("Only Owner / Admin can delete bills")
@@ -2330,8 +2538,8 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
                 ?: current.nextOrderNumber
             repo.saveShopSettings(
                 current.copy(
-                    name = name.trim().ifEmpty { "KIFAF COUTURE" },
-                    nameAr = nameAr.trim().ifEmpty { "كفاف كوتور" },
+                    name = name.trim().ifEmpty { ShopSettingsEntity.DEFAULT_SHOP_NAME },
+                    nameAr = nameAr.trim().ifEmpty { ShopSettingsEntity.DEFAULT_SHOP_NAME_AR },
                     trn = trn.trim(),
                     phone = phone.trim(),
                     address = address.trim(),

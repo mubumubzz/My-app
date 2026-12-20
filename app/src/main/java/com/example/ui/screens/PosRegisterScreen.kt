@@ -48,6 +48,7 @@ import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.ShoppingBag
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Undo
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -73,6 +74,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -98,7 +100,9 @@ import com.example.data.ProductEntity
 import com.example.data.RetailCartItem
 import com.example.data.RetailSaleEntity
 import com.example.data.ShopSettingsEntity
+import com.example.data.StaffEntity
 import com.example.ui.modals.BarcodeScannerDialog
+import com.example.ui.modals.ManagerApprovalPinDialog
 import com.example.util.UaeDirhamAmountText
 import com.example.ui.theme.AmberHighlight
 import com.example.ui.theme.AmberSoft
@@ -153,7 +157,9 @@ fun PosRegisterScreen(
     onLookupBill: (String) -> Boolean = { false },
     onAddModelWithBarcode: ((String) -> Unit)? = null,
     onViewSaleReceipt: (RetailSaleEntity) -> Unit,
-    onRefundSale: (RetailSaleEntity, String) -> Unit,
+    onRefundSale: (RetailSaleEntity, String, String?) -> Unit,
+    onExchangeSale: (RetailSaleEntity, RetailCartItem, ProductEntity, String, String, String?) -> Unit = { _, _, _, _, _, _ -> },
+    onVerifyManagerPin: (String) -> StaffEntity? = { null },
     onDeleteSale: (RetailSaleEntity) -> Unit
 ) {
     val readyMadeCategories = remember(categories) {
@@ -506,6 +512,7 @@ fun PosRegisterScreen(
         PosBillsHistoryDialog(
             shop = shop,
             retailSales = retailSales,
+            products = products,
             canManageBills = canManageBills,
             parseSaleItems = parseSaleItems,
             onLookupBill = onLookupBill,
@@ -515,6 +522,8 @@ fun PosRegisterScreen(
                 onViewSaleReceipt(sale)
             },
             onRefundSale = onRefundSale,
+            onExchangeSale = onExchangeSale,
+            onVerifyManagerPin = onVerifyManagerPin,
             onDeleteSale = onDeleteSale,
             onDismiss = { showBillsDialog = false }
         )
@@ -910,7 +919,9 @@ fun PosReceiptDialog(
                 }
                 HorizontalDivider(color = kc.sandBorder)
 
+                val isSaleRefunded = sale.status.equals("Refunded", ignoreCase = true)
                 Surface(color = PureWhite, contentColor = NavyObsidian) {
+                    Box(modifier = Modifier.fillMaxWidth()) {
                     Column(
                         modifier = Modifier
                             .heightIn(max = 420.dp)
@@ -931,7 +942,7 @@ fun PosReceiptDialog(
                             )
                         } else {
                             Image(
-                                painter = painterResource(id = R.drawable.kifaf_brand_logo),
+                                painter = painterResource(id = R.drawable.al_kaffaf_bill_logo),
                                 contentDescription = shop.name,
                                 contentScale = ContentScale.Fit,
                                 modifier = Modifier.height(86.dp).widthIn(max = 180.dp)
@@ -976,7 +987,7 @@ fun PosReceiptDialog(
                         Text("TOTAL (INCL. VAT):", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Black, fontSize = 14.sp)
                         UaeDirhamAmountText(amount = sale.grossTotal, color = NavyObsidian, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Black, fontSize = 14.sp)
                     }
-                    if (sale.status.equals("Refunded", ignoreCase = true)) {
+                    if (isSaleRefunded) {
                         Spacer(modifier = Modifier.height(8.dp))
                         Surface(
                             shape = RoundedCornerShape(8.dp),
@@ -987,7 +998,7 @@ fun PosReceiptDialog(
                             Column(modifier = Modifier.padding(8.dp)) {
                                 UaeDirhamAmountText(
                                     amount = sale.refundAmount.takeIf { it > 0 } ?: sale.grossTotal,
-                                    prefix = "REFUNDED BILL: ",
+                                    prefix = "CANCELLED & REFUNDED: ",
                                     fontWeight = FontWeight.Black,
                                     fontSize = 11.5.sp,
                                     color = CrimsonError
@@ -1039,7 +1050,45 @@ fun PosReceiptDialog(
                             color = MutedSlate
                         )
                     }
-                }
+                    }
+                    if (isSaleRefunded) {
+                        Surface(
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .rotate(-14f),
+                            shape = RoundedCornerShape(10.dp),
+                            color = CrimsonSoft.copy(alpha = 0.93f),
+                            border = BorderStroke(3.dp, CrimsonError)
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(
+                                    "CANCELLED & REFUNDED",
+                                    color = CrimsonError,
+                                    fontWeight = FontWeight.Black,
+                                    fontSize = 13.sp,
+                                    letterSpacing = 1.sp,
+                                    textAlign = TextAlign.Center
+                                )
+                                Text(
+                                    "ملغي ومسترد",
+                                    color = CrimsonError,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 11.sp,
+                                    textAlign = TextAlign.Center
+                                )
+                                Text(
+                                    AtelierPrintManager.formatDateTime(sale.refundedDateIso ?: sale.dateIso, sale.createdAtMillis),
+                                    color = Color(0xFF991B1B),
+                                    fontSize = 8.5.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                    }
                 }
 
                 HorizontalDivider(color = kc.sandBorder)
@@ -1129,12 +1178,15 @@ fun PosReceiptDialog(
 fun PosBillsHistoryDialog(
     shop: ShopSettingsEntity,
     retailSales: List<RetailSaleEntity>,
+    products: List<ProductEntity> = emptyList(),
     canManageBills: Boolean,
     parseSaleItems: (RetailSaleEntity) -> List<RetailCartItem>,
     onLookupBill: (String) -> Boolean = { false },
     onScanBarcodeToCart: (String) -> ProductEntity? = { null },
     onViewReceipt: (RetailSaleEntity) -> Unit,
-    onRefundSale: (RetailSaleEntity, String) -> Unit,
+    onRefundSale: (RetailSaleEntity, String, String?) -> Unit,
+    onExchangeSale: (RetailSaleEntity, RetailCartItem, ProductEntity, String, String, String?) -> Unit = { _, _, _, _, _, _ -> },
+    onVerifyManagerPin: (String) -> StaffEntity? = { null },
     onDeleteSale: (RetailSaleEntity) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -1144,7 +1196,11 @@ fun PosBillsHistoryDialog(
     var showBillsScanner by remember { mutableStateOf(false) }
     var saleToRefund by remember { mutableStateOf<RetailSaleEntity?>(null) }
     var refundReason by remember { mutableStateOf("") }
+    var saleToExchange by remember { mutableStateOf<RetailSaleEntity?>(null) }
     var saleToDelete by remember { mutableStateOf<RetailSaleEntity?>(null) }
+    var pendingApprovalTitle by remember { mutableStateOf("") }
+    var pendingApprovalSubtitle by remember { mutableStateOf("") }
+    var pendingApprovalAction by remember { mutableStateOf<((String) -> Unit)?>(null) }
 
     val filteredSales = remember(retailSales, query) {
         val q = query.trim().lowercase()
@@ -1296,9 +1352,9 @@ fun PosBillsHistoryDialog(
                                                 color = if (isRefunded) kc.crimsonSoft else kc.emeraldSoft
                                             ) {
                                                 Text(
-                                                    text = if (isRefunded) "REFUNDED" else "PAID",
+                                                    text = if (isRefunded) "CANCELLED & REFUNDED" else "PAID",
                                                     color = if (isRefunded) kc.crimson else kc.emerald,
-                                                    fontSize = 10.sp,
+                                                    fontSize = 9.5.sp,
                                                     fontWeight = FontWeight.Black,
                                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                                                 )
@@ -1351,29 +1407,40 @@ fun PosBillsHistoryDialog(
                                                 Spacer(modifier = Modifier.width(4.dp))
                                                 Text("WhatsApp PDF", fontSize = 11.sp)
                                             }
-                                            if (canManageBills) {
-                                                if (!isRefunded) {
-                                                    OutlinedButton(
-                                                        onClick = {
-                                                            refundReason = ""
-                                                            saleToRefund = sale
-                                                        },
-                                                        border = BorderStroke(1.dp, AmberHighlight),
-                                                        colors = ButtonDefaults.outlinedButtonColors(contentColor = AmberHighlight),
-                                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                                        modifier = Modifier.height(34.dp).testTag("refund_pos_${sale.receiptNo}")
-                                                    ) {
-                                                        Icon(Icons.Default.Undo, contentDescription = null, modifier = Modifier.size(14.dp))
-                                                        Spacer(modifier = Modifier.width(4.dp))
-                                                        Text("Refund", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                                    }
+                                            if (!isRefunded) {
+                                                OutlinedButton(
+                                                    onClick = { saleToExchange = sale },
+                                                    border = BorderStroke(1.dp, AtelierBlue),
+                                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = kc.blue),
+                                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                                    modifier = Modifier.heightIn(min = 48.dp).testTag("exchange_pos_${sale.receiptNo}")
+                                                ) {
+                                                    Icon(Icons.Default.SwapHoriz, contentDescription = null, modifier = Modifier.size(15.dp))
+                                                    Spacer(modifier = Modifier.width(4.dp))
+                                                    Text("Exchange", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                                 }
+                                                OutlinedButton(
+                                                    onClick = {
+                                                        refundReason = ""
+                                                        saleToRefund = sale
+                                                    },
+                                                    border = BorderStroke(1.dp, AmberHighlight),
+                                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = AmberHighlight),
+                                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                                    modifier = Modifier.heightIn(min = 48.dp).testTag("refund_pos_${sale.receiptNo}")
+                                                ) {
+                                                    Icon(Icons.Default.Undo, contentDescription = null, modifier = Modifier.size(14.dp))
+                                                    Spacer(modifier = Modifier.width(4.dp))
+                                                    Text("Refund", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                                }
+                                            }
+                                            if (canManageBills) {
                                                 OutlinedButton(
                                                     onClick = { saleToDelete = sale },
                                                     border = BorderStroke(1.dp, CrimsonError),
                                                     colors = ButtonDefaults.outlinedButtonColors(contentColor = CrimsonError),
                                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                                    modifier = Modifier.height(34.dp).testTag("delete_pos_${sale.receiptNo}")
+                                                    modifier = Modifier.heightIn(min = 48.dp).testTag("delete_pos_${sale.receiptNo}")
                                                 ) {
                                                     Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(14.dp))
                                                     Spacer(modifier = Modifier.width(4.dp))
@@ -1416,7 +1483,11 @@ fun PosBillsHistoryDialog(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        "Refunds ${AtelierPrintManager.formatMoney(target.grossTotal)}, restores item stock quantities, excludes the bill from active sales & VAT totals, and syncs to Google Sheets.",
+                        if (canManageBills) {
+                            "Refunds ${AtelierPrintManager.formatMoney(target.grossTotal)}, restores item stock quantities, excludes the bill from active sales & VAT totals, and syncs to Google Sheets."
+                        } else {
+                            "Refunds ${AtelierPrintManager.formatMoney(target.grossTotal)} and restores stock. Owner / Manager PIN approval will be required next."
+                        },
                         fontSize = 12.sp
                     )
                     OutlinedTextField(
@@ -1434,17 +1505,65 @@ fun PosBillsHistoryDialog(
                     onClick = {
                         val r = refundReason.trim()
                         saleToRefund = null
-                        onRefundSale(target, r)
+                        if (canManageBills) {
+                            onRefundSale(target, r, null)
+                        } else {
+                            pendingApprovalTitle = "Manager Approval: Refund ${target.receiptNo}"
+                            pendingApprovalSubtitle = "Enter an Owner / Manager PIN to approve refunding ${AtelierPrintManager.formatMoney(target.grossTotal)}."
+                            pendingApprovalAction = { approverName ->
+                                onRefundSale(target, r, approverName)
+                            }
+                        }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = CrimsonError),
-                    modifier = Modifier.testTag("confirm_refund_pos_btn")
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("confirm_refund_pos_btn")
                 ) {
-                    Text("Confirm Refund", fontWeight = FontWeight.Bold)
+                    Text(if (canManageBills) "Confirm Refund" else "Request PIN Approval", fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { saleToRefund = null }) { Text("Cancel") }
+                TextButton(onClick = { saleToRefund = null }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Cancel") }
             }
+        )
+    }
+
+    saleToExchange?.let { target ->
+        val items = parseSaleItems(target)
+        val readyProducts = remember(products) {
+            products.filter { it.active && it.categoryId != "cat_abayas" }
+        }
+        ExchangePosDialog(
+            sale = target,
+            saleItems = items,
+            replacementProducts = readyProducts,
+            vatRate = 5.0,
+            requiresManagerPin = !canManageBills,
+            onDismiss = { saleToExchange = null },
+            onConfirm = { returnedItem, replacementProduct, paymentMode, reason ->
+                saleToExchange = null
+                if (canManageBills) {
+                    onExchangeSale(target, returnedItem, replacementProduct, paymentMode, reason, null)
+                } else {
+                    pendingApprovalTitle = "Manager Approval: Exchange ${target.receiptNo}"
+                    pendingApprovalSubtitle = "Enter an Owner / Manager PIN to approve exchanging ${returnedItem.modelNumber} → ${replacementProduct.modelNumber}."
+                    pendingApprovalAction = { approverName ->
+                        onExchangeSale(target, returnedItem, replacementProduct, paymentMode, reason, approverName)
+                    }
+                }
+            }
+        )
+    }
+
+    pendingApprovalAction?.let { action ->
+        ManagerApprovalPinDialog(
+            title = pendingApprovalTitle,
+            subtitle = pendingApprovalSubtitle,
+            onVerifyPin = onVerifyManagerPin,
+            onApproved = { approverName ->
+                pendingApprovalAction = null
+                action(approverName)
+            },
+            onDismiss = { pendingApprovalAction = null }
         )
     }
 
@@ -1462,14 +1581,244 @@ fun PosBillsHistoryDialog(
                         onDeleteSale(target)
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = CrimsonError),
-                    modifier = Modifier.testTag("confirm_delete_pos_btn")
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("confirm_delete_pos_btn")
                 ) {
                     Text("Delete Bill", fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { saleToDelete = null }) { Text("Cancel") }
+                TextButton(onClick = { saleToDelete = null }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Cancel") }
             }
         )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ExchangePosDialog(
+    sale: RetailSaleEntity,
+    saleItems: List<RetailCartItem>,
+    replacementProducts: List<ProductEntity>,
+    vatRate: Double,
+    requiresManagerPin: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: (RetailCartItem, ProductEntity, String, String) -> Unit
+) {
+    val kc = LocalKifafColors.current
+    var selectedReturn by remember(sale.receiptNo) { mutableStateOf(saleItems.firstOrNull()) }
+    var searchRepl by remember { mutableStateOf("") }
+    var selectedReplacement by remember(replacementProducts) { mutableStateOf<ProductEntity?>(null) }
+    var paymentMode by remember { mutableStateOf("Cash") }
+    var reason by remember { mutableStateOf("") }
+
+    val filteredRepl = remember(replacementProducts, searchRepl) {
+        val q = searchRepl.trim().lowercase()
+        replacementProducts.filter { p ->
+            q.isEmpty() ||
+                p.modelNumber.lowercase().contains(q) ||
+                p.name.lowercase().contains(q) ||
+                p.barcode.lowercase().contains(q)
+        }
+    }
+
+    val qty = (selectedReturn?.qty ?: 1).coerceAtLeast(1)
+    val returnGross = (selectedReturn?.price ?: 0.0) * qty
+    val replacementGross = (selectedReplacement?.sellPrice ?: 0.0) * qty
+    val diff = replacementGross - returnGross
+
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            modifier = Modifier.fillMaxWidth().widthIn(max = 480.dp).heightIn(max = 680.dp),
+            shape = RoundedCornerShape(16.dp),
+            color = kc.cardBg
+        ) {
+            Column {
+                Row(
+                    modifier = Modifier.fillMaxWidth().background(NavyObsidian).padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            "Exchange Bill ${sale.receiptNo}",
+                            fontWeight = FontWeight.Black,
+                            fontSize = 15.sp,
+                            color = BurnishedGold
+                        )
+                        Text(
+                            if (requiresManagerPin) "Requires Owner / Manager PIN approval" else "Restores returned stock & issues replacement bill",
+                            fontSize = 11.sp,
+                            color = GoldLight
+                        )
+                    }
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Default.Clear, contentDescription = "Close", tint = PureWhite)
+                    }
+                }
+
+                Column(
+                    modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text("1. Returned Item", fontWeight = FontWeight.Black, fontSize = 12.5.sp, color = kc.textPrimary)
+                    if (saleItems.isEmpty()) {
+                        Text("No line items found on this receipt.", fontSize = 12.sp, color = CrimsonError)
+                    } else {
+                        saleItems.forEach { item ->
+                            val selected = selectedReturn?.productId == item.productId && selectedReturn?.modelNumber == item.modelNumber
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (selected) kc.blueSoft else kc.subtleBg,
+                                border = BorderStroke(if (selected) 1.5.dp else 1.dp, if (selected) AtelierBlue else kc.sandBorder),
+                                modifier = Modifier.fillMaxWidth().clickable { selectedReturn = item }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("${item.modelNumber} • ${item.name}", fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = kc.textPrimary)
+                                        Text("Qty ${item.qty}", fontSize = 11.sp, color = kc.textMuted)
+                                    }
+                                    UaeDirhamAmountText(amount = item.price, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = kc.textPrimary)
+                                }
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(color = kc.sandBorder)
+                    Text("2. Replacement Ready-Made Product", fontWeight = FontWeight.Black, fontSize = 12.5.sp, color = kc.textPrimary)
+                    OutlinedTextField(
+                        value = searchRepl,
+                        onValueChange = { searchRepl = it },
+                        placeholder = { Text("Search model, name, or barcode...") },
+                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("exchange_search_product")
+                    )
+                    Column(
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 170.dp).verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (filteredRepl.isEmpty()) {
+                            Text("No matching ready-made products.", fontSize = 12.sp, color = kc.textMuted)
+                        } else {
+                            filteredRepl.take(30).forEach { prod ->
+                                val selected = selectedReplacement?.id == prod.id
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = if (selected) kc.emeraldSoft else kc.subtleBg,
+                                    border = BorderStroke(if (selected) 1.5.dp else 1.dp, if (selected) kc.emerald else kc.sandBorder),
+                                    modifier = Modifier.fillMaxWidth().clickable { selectedReplacement = prod }
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text("${prod.modelNumber} • ${prod.name}", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = kc.textPrimary)
+                                            Text("Stock: ${prod.stock}", fontSize = 10.5.sp, color = if (prod.stock > 0) kc.emerald else CrimsonError)
+                                        }
+                                        UaeDirhamAmountText(amount = prod.sellPrice, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = kc.textPrimary)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (selectedReturn != null && selectedReplacement != null) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = kc.amberSoft,
+                            border = BorderStroke(1.2.dp, BurnishedGold)
+                        ) {
+                            Column(modifier = Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("Original (incl. ${vatRate.toInt()}% VAT)", fontSize = 11.5.sp, color = kc.textPrimary)
+                                    UaeDirhamAmountText(amount = returnGross, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = kc.textPrimary)
+                                }
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("Replacement (incl. ${vatRate.toInt()}% VAT)", fontSize = 11.5.sp, color = kc.textPrimary)
+                                    UaeDirhamAmountText(amount = replacementGross, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = kc.textPrimary)
+                                }
+                                HorizontalDivider(color = BurnishedGold.copy(alpha = 0.5f))
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    val label = when {
+                                        diff > 0.01 -> "Collect Difference"
+                                        diff < -0.01 -> "Refund Difference"
+                                        else -> "Even Exchange"
+                                    }
+                                    Text(label, fontSize = 12.5.sp, fontWeight = FontWeight.Black, color = kc.goldText)
+                                    UaeDirhamAmountText(
+                                        amount = kotlin.math.abs(diff),
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.Black,
+                                        color = if (diff > 0.01) kc.emerald else if (diff < -0.01) CrimsonError else kc.goldText
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Text("3. Settlement Mode", fontWeight = FontWeight.Black, fontSize = 12.5.sp, color = kc.textPrimary)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("Cash", "Card", "Bank").forEach { mode ->
+                            val selected = paymentMode == mode
+                            OutlinedButton(
+                                onClick = { paymentMode = mode },
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    containerColor = if (selected) NavyObsidian else kc.subtleBg,
+                                    contentColor = if (selected) BurnishedGold else kc.textPrimary
+                                ),
+                                border = BorderStroke(1.dp, if (selected) BurnishedGold else kc.slateBorder),
+                                modifier = Modifier.heightIn(min = 48.dp)
+                            ) {
+                                Text(mode, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = reason,
+                        onValueChange = { reason = it },
+                        label = { Text("Reason (Optional)") },
+                        placeholder = { Text("e.g. Size / color exchange") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("exchange_reason_input")
+                    )
+                }
+
+                HorizontalDivider(color = kc.sandBorder)
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                    ) {
+                        Text("Cancel", fontWeight = FontWeight.Bold)
+                    }
+                    Button(
+                        onClick = {
+                            val ret = selectedReturn ?: return@Button
+                            val rep = selectedReplacement ?: return@Button
+                            onConfirm(ret, rep, paymentMode, reason.trim())
+                        },
+                        enabled = selectedReturn != null && selectedReplacement != null,
+                        colors = ButtonDefaults.buttonColors(containerColor = AtelierBlue),
+                        modifier = Modifier.weight(1.4f).heightIn(min = 48.dp).testTag("confirm_exchange_pos_btn")
+                    ) {
+                        Text(
+                            if (requiresManagerPin) "Request PIN Approval" else "Confirm Exchange",
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
     }
 }

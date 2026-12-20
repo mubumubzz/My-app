@@ -67,7 +67,7 @@ object PdfShareGenerator {
             }
         }
         return runCatching {
-            BitmapFactory.decodeResource(context.resources, R.drawable.kifaf_brand_logo)
+            BitmapFactory.decodeResource(context.resources, R.drawable.al_kaffaf_bill_logo)
         }.getOrNull()
     }
 
@@ -164,10 +164,13 @@ object PdfShareGenerator {
         titleEn: String = "PAID",
         titleAr: String = "مدفوع بالكامل"
     ) {
+        val isLong = titleEn.length > 12
+        val halfW = if (isLong) 104f else 72f
+        val halfH = 29f
         canvas.save()
         canvas.translate(cx, cy)
         canvas.rotate(-15f)
-        val rect = RectF(-72f, -28f, 72f, 28f)
+        val rect = RectF(-halfW, -halfH, halfW, halfH)
         val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.argb(232, 254, 242, 242)
             style = Paint.Style.FILL
@@ -184,10 +187,10 @@ object PdfShareGenerator {
         }
         canvas.drawRoundRect(rect, 8f, 8f, fill)
         canvas.drawRoundRect(rect, 8f, 8f, border)
-        canvas.drawRoundRect(RectF(-68f, -24f, 68f, 24f), 6f, 6f, innerBorder)
+        canvas.drawRoundRect(RectF(-(halfW - 4f), -(halfH - 4f), halfW - 4f, halfH - 4f), 6f, 6f, innerBorder)
 
-        val enPaint = textPaint(15f, Color.parseColor("#DC2626"), bold = true, align = Paint.Align.CENTER)
-        val arPaint = textPaint(10.5f, Color.parseColor("#DC2626"), bold = true, align = Paint.Align.CENTER)
+        val enPaint = textPaint(if (isLong) 11.5f else 15f, Color.parseColor("#DC2626"), bold = true, align = Paint.Align.CENTER)
+        val arPaint = textPaint(if (isLong) 9.5f else 10.5f, Color.parseColor("#DC2626"), bold = true, align = Paint.Align.CENTER)
         val dtPaint = textPaint(7.5f, Color.parseColor("#991B1B"), bold = true, align = Paint.Align.CENTER)
         canvas.drawText(titleEn, 0f, -6f, enPaint)
         canvas.drawText(titleAr, 0f, 8f, arPaint)
@@ -235,7 +238,8 @@ object PdfShareGenerator {
         shop: ShopSettingsEntity,
         order: OrderEntity,
         abayas: List<BespokeAbayaItem>,
-        tab: DocPrintTab
+        tab: DocPrintTab,
+        hidePrivateDetails: Boolean = false
     ): File {
         val doc = PdfDocument()
         val cursor = PdfPageCursor(doc)
@@ -244,21 +248,21 @@ object PdfShareGenerator {
         when (tab) {
             DocPrintTab.ALL -> {
                 renderCustomerCopy(cursor, logo, shop, order, abayas)
-                renderCuttingGatePass(cursor, logo, shop, order, abayas)
+                renderCuttingGatePass(cursor, logo, shop, order, abayas, hidePrivateDetails)
                 renderDeliverySlip(cursor, logo, shop, order, abayas)
             }
             DocPrintTab.CUSTOMER -> renderCustomerCopy(cursor, logo, shop, order, abayas)
-            DocPrintTab.KOT -> renderCuttingGatePass(cursor, logo, shop, order, abayas)
+            DocPrintTab.KOT -> renderCuttingGatePass(cursor, logo, shop, order, abayas, hidePrivateDetails)
             DocPrintTab.DELIVERY -> renderDeliverySlip(cursor, logo, shop, order, abayas)
         }
         cursor.finishCurrent()
 
         val safeInv = safeFilePart(order.invoiceNo)
         val prefix = when (tab) {
-            DocPrintTab.CUSTOMER -> "KIFAF_Invoice"
-            DocPrintTab.KOT -> "KIFAF_CuttingMaster"
-            DocPrintTab.DELIVERY -> "KIFAF_DeliverySlip"
-            DocPrintTab.ALL -> "KIFAF_OrderPack"
+            DocPrintTab.CUSTOMER -> "AL_KAFFAF_CLOAKS_Invoice"
+            DocPrintTab.KOT -> "AL_KAFFAF_CLOAKS_CuttingMaster"
+            DocPrintTab.DELIVERY -> "AL_KAFFAF_CLOAKS_DeliverySlip"
+            DocPrintTab.ALL -> "AL_KAFFAF_CLOAKS_OrderPack"
         }
         val file = File(sharedPdfDir(appContext), "${prefix}_$safeInv.pdf")
         FileOutputStream(file).use { out ->
@@ -281,7 +285,7 @@ object PdfShareGenerator {
         renderPosReceipt(cursor, logo, shop, sale, items)
         cursor.finishCurrent()
 
-        val file = File(sharedPdfDir(appContext), "KIFAF_Receipt_${safeFilePart(sale.receiptNo)}.pdf")
+        val file = File(sharedPdfDir(appContext), "AL_KAFFAF_CLOAKS_Receipt_${safeFilePart(sale.receiptNo)}.pdf")
         FileOutputStream(file).use { out ->
             doc.writeTo(out)
         }
@@ -295,19 +299,27 @@ object PdfShareGenerator {
         shop: ShopSettingsEntity,
         order: OrderEntity,
         abayas: List<BespokeAbayaItem>,
-        tab: DocPrintTab
+        tab: DocPrintTab,
+        hidePrivateDetails: Boolean = false
     ) {
         val appContext = context.applicationContext
         CoroutineScope(Dispatchers.IO).launch {
-            val result = runCatching { buildBespokePdfFile(appContext, shop, order, abayas, tab) }
+            val result = runCatching { buildBespokePdfFile(appContext, shop, order, abayas, tab, hidePrivateDetails) }
             withContext(Dispatchers.Main) {
                 result.onSuccess { pdfFile ->
                     val caption = if (tab == DocPrintTab.KOT) {
-                        "✂️ *${shop.name} — Cutting Master Gate Pass*\n" +
-                            "Ticket: #${order.invoiceNo}\n" +
-                            "Customer: ${order.customerName}\n" +
-                            "Due Date: ${order.deliveryDate}\n" +
-                            "Pieces: ${abayas.size}"
+                        if (hidePrivateDetails) {
+                            "✂️ *${shop.name} — Tailor Workshop Gate Pass*\n" +
+                                "Ticket: #${order.invoiceNo}\n" +
+                                "Tailor Due: ${DueDateUtils.tailorDueDateIso(order.deliveryDate)}\n" +
+                                "Assigned Pieces: ${abayas.size}"
+                        } else {
+                            "✂️ *${shop.name} — Cutting Master Gate Pass*\n" +
+                                "Ticket: #${order.invoiceNo}\n" +
+                                "Customer: ${order.customerName}\n" +
+                                "Tailor Due: ${DueDateUtils.tailorDueDateIso(order.deliveryDate)}\n" +
+                                "Pieces: ${abayas.size}"
+                        }
                     } else {
                         AtelierPrintManager.buildBespokeWhatsAppMessage(shop, order)
                     }
@@ -328,11 +340,12 @@ object PdfShareGenerator {
         shop: ShopSettingsEntity,
         order: OrderEntity,
         abayas: List<BespokeAbayaItem>,
-        tab: DocPrintTab
+        tab: DocPrintTab,
+        hidePrivateDetails: Boolean = false
     ) {
         val appContext = context.applicationContext
         CoroutineScope(Dispatchers.IO).launch {
-            val result = runCatching { buildBespokePdfFile(appContext, shop, order, abayas, tab) }
+            val result = runCatching { buildBespokePdfFile(appContext, shop, order, abayas, tab, hidePrivateDetails) }
             withContext(Dispatchers.Main) {
                 result.onSuccess { pdfFile ->
                     launchPdfViewer(context, pdfFile, "Open Invoice #${order.invoiceNo} PDF")
@@ -567,7 +580,7 @@ object PdfShareGenerator {
     ) {
         cursor.startNewPage()
         drawShopHeader(cursor, logo, shop, "CUSTOMER COPY — UAE 5% TAX INVOICE")
-        val isRefunded = order.status == OrderStatus.REFUNDED
+        val isRefunded = OrderStatus.isClosedOut(order.status)
         val isPaid = !isRefunded && (order.balanceDue <= 0.0 || order.status == OrderStatus.DELIVERED)
 
         val c = cursor.canvas
@@ -655,22 +668,33 @@ object PdfShareGenerator {
         ) + 4f
         cursor.y += drawDirhamRightAligned(totCanvas, "Advance Paid: ", order.advancePaid, rightEdge, cursor.y, normalTot) + 4f
         val balPaintPdf = textPaint(13f, Color.parseColor(if (isPaid) "#047857" else "#DC2626"), bold = true)
+        val isCancelled = OrderStatus.isCancelled(order.status)
         val balSuffix = when {
-            isRefunded -> " (REFUNDED)"
+            isCancelled -> " (CANCELLED)"
+            isRefunded -> " (CANCELLED & REFUNDED)"
             isPaid -> " (FULLY PAID)"
             else -> ""
         }
         val balVal = if (isRefunded || isPaid) 0.0 else order.balanceDue
         cursor.y += drawDirhamRightAligned(totCanvas, "Balance Due: ", balVal, rightEdge, cursor.y, balPaintPdf, suffix = balSuffix) + 12f
 
-        if (isRefunded) {
+        if (isCancelled) {
             drawPaidSeal(
                 totCanvas,
                 AtelierPrintManager.formatDateTime(order.refundedDateIso ?: order.dateIso, order.createdAtMillis),
-                MARGIN + 100f,
+                MARGIN + 110f,
                 cursor.y - 45f,
-                titleEn = "REFUNDED",
-                titleAr = "تم الاسترجاع"
+                titleEn = "CANCELLED",
+                titleAr = "ملغي"
+            )
+        } else if (isRefunded) {
+            drawPaidSeal(
+                totCanvas,
+                AtelierPrintManager.formatDateTime(order.refundedDateIso ?: order.dateIso, order.createdAtMillis),
+                MARGIN + 115f,
+                cursor.y - 45f,
+                titleEn = "CANCELLED & REFUNDED",
+                titleAr = "ملغي ومسترد"
             )
         } else if (isPaid) {
             drawPaidSeal(
@@ -730,7 +754,8 @@ object PdfShareGenerator {
         logo: Bitmap?,
         shop: ShopSettingsEntity,
         order: OrderEntity,
-        abayas: List<BespokeAbayaItem>
+        abayas: List<BespokeAbayaItem>,
+        hidePrivateDetails: Boolean = false
     ) {
         cursor.startNewPage()
         fun drawKotHeader() {
@@ -779,7 +804,11 @@ object PdfShareGenerator {
             c.drawRoundRect(RectF(MARGIN, cursor.y, PAGE_W - MARGIN, cursor.y + 24f), 5f, 5f, barPaint)
             drawMultilineText(
                 c,
-                "Customer: ${order.customerName} (${order.mobile}) • Total Pieces: ${abayas.size}",
+                if (hidePrivateDetails) {
+                    "Assigned Pieces: ${abayas.size} • Tailor Workshop Copy (No Prices / No Phone)"
+                } else {
+                    "Customer: ${order.customerName} (${order.mobile}) • Total Pieces: ${abayas.size}"
+                },
                 MARGIN + 10f,
                 cursor.y + 6f,
                 (CONTENT_W - 20f).toInt(),
@@ -877,19 +906,25 @@ object PdfShareGenerator {
                 textPaint(10.5f, Color.parseColor("#0F172A"), bold = true)
             )
             val wagePaint = textPaint(10.5f, Color.parseColor("#0F172A"), bold = true)
-            val wageAmt = "${ab.tailorPieceRate.toInt()}"
-            val wagePrefix = "${ab.assignedTailor} | Wage: "
             val rightWageX = PAGE_W - MARGIN - 14f
-            val wageAmtW = wagePaint.measureText(wageAmt)
-            val wageSymSize = wagePaint.textSize * 0.90f
-            val wageGap = wageSymSize * 0.28f
-            val wagePrefixW = wagePaint.measureText(wagePrefix)
-            val wageAmtX = rightWageX - wageAmtW
-            val wageSymX = wageAmtX - wageGap - wageSymSize
-            val wageBaseY = cy + 5f - wagePaint.ascent()
-            c.drawText(wagePrefix, wageSymX - wagePrefixW, wageBaseY, wagePaint)
-            UaeDirhamSymbol.drawOnCanvas(c, wageSymX, cy + 5f + wagePaint.textSize * 0.10f, wageSymSize, Color.parseColor("#0F172A"))
-            c.drawText(wageAmt, wageAmtX, wageBaseY, wagePaint)
+            if (hidePrivateDetails) {
+                val tTxt = ab.assignedTailor.ifBlank { "Tailor" }
+                val tw = wagePaint.measureText(tTxt)
+                c.drawText(tTxt, rightWageX - tw, cy + 5f - wagePaint.ascent(), wagePaint)
+            } else {
+                val wageAmt = "${ab.tailorPieceRate.toInt()}"
+                val wagePrefix = "${ab.assignedTailor} | Wage: "
+                val wageAmtW = wagePaint.measureText(wageAmt)
+                val wageSymSize = wagePaint.textSize * 0.90f
+                val wageGap = wageSymSize * 0.28f
+                val wagePrefixW = wagePaint.measureText(wagePrefix)
+                val wageAmtX = rightWageX - wageAmtW
+                val wageSymX = wageAmtX - wageGap - wageSymSize
+                val wageBaseY = cy + 5f - wagePaint.ascent()
+                c.drawText(wagePrefix, wageSymX - wagePrefixW, wageBaseY, wagePaint)
+                UaeDirhamSymbol.drawOnCanvas(c, wageSymX, cy + 5f + wagePaint.textSize * 0.10f, wageSymSize, Color.parseColor("#0F172A"))
+                c.drawText(wageAmt, wageAmtX, wageBaseY, wagePaint)
+            }
             cy += 28f
 
             // Exact 9-Column UAE Measurement Grid (1-8 + Blank Box)
@@ -986,7 +1021,7 @@ object PdfShareGenerator {
     ) {
         cursor.startNewPage()
         drawShopHeader(cursor, logo, shop, "DELIVERY TIME SLIP • إيصال التسليم")
-        val isRefunded = order.status == OrderStatus.REFUNDED
+        val isRefunded = OrderStatus.isClosedOut(order.status)
         val isPaid = !isRefunded && (order.balanceDue <= 0.0 || order.status == OrderStatus.DELIVERED)
         val c = cursor.canvas
 
@@ -1038,6 +1073,7 @@ object PdfShareGenerator {
         by += 10f
         val balPaint = textPaint(14f, strokeColor, bold = true)
         drawMultilineText(c, "BALANCE TO COLLECT:", MARGIN + 14f, by, 240, balPaint)
+        val isCancelled = OrderStatus.isCancelled(order.status)
         drawDirhamRightAligned(
             c,
             "",
@@ -1046,7 +1082,8 @@ object PdfShareGenerator {
             by,
             balPaint,
             suffix = when {
-                isRefunded -> " (REFUNDED)"
+                isCancelled -> " (CANCELLED)"
+                isRefunded -> " (CANCELLED & REFUNDED)"
                 isPaid -> " (PAID)"
                 else -> ""
             }
@@ -1062,14 +1099,23 @@ object PdfShareGenerator {
         drawMultilineText(c, "Customer Signature / توقيع العميل", MARGIN, cursor.y + 6f, (CONTENT_W * 0.42f).toInt(), textPaint(10f), Layout.Alignment.ALIGN_CENTER)
         drawMultilineText(c, "Staff Signature / توقيع الموظف", PAGE_W - MARGIN - CONTENT_W * 0.42f, cursor.y + 6f, (CONTENT_W * 0.42f).toInt(), textPaint(10f), Layout.Alignment.ALIGN_CENTER)
 
-        if (isRefunded) {
+        if (isCancelled) {
             drawPaidSeal(
                 c,
                 AtelierPrintManager.formatDateTime(order.refundedDateIso ?: order.dateIso, order.createdAtMillis),
-                PAGE_W - MARGIN - 95f,
+                PAGE_W - MARGIN - 105f,
                 cursor.y - 60f,
-                titleEn = "REFUNDED",
-                titleAr = "تم الاسترجاع"
+                titleEn = "CANCELLED",
+                titleAr = "ملغي"
+            )
+        } else if (isRefunded) {
+            drawPaidSeal(
+                c,
+                AtelierPrintManager.formatDateTime(order.refundedDateIso ?: order.dateIso, order.createdAtMillis),
+                PAGE_W - MARGIN - 115f,
+                cursor.y - 60f,
+                titleEn = "CANCELLED & REFUNDED",
+                titleAr = "ملغي ومسترد"
             )
         } else if (isPaid) {
             drawPaidSeal(
@@ -1127,7 +1173,13 @@ object PdfShareGenerator {
         items: List<RetailCartItem>
     ) {
         cursor.startNewPage()
-        drawShopHeader(cursor, logo, shop, "SIMPLIFIED TAX INVOICE")
+        val isHeaderRefunded = sale.status.equals("Refunded", ignoreCase = true)
+        drawShopHeader(
+            cursor,
+            logo,
+            shop,
+            if (isHeaderRefunded) "SIMPLIFIED TAX INVOICE [CANCELLED & REFUNDED]" else "SIMPLIFIED TAX INVOICE"
+        )
         val c = cursor.canvas
         val infoPaint = textPaint(11f, Color.parseColor("#0F172A"))
         cursor.y += drawMultilineText(
@@ -1183,12 +1235,22 @@ object PdfShareGenerator {
         val isSaleRefunded = sale.status.equals("Refunded", ignoreCase = true)
         cursor.y += drawDirhamRightAligned(
             rc,
-            if (isSaleRefunded) "TOTAL (REFUNDED): " else "TOTAL (INCL. 5% VAT): ",
+            if (isSaleRefunded) "TOTAL (CANCELLED & REFUNDED): " else "TOTAL (INCL. 5% VAT): ",
             sale.grossTotal,
             rcRightEdge,
             cursor.y,
             textPaint(14f, Color.parseColor(if (isSaleRefunded) "#DC2626" else "#047857"), bold = true)
         ) + 14f
+        if (isSaleRefunded) {
+            drawPaidSeal(
+                rc,
+                AtelierPrintManager.formatDateTime(sale.refundedDateIso ?: sale.dateIso, sale.createdAtMillis),
+                MARGIN + 115f,
+                cursor.y - 36f,
+                titleEn = "CANCELLED & REFUNDED",
+                titleAr = "ملغي ومسترد"
+            )
+        }
         cursor.y += drawMultilineText(
             rc,
             "Thank you for visiting ${shop.name}!",

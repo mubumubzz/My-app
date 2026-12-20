@@ -6,8 +6,8 @@ import androidx.room.PrimaryKey
 @Entity(tableName = "shop_settings")
 data class ShopSettingsEntity(
     @PrimaryKey val id: Int = 1,
-    val name: String = "KIFAF COUTURE",
-    val nameAr: String = "كفاف كوتور",
+    val name: String = DEFAULT_SHOP_NAME,
+    val nameAr: String = DEFAULT_SHOP_NAME_AR,
     val trn: String = "100482910400003",
     val phone: String = "+971 50 123 4567",
     val address: String = "Villa 14, Al Wasl Road, Jumeirah, Dubai, UAE",
@@ -23,6 +23,21 @@ data class ShopSettingsEntity(
         website.trim().takeIf { it.isNotEmpty() },
         socialMedia.trim().takeIf { it.isNotEmpty() }
     ).joinToString("  |  ")
+
+    companion object {
+        const val DEFAULT_SHOP_NAME = "AL KAFFAF CLOAKS"
+        const val DEFAULT_SHOP_NAME_AR = "الكفاف للعباءات"
+
+        fun isLegacyDefaultName(value: String): Boolean {
+            val clean = value.trim().lowercase()
+            return clean.isEmpty() || clean == "kifaf couture" || clean == "kifaf couture atelier"
+        }
+
+        fun isLegacyDefaultNameAr(value: String): Boolean {
+            val clean = value.trim()
+            return clean.isEmpty() || clean == "كفاف كوتور" || clean == "كفاف للأزياء الراقية"
+        }
+    }
 }
 
 @Entity(tableName = "staff")

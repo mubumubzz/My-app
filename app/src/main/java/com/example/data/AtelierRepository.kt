@@ -110,8 +110,19 @@ class AtelierRepository(
     }
 
     suspend fun ensureSeeded() = withContext(Dispatchers.IO) {
-        if (dao.getShopSettings() == null) {
+        val existingShop = dao.getShopSettings()
+        if (existingShop == null) {
             dao.upsertShopSettings(ShopSettingsEntity())
+        } else if (
+            ShopSettingsEntity.isLegacyDefaultName(existingShop.name) ||
+            ShopSettingsEntity.isLegacyDefaultNameAr(existingShop.nameAr)
+        ) {
+            val migrated = existingShop.copy(
+                name = if (ShopSettingsEntity.isLegacyDefaultName(existingShop.name)) ShopSettingsEntity.DEFAULT_SHOP_NAME else existingShop.name,
+                nameAr = if (ShopSettingsEntity.isLegacyDefaultNameAr(existingShop.nameAr)) ShopSettingsEntity.DEFAULT_SHOP_NAME_AR else existingShop.nameAr
+            )
+            dao.upsertShopSettings(migrated)
+            CloudEntityMetaStore.markShopSettingsUpdated(context, System.currentTimeMillis())
         }
         if (dao.getStaffOnce().isEmpty()) {
             dao.upsertAllStaff(
@@ -856,6 +867,42 @@ class AtelierRepository(
         updated
     }
 
+    suspend fun cancelBespokeOrder(
+        order: OrderEntity,
+        refundAmount: Double,
+        reason: String,
+        approvedBy: String,
+        cancelledDateIso: String,
+        webhookUrl: String
+    ): OrderEntity = withContext(Dispatchers.IO) {
+        val fullReason = buildString {
+            append("CANCELLED")
+            val cleanReason = reason.trim()
+            if (cleanReason.isNotEmpty()) append(" • $cleanReason")
+            append(" • Approved by ${approvedBy.trim().ifEmpty { "Owner" }}")
+        }
+        val updated = order.copy(
+            status = OrderStatus.CANCELLED,
+            balanceDue = 0.0,
+            refundAmount = refundAmount.coerceAtLeast(0.0),
+            refundReason = fullReason,
+            refundedDateIso = cancelledDateIso
+        )
+        dao.upsertOrder(updated)
+        cloudSync.pushPayloadDetailed(
+            webhookUrl,
+            mapOf(
+                "type" to "ORDER_REFUNDED",
+                "invoiceNo" to updated.invoiceNo,
+                "status" to OrderStatus.CANCELLED,
+                "refundAmount" to String.format(Locale.US, "%.2f", updated.refundAmount),
+                "refundReason" to fullReason,
+                "refundedDate" to cancelledDateIso
+            )
+        )
+        updated
+    }
+
     suspend fun deleteBespokeOrder(order: OrderEntity, webhookUrl: String) = withContext(Dispatchers.IO) {
         dao.deleteOrderByInvoiceNo(order.invoiceNo)
         ResurrectedBillStore.clear(context, order.invoiceNo)
@@ -890,6 +937,7 @@ class AtelierRepository(
                 clean.equals("Ready Pickup", ignoreCase = true) -> 3
             clean.equals(OrderStatus.DELIVERED, ignoreCase = true) -> 4
             clean.equals(OrderStatus.REFUNDED, ignoreCase = true) -> 5
+            clean.equals(OrderStatus.CANCELLED, ignoreCase = true) -> 6
             else -> 0
         }
     }
@@ -1227,7 +1275,7 @@ class AtelierRepository(
                     val useCloudStatus = statusRank(c.status) > statusRank(ex.status)
                     val mergedStatus = if (useCloudStatus) c.status else ex.status
                     val isDelivered = mergedStatus == OrderStatus.DELIVERED
-                    val isRefunded = mergedStatus == OrderStatus.REFUNDED
+                    val isRefunded = OrderStatus.isClosedOut(mergedStatus)
                     val existingAbayas = parseAbayas(ex.abayasJson)
                     val hydratedAbayas = hydrateExistingAbayas(ex.invoiceNo, existingAbayas, c)
                     val mergedAbayasJson = if (hydratedAbayas != null) {
@@ -1376,12 +1424,12 @@ class AtelierRepository(
                         }
                     } else if (statusRank(localOrder.status) > statusRank(cloudOrder.status)) {
                         val pushRes = when (localOrder.status) {
-                            OrderStatus.REFUNDED -> cloudSync.pushPayloadDetailed(
+                            OrderStatus.REFUNDED, OrderStatus.CANCELLED -> cloudSync.pushPayloadDetailed(
                                 webhookUrl,
                                 mapOf(
                                     "type" to "ORDER_REFUNDED",
                                     "invoiceNo" to localOrder.invoiceNo,
-                                    "status" to OrderStatus.REFUNDED,
+                                    "status" to localOrder.status,
                                     "refundAmount" to String.format(Locale.US, "%.2f", localOrder.refundAmount),
                                     "refundReason" to (localOrder.refundReason ?: ""),
                                     "refundedDate" to (localOrder.refundedDateIso ?: "")
@@ -1674,9 +1722,19 @@ class AtelierRepository(
                 val localTs = CloudEntityMetaStore.getShopSettingsUpdatedAt(context)
                 val maxOrderNum = maxOf(curShop.nextOrderNumber, remoteShop.nextOrderNumber)
                 val mergedShop = if (remoteShop.updatedAtMillis > localTs && remoteShop.name.isNotBlank()) {
+                    val safeName = if (ShopSettingsEntity.isLegacyDefaultName(remoteShop.name)) {
+                        curShop.name.ifBlank { ShopSettingsEntity.DEFAULT_SHOP_NAME }
+                    } else {
+                        remoteShop.name
+                    }
+                    val safeNameAr = if (ShopSettingsEntity.isLegacyDefaultNameAr(remoteShop.nameAr)) {
+                        curShop.nameAr.ifBlank { ShopSettingsEntity.DEFAULT_SHOP_NAME_AR }
+                    } else {
+                        remoteShop.nameAr
+                    }
                     curShop.copy(
-                        name = remoteShop.name.ifBlank { curShop.name },
-                        nameAr = remoteShop.nameAr.ifBlank { curShop.nameAr },
+                        name = safeName,
+                        nameAr = safeNameAr,
                         trn = remoteShop.trn.ifBlank { curShop.trn },
                         phone = remoteShop.phone.ifBlank { curShop.phone },
                         address = remoteShop.address.ifBlank { curShop.address },

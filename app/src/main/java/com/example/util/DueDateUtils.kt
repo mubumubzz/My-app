@@ -1013,7 +1013,7 @@ object PaymentBreakdownCalculator {
         }
 
         orders.forEach { o ->
-            if (o.status == OrderStatus.REFUNDED) {
+            if (OrderStatus.isClosedOut(o.status)) {
                 if (matches(o.refundedDateIso ?: o.dateIso, o.createdAtMillis)) {
                     refunds += o.refundAmount
                 }
@@ -1202,7 +1202,7 @@ object DueDateUtils {
         evaluateOrderDue(order, forTailor = true)
 
     fun evaluateOrderDue(order: OrderEntity, forTailor: Boolean = false): OrderDueInfo? {
-        if (order.status == OrderStatus.DELIVERED || order.status == OrderStatus.REFUNDED) {
+        if (order.status == OrderStatus.DELIVERED || OrderStatus.isClosedOut(order.status)) {
             return null
         }
         val days = (if (forTailor) daysUntilTailorDue(order.deliveryDate) else daysUntilDelivery(order.deliveryDate))
@@ -1242,7 +1242,7 @@ object DueDateUtils {
         val weekMillis = 7L * 86_400_000L
         return orders
             .asSequence()
-            .filter { it.status != OrderStatus.DELIVERED && it.status != OrderStatus.REFUNDED }
+            .filter { it.status != OrderStatus.DELIVERED && !OrderStatus.isClosedOut(it.status) }
             .mapNotNull { order ->
                 val dueMs = parseDeliveryDateMillis(order.deliveryDate)
                 val daysPastDue = if (dueMs != null) {
@@ -1285,7 +1285,7 @@ object DueDateUtils {
         orders: List<OrderEntity>,
         forTailor: Boolean = false
     ): OrderProgressStats {
-        val active = orders.filter { it.status != OrderStatus.REFUNDED }
+        val active = orders.filter { !OrderStatus.isClosedOut(it.status) }
         val completed = active.count { it.status == OrderStatus.DELIVERED }
         val pending = active.count { it.status != OrderStatus.DELIVERED }
         val inCutting = active.count { it.status == OrderStatus.IN_CUTTING }

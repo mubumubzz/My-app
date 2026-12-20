@@ -374,10 +374,10 @@ object FullBackupManager {
         val root = JSONObject(rawJson)
         val hasCoreSection = root.has("shop") || root.has("orders") ||
             root.has("products") || root.has("retailSales")
-        require(hasCoreSection) { "This file is not a valid KIFAF Couture backup." }
+        require(hasCoreSection) { "This file is not a valid AL KAFFAF CLOAKS backup." }
 
         val shopObj = root.optJSONObject("shop")
-        val shopName = shopObj?.optString("name")?.takeIf { it.isNotBlank() } ?: "KIFAF COUTURE"
+        val shopName = shopObj?.optString("name")?.takeIf { it.isNotBlank() } ?: "AL KAFFAF CLOAKS"
         val exportedAt = root.optString("exportedAt").ifBlank { "Saved Backup" }
         BackupSummary(
             shopName = shopName,

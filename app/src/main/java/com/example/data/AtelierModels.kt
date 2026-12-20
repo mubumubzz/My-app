@@ -265,4 +265,24 @@ object OrderStatus {
     const val READY_FOR_DISPATCH = "Ready for Dispatch"
     const val DELIVERED = "Delivered"
     const val REFUNDED = "Refunded"
+    const val CANCELLED = "Cancelled"
+
+    fun isCancelled(status: String?): Boolean =
+        status.orEmpty().trim().equals(CANCELLED, ignoreCase = true)
+
+    fun isRefunded(status: String?): Boolean =
+        status.orEmpty().trim().equals(REFUNDED, ignoreCase = true)
+
+    fun isClosedOut(status: String?): Boolean =
+        isRefunded(status) || isCancelled(status)
 }
+
+data class OrderCancelRequest(
+    val id: String,
+    val invoiceNo: String,
+    val requestedBy: String,
+    val reason: String,
+    val refundAmount: Double,
+    val createdAtMillis: Long,
+    val dateIso: String
+)

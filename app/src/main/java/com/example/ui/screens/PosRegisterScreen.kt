@@ -941,6 +941,10 @@ fun PosReceiptDialog(
                         Text(shop.name, fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Black, fontSize = 15.sp)
                         Text(shop.nameAr, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                         Text("${shop.address} | TRN: ${shop.trn}", fontSize = 10.sp, textAlign = TextAlign.Center, color = MutedSlate)
+                        val onlineLine = shop.onlineLine()
+                        if (onlineLine.isNotEmpty()) {
+                            Text(onlineLine, fontSize = 9.5.sp, textAlign = TextAlign.Center, color = MutedSlate)
+                        }
                         Spacer(modifier = Modifier.height(4.dp))
                         Text("SIMPLIFIED TAX INVOICE", fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Black, fontSize = 11.sp)
                     }

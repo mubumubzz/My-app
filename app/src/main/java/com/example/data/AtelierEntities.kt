@@ -15,8 +15,15 @@ data class ShopSettingsEntity(
     val webhookUrl: String = DEFAULT_WEBHOOK_URL,
     val tailorPointer: Int = 0,
     val activeStaffId: String = "st1",
-    val nextOrderNumber: Int = 1
-)
+    val nextOrderNumber: Int = 1,
+    val website: String = "",
+    val socialMedia: String = ""
+) {
+    fun onlineLine(): String = listOfNotNull(
+        website.trim().takeIf { it.isNotEmpty() },
+        socialMedia.trim().takeIf { it.isNotEmpty() }
+    ).joinToString("  |  ")
+}
 
 @Entity(tableName = "staff")
 data class StaffEntity(

@@ -2127,7 +2127,7 @@ fun SettingsScreen(
     onToggleTheme: (Boolean) -> Unit = {},
     onToggleBgMonitor: (Boolean) -> Unit = {},
     onTestNotification: () -> Unit = {},
-    onSaveShop: (name: String, nameAr: String, trn: String, phone: String, address: String, webhook: String, nextOrderNumber: String) -> Unit,
+    onSaveShop: (name: String, nameAr: String, trn: String, phone: String, address: String, webhook: String, nextOrderNumber: String, website: String, socialMedia: String) -> Unit,
     onSyncNow: () -> Unit,
     onUploadLogo: (android.net.Uri) -> Unit,
     onRemoveLogo: () -> Unit,
@@ -2149,6 +2149,8 @@ fun SettingsScreen(
     var trn by remember(shop.trn) { mutableStateOf(shop.trn) }
     var phone by remember(shop.phone) { mutableStateOf(shop.phone) }
     var address by remember(shop.address) { mutableStateOf(shop.address) }
+    var website by remember(shop.website) { mutableStateOf(shop.website) }
+    var socialMedia by remember(shop.socialMedia) { mutableStateOf(shop.socialMedia) }
     var webhook by remember(shop.webhookUrl) { mutableStateOf(shop.webhookUrl) }
     var nextOrderNumInput by remember(shop.nextOrderNumber) { mutableStateOf(shop.nextOrderNumber.toString()) }
 
@@ -2445,6 +2447,24 @@ fun SettingsScreen(
                     OutlinedTextField(value = phone, onValueChange = { phone = it }, label = { Text("Phone") }, singleLine = true, modifier = Modifier.weight(1f))
                 }
                 OutlinedTextField(value = address, onValueChange = { address = it }, label = { Text("Address") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = website,
+                        onValueChange = { website = it },
+                        label = { Text("Website") },
+                        placeholder = { Text("www.kifafcouture.com") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f).testTag("settings_website_input")
+                    )
+                    OutlinedTextField(
+                        value = socialMedia,
+                        onValueChange = { socialMedia = it },
+                        label = { Text("Social Media") },
+                        placeholder = { Text("@kifafcouture") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f).testTag("settings_social_input")
+                    )
+                }
                 OutlinedTextField(
                     value = nextOrderNumInput,
                     onValueChange = { v -> nextOrderNumInput = v.filter { it.isDigit() }.take(7) },
@@ -2492,8 +2512,8 @@ fun SettingsScreen(
                             }
                             Button(
                                 onClick = {
-                                    if (webhook != shop.webhookUrl || nextOrderNumInput != shop.nextOrderNumber.toString()) {
-                                        onSaveShop(name, nameAr, trn, phone, address, webhook, nextOrderNumInput)
+                                    if (webhook != shop.webhookUrl || nextOrderNumInput != shop.nextOrderNumber.toString() || website != shop.website || socialMedia != shop.socialMedia) {
+                                        onSaveShop(name, nameAr, trn, phone, address, webhook, nextOrderNumInput, website, socialMedia)
                                     } else {
                                         onSyncNow()
                                     }
@@ -2596,7 +2616,7 @@ fun SettingsScreen(
                 }
 
                 Button(
-                    onClick = { onSaveShop(name, nameAr, trn, phone, address, webhook, nextOrderNumInput) },
+                    onClick = { onSaveShop(name, nameAr, trn, phone, address, webhook, nextOrderNumInput, website, socialMedia) },
                     modifier = Modifier.fillMaxWidth().height(46.dp).testTag("save_shop_settings_btn"),
                     colors = ButtonDefaults.buttonColors(containerColor = AtelierBlue, contentColor = PureWhite)
                 ) {

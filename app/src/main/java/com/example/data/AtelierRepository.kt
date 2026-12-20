@@ -248,6 +248,8 @@ class AtelierRepository(
         "phone" to settings.phone,
         "address" to settings.address,
         "nextOrderNumber" to settings.nextOrderNumber,
+        "website" to settings.website,
+        "socialMedia" to settings.socialMedia,
         "updatedAtMillis" to updatedAtMillis,
         "date" to AtelierPrintManager.currentIsoTimestamp()
     )
@@ -782,6 +784,17 @@ class AtelierRepository(
                 "status" to newStatus
             )
         )
+    }
+
+    suspend fun updateOrderAbayas(
+        order: OrderEntity,
+        updatedAbayas: List<BespokeAbayaItem>,
+        webhookUrl: String
+    ): OrderEntity = withContext(Dispatchers.IO) {
+        val updated = order.copy(abayasJson = serializeAbayas(updatedAbayas))
+        dao.upsertOrder(updated)
+        cloudSync.pushPayloadDetailed(webhookUrl, buildBespokeOrderPayload(updated, updatedAbayas))
+        updated
     }
 
     suspend fun settleAndDeliverOrder(
@@ -1667,6 +1680,8 @@ class AtelierRepository(
                         trn = remoteShop.trn.ifBlank { curShop.trn },
                         phone = remoteShop.phone.ifBlank { curShop.phone },
                         address = remoteShop.address.ifBlank { curShop.address },
+                        website = remoteShop.website,
+                        socialMedia = remoteShop.socialMedia,
                         nextOrderNumber = maxOrderNum
                     )
                 } else {

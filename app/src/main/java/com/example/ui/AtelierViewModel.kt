@@ -473,20 +473,74 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
         }
         viewModelScope.launch {
             orders.collect { list ->
-                val urgent = DueDateUtils.computeOrderProgressStats(list).urgentTwoDayOrders
-                var newlyNotified = 0
-                urgent.forEach { info ->
-                    val key = "${info.order.invoiceNo}_${info.daysRemaining}"
-                    if (alertedDueInvoiceIds.add(key) &&
-                        BackgroundAlertEngine.markDueNotifiedToday(getApplication(), info.order.invoiceNo, info.daysRemaining)
-                    ) {
-                        KotNotificationHelper.showDueDateNotification(getApplication(), info)
-                        newlyNotified++
+                val staff = activeStaff.value
+                val myRole = staff?.role.orEmpty()
+                val myName = staff?.name.orEmpty()
+
+                if (myRole != "tailor") {
+                    val urgent = DueDateUtils.computeOrderProgressStats(list).urgentTwoDayOrders
+                    var newlyNotified = 0
+                    urgent.forEach { info ->
+                        val key = "${info.order.invoiceNo}_${info.daysRemaining}"
+                        if (alertedDueInvoiceIds.add(key) &&
+                            BackgroundAlertEngine.markDueNotifiedToday(getApplication(), info.order.invoiceNo, info.daysRemaining)
+                        ) {
+                            KotNotificationHelper.showDueDateNotification(getApplication(), info)
+                            newlyNotified++
+                        }
+                    }
+                    if (newlyNotified > 0 && urgent.isNotEmpty()) {
+                        val first = urgent.first()
+                        emitToast("Due Date Alert: #${first.order.invoiceNo} (${first.order.customerName}) — ${first.badgeText}")
                     }
                 }
-                if (newlyNotified > 0 && urgent.isNotEmpty()) {
-                    val first = urgent.first()
-                    emitToast("Due Date Alert: #${first.order.invoiceNo} (${first.order.customerName}) — ${first.badgeText}")
+
+                // Automatic tailor due-date alerts (-2 days before customer delivery)
+                var newlyTailorNotified = 0
+                var firstTailorAlertText: String? = null
+                list.forEach { order ->
+                    val tailorDue = DueDateUtils.evaluateTailorOrderDue(order) ?: return@forEach
+                    if (tailorDue.daysRemaining > 0) return@forEach
+                    val assignedTailors = repo.parseAbayas(order.abayasJson)
+                        .map { it.assignedTailor.trim() }
+                        .filter { it.isNotBlank() }
+                        .distinct()
+                    assignedTailors.forEach { tailorName ->
+                        val isRelevant = myRole != "tailor" || BackgroundAlertEngine.matchesTailorName(tailorName, myName)
+                        if (isRelevant &&
+                            BackgroundAlertEngine.markTailorDueNotifiedToday(getApplication(), order.invoiceNo, tailorName)
+                        ) {
+                            KotNotificationHelper.showTailorDueDateNotification(getApplication(), tailorDue, tailorName)
+                            newlyTailorNotified++
+                            if (firstTailorAlertText == null) {
+                                firstTailorAlertText = "Tailor Due Alert: #${order.invoiceNo} ($tailorName) — ${tailorDue.formattedDueDate}"
+                            }
+                            if (shopSettings.value.webhookUrl.isNotBlank()) {
+                                val now = System.currentTimeMillis()
+                                val dayKey = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US).format(java.util.Date(now))
+                                val call = IntercomCallDto(
+                                    id = "TDUE-${order.invoiceNo.trim().uppercase()}-${BackgroundAlertEngine.normalizeTailorKey(tailorName).replace(" ", "_")}-$dayKey",
+                                    senderName = "Atelier Auto-Alert",
+                                    senderRole = "admin",
+                                    targetRole = "tailor",
+                                    targetName = tailorName,
+                                    message = "Due date reached for #${order.invoiceNo} (${tailorDue.formattedDueDate} • ${tailorDue.badgeText}). Please finish stitching & mark Ready.",
+                                    orderRef = order.invoiceNo,
+                                    audioB64 = "",
+                                    createdAtMillis = now,
+                                    dateIso = AtelierPrintManager.currentIsoTimestamp(),
+                                    isReply = false
+                                )
+                                BackgroundAlertEngine.markIntercomSeen(getApplication(), listOf(call.id))
+                                viewModelScope.launch {
+                                    repo.pushIntercomCall(shopSettings.value.webhookUrl, call)
+                                }
+                            }
+                        }
+                    }
+                }
+                if (newlyTailorNotified > 0 && firstTailorAlertText != null) {
+                    emitToast(firstTailorAlertText!!)
                 }
             }
         }
@@ -1678,6 +1732,54 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun reassignOrderTailors(
+        order: OrderEntity,
+        updatedAbayas: List<BespokeAbayaItem>,
+        notifyTailors: Boolean = true
+    ) {
+        viewModelScope.launch {
+            val previousAbayas = repo.parseAbayas(order.abayasJson)
+            val updatedOrder = repo.updateOrderAbayas(order, updatedAbayas, shopSettings.value.webhookUrl)
+            if (_docPrintOrder.value?.invoiceNo == order.invoiceNo) {
+                _docPrintOrder.value = updatedOrder
+            }
+            if (notifyTailors) {
+                val tailorDueText = DueDateUtils.formatTailorDueDate(order.deliveryDate)
+                val changedByTailor = mutableMapOf<String, MutableList<Int>>()
+                updatedAbayas.forEachIndexed { idx, item ->
+                    val prevTailor = previousAbayas.getOrNull(idx)?.assignedTailor.orEmpty().trim()
+                    val newTailor = item.assignedTailor.trim()
+                    if (newTailor.isNotBlank() && !newTailor.equals(prevTailor, ignoreCase = true)) {
+                        changedByTailor.getOrPut(newTailor) { mutableListOf() }.add(idx + 1)
+                    }
+                }
+                changedByTailor.forEach { (tailorName, pieces) ->
+                    val pieceLabel = pieces.joinToString(", ") { "#$it" }
+                    sendIntercomCall(
+                        targetRole = "tailor",
+                        targetName = tailorName,
+                        message = "Assigned Piece(s) $pieceLabel on Order #${order.invoiceNo} • Due: $tailorDueText",
+                        orderRef = order.invoiceNo
+                    )
+                }
+            }
+            emitToast("Tailor assignments saved for #${order.invoiceNo}!")
+        }
+    }
+
+    fun notifyTailorForOrder(order: OrderEntity, tailorName: String) {
+        val target = tailorName.trim().ifBlank { "Tailor" }
+        val tailorDue = DueDateUtils.evaluateTailorOrderDue(order)
+        val dueLabel = tailorDue?.formattedDueDate ?: DueDateUtils.formatTailorDueDate(order.deliveryDate)
+        val statusLabel = tailorDue?.badgeText ?: "Reminder"
+        sendIntercomCall(
+            targetRole = "tailor",
+            targetName = target,
+            message = "Reminder for #${order.invoiceNo}: Stitching Due $dueLabel ($statusLabel). Please finish & mark Ready.",
+            orderRef = order.invoiceNo
+        )
+    }
+
     fun openSettlementModal(order: OrderEntity) {
         if (order.balanceDue <= 0.0) {
             finalizeDelivery(order, 0.0, "Pre-settled")
@@ -2217,7 +2319,9 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
         phone: String,
         address: String,
         webhookUrl: String,
-        nextOrderNumberInput: String
+        nextOrderNumberInput: String,
+        website: String = "",
+        socialMedia: String = ""
     ) {
         viewModelScope.launch {
             val current = shopSettings.value
@@ -2232,7 +2336,9 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
                     phone = phone.trim(),
                     address = address.trim(),
                     webhookUrl = cleanWebhook,
-                    nextOrderNumber = parsedNext
+                    nextOrderNumber = parsedNext,
+                    website = website.trim(),
+                    socialMedia = socialMedia.trim()
                 )
             )
             val resolvedNext = DueDateUtils.formatFfInvoiceNo(computeNextOrderNumber(parsedNext, orders.value))

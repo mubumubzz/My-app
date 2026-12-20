@@ -823,6 +823,7 @@ function renderDigitalBillHtml_(data) {
     + '<div class="hdr">'
     + '<h1 style="margin:0;font-size:21px;font-weight:900;letter-spacing:.6px;">' + escHtml_(data.sh || 'KIFAF COUTURE') + '</h1>'
     + '<div style="font-size:12px;color:#475569;margin-top:3px;">' + (data.ph ? 'Tel: ' + escHtml_(data.ph) : '') + (data.trn ? ' | TRN: ' + escHtml_(data.trn) : '') + '</div>'
+    + ((data.ws || data.sm) ? '<div style="font-size:11.5px;color:#334155;margin-top:3px;font-weight:600;">' + [data.ws, data.sm].filter(Boolean).map(escHtml_).join(' &nbsp;|&nbsp; ') + '</div>' : '')
     + '<div class="badge">' + badge + ' #' + escHtml_(data.no || '-') + '</div>'
     + '</div>'
     + '<div class="meta">'
@@ -839,7 +840,7 @@ function renderDigitalBillHtml_(data) {
     + '<div class="row grand"><span>Total (Incl. 5% VAT)</span><span>' + dMoney_(data.gt || '0.00') + '</span></div>'
     + extraTotals
     + '</div>'
-    + '<div style="text-align:center;margin-top:14px;font-size:11px;color:#64748b;border-top:1px dashed #cbd5e1;padding-top:10px;">Official Digital Tax Invoice • ' + escHtml_(data.sh || 'KIFAF COUTURE') + '</div>'
+    + '<div style="text-align:center;margin-top:14px;font-size:11px;color:#64748b;border-top:1px dashed #cbd5e1;padding-top:10px;">Official Digital Tax Invoice • ' + escHtml_(data.sh || 'KIFAF COUTURE') + ((data.ws || data.sm) ? '<div style="margin-top:3px;color:#334155;">' + [data.ws, data.sm].filter(Boolean).map(escHtml_).join(' &nbsp;|&nbsp; ') + '</div>' : '') + '</div>'
     + '</div>'
     + '<div class="actions"><button class="btn" onclick="window.print()">Download / Print Bill PDF</button></div>'
     + '</body></html>';
@@ -875,6 +876,100 @@ function doGet(e) {
 
     if (params.bill) {
       var target = String(params.bill).trim().toUpperCase().replace(/^#/, '');
+      var liveShop = {};
+      readTableObjects(TABS.SETTINGS, function (r) {
+        if (String(r[0] || '') === 'shop_settings') {
+          try { liveShop = JSON.parse(String(r[1] || '{}')) || {}; } catch (err) {}
+        }
+        return null;
+      });
+      var shName = liveShop.name || 'KIFAF COUTURE';
+      var shPhone = liveShop.phone || '';
+      var shTrn = liveShop.trn || '';
+      var shWs = liveShop.website || '';
+      var shSm = liveShop.socialMedia || '';
+
+      // 1. Live lookup from Orders tab (always latest status/balance/items)
+      var ordSh = ensureTab(TABS.ORDERS);
+      var ordLast = ordSh.getLastRow();
+      if (ordLast > 1) {
+        var ordRows = ordSh.getRange(2, 1, ordLast - 1, HEADERS[TABS.ORDERS].length).getValues();
+        for (var oi = ordRows.length - 1; oi >= 0; oi--) {
+          var orow = ordRows[oi];
+          var oRef = String(orow[0] || '').trim().toUpperCase().replace(/^#/, '');
+          if (oRef && oRef === target) {
+            var oItems = [];
+            try {
+              var abArr = JSON.parse(String(orow[21] || '[]'));
+              if (Array.isArray(abArr)) {
+                oItems = abArr.map(function (x, idx) {
+                  return ['#' + (idx + 1) + ' ' + (x.modelNumber || 'Custom') + ' (' + (x.fabric || 'Abaya') + ')', 1, num(x.price, 0)];
+                });
+              }
+            } catch (err) {}
+            if (!oItems.length && orow[5]) {
+              oItems = [[String(orow[5]), Math.max(1, num(orow[6], 1)), num(orow[9], 0)]];
+            }
+            return HtmlService.createHtmlOutput(renderDigitalBillHtml_({
+              t: 'BESPOKE', sh: shName, ph: shPhone, trn: shTrn, ws: shWs, sm: shSm,
+              no: String(orow[0] || target),
+              dt: String(orow[1] || ''),
+              cu: String(orow[2] || ''),
+              cm: String(orow[3] || ''),
+              du: String(orow[4] || ''),
+              st: String(orow[18] || ''),
+              ss: String(orow[12] || ''),
+              nt: num(orow[7], 0).toFixed(2),
+              vt: num(orow[8], 0).toFixed(2),
+              gt: num(orow[9], 0).toFixed(2),
+              ad: num(orow[10], 0).toFixed(2),
+              bl: num(orow[11], 0).toFixed(2),
+              it: oItems
+            })).setTitle(shName + ' - Bill #' + target)
+              .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+          }
+        }
+      }
+
+      // 2. Live lookup from POS Sales tab
+      var posSh = ensureTab(TABS.POS);
+      var posLast = posSh.getLastRow();
+      if (posLast > 1) {
+        var posRows = posSh.getRange(2, 1, posLast - 1, HEADERS[TABS.POS].length).getValues();
+        for (var pi = posRows.length - 1; pi >= 0; pi--) {
+          var prow = posRows[pi];
+          var pRef = String(prow[0] || '').trim().toUpperCase().replace(/^#/, '');
+          if (pRef && pRef === target) {
+            var pItems = [];
+            try {
+              var itArr = JSON.parse(String(prow[12] || '[]'));
+              if (Array.isArray(itArr)) {
+                pItems = itArr.map(function (x) {
+                  return [String(x.name || x.modelNumber || 'Item'), num(x.qty, 1), num(x.price, 0) * num(x.qty, 1)];
+                });
+              }
+            } catch (err) {}
+            if (!pItems.length && prow[11]) {
+              pItems = [[String(prow[11]), 1, num(prow[6], 0)]];
+            }
+            return HtmlService.createHtmlOutput(renderDigitalBillHtml_({
+              t: 'POS', sh: shName, ph: shPhone, trn: shTrn, ws: shWs, sm: shSm,
+              no: String(prow[0] || target),
+              dt: String(prow[1] || ''),
+              st: String(prow[2] || ''),
+              pm: String(prow[3] || ''),
+              ss: String(prow[7] || 'Paid'),
+              nt: num(prow[4], 0).toFixed(2),
+              vt: num(prow[5], 0).toFixed(2),
+              gt: num(prow[6], 0).toFixed(2),
+              it: pItems
+            })).setTitle(shName + ' - Bill #' + target)
+              .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+          }
+        }
+      }
+
+      // 3. Fallback to _SyncEvents
       for (var bi = 0; bi < events.length; bi++) {
         var ev = events[bi];
         var ref = String(ev.invoiceNo || ev.receiptNo || '').trim().toUpperCase().replace(/^#/, '');
@@ -893,7 +988,7 @@ function doGet(e) {
           } catch (err) {}
           return HtmlService.createHtmlOutput(renderDigitalBillHtml_({
             t: isPosEv ? 'POS' : 'BESPOKE',
-            sh: 'KIFAF COUTURE',
+            sh: shName, ph: shPhone, trn: shTrn, ws: shWs, sm: shSm,
             no: ev.invoiceNo || ev.receiptNo || target,
             dt: ev.date || ev.dateIso || '',
             cu: ev.customerName || '',
@@ -908,11 +1003,11 @@ function doGet(e) {
             ad: isPosEv ? undefined : num(ev.advancePaid, 0).toFixed(2),
             bl: isPosEv ? undefined : num(ev.balanceDue, 0).toFixed(2),
             it: evItems
-          })).setTitle('KIFAF COUTURE - Bill #' + target)
+          })).setTitle(shName + ' - Bill #' + target)
             .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
         }
       }
-      return HtmlService.createHtmlOutput('<div style="font-family:sans-serif;text-align:center;padding:40px;"><h2>Bill #' + escHtml_(target) + ' not found</h2></div>');
+      return HtmlService.createHtmlOutput('<div style="font-family:sans-serif;text-align:center;padding:40px;"><h2>Bill #' + escHtml_(target) + ' not found</h2><p style="color:#64748b;">Sync the bill from the app and try again.</p></div>');
     }
 
     var products = readTableObjects(TABS.PRODUCTS, function (r) {

@@ -586,6 +586,7 @@ fun KifafAtelierApp(vm: AtelierViewModel, isDarkTheme: Boolean) {
                         AtelierWorkspace.KOT -> CuttingKotScreen(
                             shop = shop,
                             orders = orders,
+                            tailors = tailors,
                             kotBanner = kotBanner,
                             canSettleOrders = !isWorkshopRestricted,
                             isTailorOnly = isTailorOnly,
@@ -597,7 +598,11 @@ fun KifafAtelierApp(vm: AtelierViewModel, isDarkTheme: Boolean) {
                             onTestBell = vm::testKotBell,
                             onSyncCloud = vm::syncCloudOrders,
                             onAdvanceStatus = vm::advanceOrderStatus,
-                            onPrintGatePass = { o -> vm.openDocPrintModal(o, DocPrintTab.KOT) }
+                            onPrintGatePass = { o -> vm.openDocPrintModal(o, DocPrintTab.KOT) },
+                            onReassignTailors = { o, updatedAbayas, notify ->
+                                vm.reassignOrderTailors(o, updatedAbayas, notify)
+                            },
+                            onNotifyTailor = vm::notifyTailorForOrder
                         )
                         AtelierWorkspace.DASHBOARD -> if (isAdmin) {
                             DashboardScreen(

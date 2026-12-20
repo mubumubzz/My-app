@@ -254,6 +254,17 @@ fun DocPrintCenterDialog(
                                 textAlign = TextAlign.Center,
                                 modifier = Modifier.fillMaxWidth()
                             )
+                            val onlineLine = shop.onlineLine()
+                            if (onlineLine.isNotEmpty()) {
+                                Text(
+                                    onlineLine,
+                                    fontSize = 9.5.sp,
+                                    color = MutedSlate,
+                                    fontWeight = FontWeight.Medium,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
                                 "Customer: ${order.customerName} (${order.mobile}) • Invoice #${order.invoiceNo}",

@@ -1164,11 +1164,49 @@ object DueDateUtils {
         return SimpleDateFormat("dd MMM yyyy", Locale.US).format(Date(ms))
     }
 
-    fun evaluateOrderDue(order: OrderEntity): OrderDueInfo? {
+    const val TAILOR_LEAD_DAYS = 2
+
+    fun tailorDueDateMillis(customerDeliveryDate: String?): Long? {
+        val baseMs = parseDeliveryDateMillis(customerDeliveryDate) ?: return null
+        val cal = Calendar.getInstance().apply {
+            timeInMillis = baseMs
+            add(Calendar.DAY_OF_YEAR, -TAILOR_LEAD_DAYS)
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        return cal.timeInMillis
+    }
+
+    fun tailorDueDateIso(customerDeliveryDate: String?): String {
+        val ms = tailorDueDateMillis(customerDeliveryDate)
+            ?: return customerDeliveryDate?.ifBlank { "-" } ?: "-"
+        return SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(ms))
+    }
+
+    fun formatTailorDueDate(customerDeliveryDate: String?): String {
+        val ms = tailorDueDateMillis(customerDeliveryDate)
+            ?: return customerDeliveryDate?.ifBlank { "-" } ?: "-"
+        return SimpleDateFormat("dd MMM yyyy", Locale.US).format(Date(ms))
+    }
+
+    fun daysUntilTailorDue(customerDeliveryDate: String?): Int? {
+        val targetMs = tailorDueDateMillis(customerDeliveryDate) ?: return null
+        val todayMs = startOfTodayMillis()
+        val diff = targetMs - todayMs
+        return kotlin.math.round(diff.toDouble() / 86_400_000.0).toInt()
+    }
+
+    fun evaluateTailorOrderDue(order: OrderEntity): OrderDueInfo? =
+        evaluateOrderDue(order, forTailor = true)
+
+    fun evaluateOrderDue(order: OrderEntity, forTailor: Boolean = false): OrderDueInfo? {
         if (order.status == OrderStatus.DELIVERED || order.status == OrderStatus.REFUNDED) {
             return null
         }
-        val days = daysUntilDelivery(order.deliveryDate) ?: return null
+        val days = (if (forTailor) daysUntilTailorDue(order.deliveryDate) else daysUntilDelivery(order.deliveryDate))
+            ?: return null
         val urgency = when {
             days < 0 -> DueUrgency.OVERDUE
             days == 0 -> DueUrgency.DUE_TODAY
@@ -1176,12 +1214,13 @@ object DueDateUtils {
             days == 3 -> DueUrgency.THREE_DAYS
             else -> DueUrgency.UPCOMING
         }
+        val suffix = if (forTailor) "Tailor Due" else "Due"
         val badgeText = when {
-            days < -1 -> "OVERDUE ${-days}d • Due!"
-            days == -1 -> "OVERDUE 1d • Due!"
-            days == 0 -> "DUE TODAY • Date Reached!"
-            days == 1 -> "1 Day Left • Alert!"
-            days == 2 -> "2 Days Left • Alert!"
+            days < -1 -> "OVERDUE ${-days}d • $suffix!"
+            days == -1 -> "OVERDUE 1d • $suffix!"
+            days == 0 -> "DUE TODAY • ${if (forTailor) "Tailor Deadline!" else "Date Reached!"}"
+            days == 1 -> "1 Day Left • ${if (forTailor) "Tailor Alert!" else "Alert!"}"
+            days == 2 -> "2 Days Left • ${if (forTailor) "Tailor Alert!" else "Alert!"}"
             days == 3 -> "3 Days Left • Near Due"
             else -> "In $days days"
         }
@@ -1190,7 +1229,7 @@ object DueDateUtils {
             daysRemaining = days,
             urgency = urgency,
             badgeText = badgeText,
-            formattedDueDate = formatShortDate(order.deliveryDate)
+            formattedDueDate = if (forTailor) formatTailorDueDate(order.deliveryDate) else formatShortDate(order.deliveryDate)
         )
     }
 
@@ -1242,7 +1281,10 @@ object DueDateUtils {
             .toList()
     }
 
-    fun computeOrderProgressStats(orders: List<OrderEntity>): OrderProgressStats {
+    fun computeOrderProgressStats(
+        orders: List<OrderEntity>,
+        forTailor: Boolean = false
+    ): OrderProgressStats {
         val active = orders.filter { it.status != OrderStatus.REFUNDED }
         val completed = active.count { it.status == OrderStatus.DELIVERED }
         val pending = active.count { it.status != OrderStatus.DELIVERED }
@@ -1254,7 +1296,7 @@ object DueDateUtils {
         }
 
         val pendingDueList = active
-            .mapNotNull { evaluateOrderDue(it) }
+            .mapNotNull { evaluateOrderDue(it, forTailor = forTailor) }
             .sortedBy { it.daysRemaining }
 
         val urgent2Days = pendingDueList.filter { it.daysRemaining <= 2 }

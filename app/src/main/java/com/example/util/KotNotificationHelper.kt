@@ -238,6 +238,56 @@ object KotNotificationHelper {
         }
     }
 
+    fun showTailorDueDateNotification(
+        context: Context,
+        dueInfo: OrderDueInfo,
+        tailorName: String
+    ) {
+        if (!hasPostNotifPermission(context)) return
+        ensureChannel(context)
+
+        val order = dueInfo.order
+        val intent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }
+        val notifId = ("TDUE_${order.invoiceNo}_${tailorName.trim().lowercase()}").hashCode()
+        val pendingIntent = PendingIntent.getActivity(
+            context,
+            notifId,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val dayLabel = when {
+            dueInfo.daysRemaining < 0 -> "OVERDUE (${dueInfo.formattedDueDate})"
+            dueInfo.daysRemaining == 0 -> "DUE TODAY (${dueInfo.formattedDueDate})"
+            dueInfo.daysRemaining == 1 -> "Due Tomorrow (${dueInfo.formattedDueDate})"
+            else -> "Due in ${dueInfo.daysRemaining} Days (${dueInfo.formattedDueDate})"
+        }
+        val targetLabel = tailorName.ifBlank { "Tailor" }
+        val title = "Tailor Due Alert! #${order.invoiceNo} • $dayLabel"
+        val body = "$targetLabel: Stitching deadline reached (${dueInfo.formattedDueDate}). Please finish & mark Ready."
+
+        val notification = NotificationCompat.Builder(context, CHANNEL_KOT_ID)
+            .setSmallIcon(R.drawable.ic_stat_kifaf)
+            .setLargeIcon(brandLogoBitmap(context))
+            .setColor(0xFFC59B27.toInt())
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setAutoCancel(true)
+            .setDefaults(NotificationCompat.DEFAULT_ALL)
+            .setContentIntent(pendingIntent)
+            .build()
+
+        runCatching {
+            NotificationManagerCompat.from(context).notify(notifId, notification)
+        }
+    }
+
     fun showIntercomNotification(
         context: Context,
         callId: String,

@@ -30,6 +30,7 @@ object BackgroundAlertEngine {
     private const val KEY_NOTIFIED_KOT = "notified_kot_invoices"
     private const val KEY_SEEN_INTERCOM = "seen_intercom_ids"
     private const val KEY_NOTIFIED_DUE = "notified_due_keys"
+    private const val KEY_NOTIFIED_TAILOR_DUE = "notified_tailor_due_keys"
     private const val KEY_LAST_CHECK_MILLIS = "last_bg_check_millis"
 
     private val syncMutex = Mutex()
@@ -130,12 +131,44 @@ object BackgroundAlertEngine {
         }
     }
 
+    fun normalizeTailorKey(raw: String?): String =
+        raw.orEmpty()
+            .lowercase(Locale.US)
+            .replace(Regex("\\(.*?\\)"), " ")
+            .replace(Regex("\\b(master|tailor|ustad)\\b"), " ")
+            .replace(Regex("[^a-z0-9\\u0600-\\u06FF]+"), " ")
+            .trim()
+
+    fun matchesTailorName(pieceTailor: String?, staffName: String?): Boolean {
+        val pk = normalizeTailorKey(pieceTailor)
+        val sk = normalizeTailorKey(staffName)
+        if (pk.isBlank() || sk.isBlank()) return false
+        return pk == sk || pk.contains(sk) || sk.contains(pk)
+    }
+
+    fun markTailorDueNotifiedToday(context: Context, invoiceNo: String, tailorName: String): Boolean {
+        val dayStamp = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+        val tailorKey = normalizeTailorKey(tailorName).ifBlank { "tailor" }
+        val key = "${invoiceNo.trim().uppercase()}_${tailorKey}_$dayStamp"
+        synchronized(prefsLock) {
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val current = (prefs.getStringSet(KEY_NOTIFIED_TAILOR_DUE, emptySet()) ?: emptySet())
+                .filter { it.endsWith("_$dayStamp") }
+                .toMutableSet()
+            val isNew = current.add(key)
+            if (isNew) {
+                prefs.edit().putStringSet(KEY_NOTIFIED_TAILOR_DUE, current).apply()
+            }
+            return isNew
+        }
+    }
+
     fun matchesStaffTarget(call: IntercomCallDto, role: String, name: String): Boolean {
         if (call.targetRole == "all") return true
         if (role.isBlank() && name.isBlank()) return true
         return call.targetRole == role ||
             (call.targetRole == "front_desk" && role == "admin") ||
-            (name.isNotBlank() && call.targetName.equals(name, ignoreCase = true))
+            (name.isNotBlank() && matchesTailorName(call.targetName, name))
     }
 
     suspend fun runBackgroundSyncAndAlert(
@@ -215,14 +248,60 @@ object BackgroundAlertEngine {
             }
         }
 
-        // Offline + Online local due date check (<= 2 days or overdue)
+        // Offline + Online local due date check (real customer date for owner/front desk only)
         val allOrders: List<OrderEntity> = dao.getOrdersOnce()
-        val urgentDue = DueDateUtils.computeOrderProgressStats(allOrders).urgentTwoDayOrders
         var dueAlerts = 0
-        urgentDue.forEach { info ->
-            if (markDueNotifiedToday(appContext, info.order.invoiceNo, info.daysRemaining)) {
-                KotNotificationHelper.showDueDateNotification(appContext, info)
-                dueAlerts++
+        if (myRole != "tailor") {
+            val urgentDue = DueDateUtils.computeOrderProgressStats(allOrders).urgentTwoDayOrders
+            urgentDue.forEach { info ->
+                if (markDueNotifiedToday(appContext, info.order.invoiceNo, info.daysRemaining)) {
+                    KotNotificationHelper.showDueDateNotification(appContext, info)
+                    dueAlerts++
+                }
+            }
+        }
+
+        // Tailor due-date check (-2 days before customer delivery): auto local notification + Intercom message
+        val dayIsoNow = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).format(Date(now))
+        allOrders.forEach { order ->
+            val tailorDue = DueDateUtils.evaluateTailorOrderDue(order) ?: return@forEach
+            if (tailorDue.daysRemaining > 0) return@forEach
+            val tailorsForOrder = repo.parseAbayas(order.abayasJson)
+                .map { it.assignedTailor.trim() }
+                .filter { it.isNotBlank() }
+                .distinct()
+            tailorsForOrder.forEach { tailorName ->
+                if (markTailorDueNotifiedToday(appContext, order.invoiceNo, tailorName)) {
+                    val isForThisUser = myRole != "tailor" || matchesTailorName(tailorName, myName)
+                    if (isForThisUser) {
+                        KotNotificationHelper.showTailorDueDateNotification(appContext, tailorDue, tailorName)
+                        if (playInProcessAudio) SoundAlertHelper.playKotBell()
+                        dueAlerts++
+                    }
+                    val call = IntercomCallDto(
+                        id = "TDUE-${order.invoiceNo.trim().uppercase()}-${normalizeTailorKey(tailorName).replace(" ", "_")}-${SimpleDateFormat("yyyyMMdd", Locale.US).format(Date(now))}",
+                        senderName = "Atelier Auto-Alert",
+                        senderRole = "admin",
+                        targetRole = "tailor",
+                        targetName = tailorName,
+                        message = "Due date reached for #${order.invoiceNo} (${tailorDue.formattedDueDate} • ${tailorDue.badgeText}). Please finish stitching & mark Ready.",
+                        orderRef = order.invoiceNo,
+                        audioB64 = "",
+                        createdAtMillis = now,
+                        dateIso = dayIsoNow,
+                        isReply = false
+                    )
+                    markIntercomSeen(appContext, listOf(call.id))
+                    val existing = IntercomManager.loadCalls(appContext)
+                    val merged = (listOf(call) + existing)
+                        .distinctBy { it.id }
+                        .sortedByDescending { it.createdAtMillis }
+                        .take(40)
+                    IntercomManager.saveCalls(appContext, merged)
+                    if (webhookUrl.isNotBlank()) {
+                        repo.pushIntercomCall(webhookUrl, call)
+                    }
+                }
             }
         }
 

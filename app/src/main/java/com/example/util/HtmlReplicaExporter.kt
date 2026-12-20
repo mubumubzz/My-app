@@ -85,6 +85,8 @@ object HtmlReplicaExporter {
                     put("address", shop.address)
                     put("webhookUrl", shop.webhookUrl)
                     put("nextOrderNumber", shop.nextOrderNumber)
+                    put("website", shop.website)
+                    put("socialMedia", shop.socialMedia)
                     put("logoDataUri", compactDataUri(shop.logoPath, maxDim = 240, jpegQuality = 82))
                 }
             )

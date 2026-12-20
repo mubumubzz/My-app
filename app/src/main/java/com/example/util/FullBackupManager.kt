@@ -98,6 +98,8 @@ object FullBackupManager {
                     put("tailorPointer", shop.tailorPointer)
                     put("activeStaffId", shop.activeStaffId)
                     put("nextOrderNumber", shop.nextOrderNumber)
+                    put("website", shop.website)
+                    put("socialMedia", shop.socialMedia)
                     put("logoDataUri", SketchAndImageUtils.fileToDataUri(shop.logoPath))
                 }
             )
@@ -442,7 +444,9 @@ object FullBackupManager {
                 webhookUrl = shopObj?.optString("webhookUrl")?.ifBlank { DEFAULT_WEBHOOK_URL } ?: DEFAULT_WEBHOOK_URL,
                 tailorPointer = shopObj?.optInt("tailorPointer", 0) ?: 0,
                 activeStaffId = validActiveStaffId,
-                nextOrderNumber = (shopObj?.optInt("nextOrderNumber", existingShop.nextOrderNumber) ?: existingShop.nextOrderNumber).coerceAtLeast(1)
+                nextOrderNumber = (shopObj?.optInt("nextOrderNumber", existingShop.nextOrderNumber) ?: existingShop.nextOrderNumber).coerceAtLeast(1),
+                website = shopObj?.optString("website")?.trim() ?: existingShop.website,
+                socialMedia = shopObj?.optString("socialMedia")?.trim() ?: existingShop.socialMedia
             )
 
             val restoredTailors = mutableListOf<TailorEntity>()

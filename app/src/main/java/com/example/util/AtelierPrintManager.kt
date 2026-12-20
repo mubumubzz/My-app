@@ -374,6 +374,7 @@ object AtelierPrintManager {
                     <div style="font-size:14px; font-weight:900;">${escapeHtml(shop.name)}</div>
                     <div style="font-size:11px; font-weight:700;">${escapeHtml(shop.nameAr)}</div>
                     <div style="font-size:9.5px;">${escapeHtml(shop.address)} | TRN: ${escapeHtml(shop.trn)}</div>
+                    ${shop.onlineLine().takeIf { it.isNotEmpty() }?.let { "<div style=\"font-size:9px; color:#334155; margin-top:2px;\">${escapeHtml(it)}</div>" }.orEmpty()}
                     <div style="font-size:10px; font-weight:900; margin-top:3px;">SIMPLIFIED TAX INVOICE</div>
                   </div>
                   <div style="font-size:10.5px; margin-bottom:6px;">
@@ -551,6 +552,7 @@ object AtelierPrintManager {
                 $logoTag
                 <h2 style="font-size:17px; font-weight:900; margin:0;">${escapeHtml(shop.name)} — ${escapeHtml(shop.nameAr)}</h2>
                 <div style="font-size:10px; color:#333;">${escapeHtml(shop.address)} | Tel: ${escapeHtml(shop.phone)} | TRN: ${escapeHtml(shop.trn)}</div>
+                ${shop.onlineLine().takeIf { it.isNotEmpty() }?.let { "<div style=\"font-size:9.5px; color:#475569; margin-top:2px;\">${escapeHtml(it)}</div>" }.orEmpty()}
                 <div style="font-size:12px; font-weight:900; margin-top:4px; background:#000; color:#fff; display:inline-block; padding:2px 10px; border-radius:4px;">CUSTOMER COPY — UAE 5% TAX INVOICE</div>
               </div>
               <div style="display:flex; justify-content:space-between; font-size:12px; margin-bottom:10px;">
@@ -673,7 +675,7 @@ object AtelierPrintManager {
                 <div style="text-align:right; font-size:12px;">
                   <div><b>Invoice:</b> #${escapeHtml(order.invoiceNo)}</div>
                   <div><b>Ordered:</b> ${escapeHtml(formatDateTime(order.dateIso, order.createdAtMillis))}</div>
-                  <div><b>Due Date:</b> ${escapeHtml(order.deliveryDate)}</div>
+                  <div><b>Tailor Due:</b> ${escapeHtml(DueDateUtils.tailorDueDateIso(order.deliveryDate))}</div>
                   <div><b>Stylist:</b> ${escapeHtml(order.staff)}</div>
                 </div>
               </div>
@@ -709,6 +711,7 @@ object AtelierPrintManager {
                 $logoTag
                 <h2 style="font-size:16px; font-weight:900; margin:0;">${escapeHtml(shop.name)} — DELIVERY TIME SLIP</h2>
                 <div style="font-size:11px; color:#333;">إيصال التسليم وتحصيل المتبقي</div>
+                ${shop.onlineLine().takeIf { it.isNotEmpty() }?.let { "<div style=\"font-size:9.5px; color:#475569; margin-top:2px;\">${escapeHtml(it)}</div>" }.orEmpty()}
               </div>
               <div style="display:flex; justify-content:space-between; font-size:12px; margin-bottom:12px;">
                 <div><b>Invoice:</b> #${escapeHtml(order.invoiceNo)}<br><b>Bill Date:</b> ${escapeHtml(formatDateTime(order.dateIso, order.createdAtMillis))}<br><b>Customer:</b> ${escapeHtml(order.customerName)}<br><b>Mobile:</b> ${escapeHtml(order.mobile)}</div>
@@ -1016,6 +1019,7 @@ object AtelierPrintManager {
                     $logoTag
                     <h2 style="margin:0; font-size:18px; font-weight:900;">${escapeHtml(shop.name)} — ${escapeHtml(shop.nameAr)}</h2>
                     <div style="font-size:10px; color:#475569;">TRN: ${escapeHtml(shop.trn)} | ${escapeHtml(shop.address)} | Tel: ${escapeHtml(shop.phone)}</div>
+                    ${shop.onlineLine().takeIf { it.isNotEmpty() }?.let { "<div style=\"font-size:9.5px; color:#475569; margin-top:2px;\">${escapeHtml(it)}</div>" }.orEmpty()}
                     <div style="margin-top:6px; display:inline-block; background:#0f172a; color:#f3e5ab; font-weight:900; padding:3px 12px; border-radius:4px; font-size:12px;">
                       MONTHLY UAE 5% VAT REPORT — ${escapeHtml(formatMonthLabel(yearMonth).uppercase(Locale.US))}
                     </div>
@@ -1120,6 +1124,7 @@ object AtelierPrintManager {
                     $logoTag
                     <h2 style="margin:0; font-size:18px; font-weight:900;">${escapeHtml(shop.name)} — ${escapeHtml(shop.nameAr)}</h2>
                     <div style="font-size:10px; color:#475569;">${escapeHtml(shop.address)} | Tel: ${escapeHtml(shop.phone)} | TRN: ${escapeHtml(shop.trn)}</div>
+                    ${shop.onlineLine().takeIf { it.isNotEmpty() }?.let { "<div style=\"font-size:9.5px; color:#475569; margin-top:2px;\">${escapeHtml(it)}</div>" }.orEmpty()}
                     <div style="margin-top:6px; display:inline-block; background:#991b1b; color:#fff; font-weight:900; padding:3px 12px; border-radius:4px; font-size:12px;">
                       UNCOLLECTED &amp; OVERDUE REPORT (7+ DAYS / 1+ WEEK)
                     </div>

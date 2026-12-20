@@ -822,6 +822,8 @@
         trn: '100482910400003',
         phone: '+971 50 123 4567',
         address: 'Villa 14, Al Wasl Road, Jumeirah, Dubai, UAE',
+        website: '',
+        socialMedia: '',
         webhookUrl: DEFAULT_WEBHOOK,
         logoDataUri: '',
         nextOrderNumber: 1
@@ -1325,33 +1327,59 @@
     return new Date(y, m - 1, d).getTime();
   }
 
-  function evaluateOrderDue(o) {
+  const TAILOR_LEAD_DAYS = 2;
+
+  function tailorDueDateIso(dueStr) {
+    const baseMs = parseDueMidnight(dueStr);
+    if (baseMs === null) return String(dueStr || '-');
+    const d = new Date(baseMs);
+    d.setDate(d.getDate() - TAILOR_LEAD_DAYS);
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  }
+
+  function formatTailorDueDate(dueStr) {
+    const baseMs = parseDueMidnight(dueStr);
+    if (baseMs === null) return String(dueStr || '-');
+    const d = new Date(baseMs);
+    d.setDate(d.getDate() - TAILOR_LEAD_DAYS);
+    return d.toLocaleDateString('en-US', { day: '2-digit', month: 'short', year: 'numeric' });
+  }
+
+  function evaluateTailorOrderDue(o) {
+    return evaluateOrderDue(o, true);
+  }
+
+  function evaluateOrderDue(o, forTailor = false) {
     if (!o || o.status === 'Delivered' || o.status === 'Refunded') return null;
-    const targetMs = parseDueMidnight(o.dueDate);
-    if (targetMs === null) return null;
+    const rawTargetMs = parseDueMidnight(o.dueDate);
+    if (rawTargetMs === null) return null;
+    const targetDateObj = new Date(rawTargetMs);
+    if (forTailor) targetDateObj.setDate(targetDateObj.getDate() - TAILOR_LEAD_DAYS);
+    const targetMs = new Date(targetDateObj.getFullYear(), targetDateObj.getMonth(), targetDateObj.getDate()).getTime();
     const now = new Date();
     const todayMs = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
     const days = Math.round((targetMs - todayMs) / 86400000);
-    const formattedDate = new Date(targetMs).toLocaleDateString('en-US', { day: '2-digit', month: 'short', year: 'numeric' });
+    const formattedDate = targetDateObj.toLocaleDateString('en-US', { day: '2-digit', month: 'short', year: 'numeric' });
+    const suffix = forTailor ? 'Tailor Due' : 'Due';
     let badgeText = `In ${days} days`;
     let badgeClass = 'badge-blue';
-    if (days < -1) { badgeText = `OVERDUE ${-days}d • Due!`; badgeClass = 'badge-crimson'; }
-    else if (days === -1) { badgeText = 'OVERDUE 1d • Due!'; badgeClass = 'badge-crimson'; }
-    else if (days === 0) { badgeText = 'DUE TODAY • Date Reached!'; badgeClass = 'badge-crimson'; }
-    else if (days === 1) { badgeText = '1 Day Left • Alert!'; badgeClass = 'badge-crimson'; }
-    else if (days === 2) { badgeText = '2 Days Left • Alert!'; badgeClass = 'badge-crimson'; }
+    if (days < -1) { badgeText = `OVERDUE ${-days}d • ${suffix}!`; badgeClass = 'badge-crimson'; }
+    else if (days === -1) { badgeText = `OVERDUE 1d • ${suffix}!`; badgeClass = 'badge-crimson'; }
+    else if (days === 0) { badgeText = forTailor ? 'DUE TODAY • Tailor Deadline!' : 'DUE TODAY • Date Reached!'; badgeClass = 'badge-crimson'; }
+    else if (days === 1) { badgeText = forTailor ? '1 Day Left • Tailor Alert!' : '1 Day Left • Alert!'; badgeClass = 'badge-crimson'; }
+    else if (days === 2) { badgeText = forTailor ? '2 Days Left • Tailor Alert!' : '2 Days Left • Alert!'; badgeClass = 'badge-crimson'; }
     else if (days === 3) { badgeText = '3 Days Left • Near Due'; badgeClass = 'badge-gold'; }
     return { order: o, days, formattedDate, badgeText, badgeClass };
   }
 
-  function computeOrderProgressStats(ordersSource = db.orders) {
+  function computeOrderProgressStats(ordersSource = db.orders, forTailor = false) {
     const active = (ordersSource || []).filter(o => o.status !== 'Refunded');
     const completed = active.filter(o => o.status === 'Delivered').length;
     const pending = active.filter(o => o.status !== 'Delivered').length;
     const inCutting = active.filter(o => o.status === 'In Cutting').length;
     const inStitching = active.filter(o => o.status === 'In Stitching').length;
     const ready = active.filter(o => o.status === 'Ready Pickup').length;
-    const allPendingByDue = active.map(evaluateOrderDue).filter(Boolean).sort((a, b) => a.days - b.days);
+    const allPendingByDue = active.map(o => evaluateOrderDue(o, forTailor)).filter(Boolean).sort((a, b) => a.days - b.days);
     const urgent2Days = allPendingByDue.filter(x => x.days <= 2);
     const near3Days = allPendingByDue.filter(x => x.days <= 3);
     return { total: active.length, completed, pending, inCutting, inStitching, ready, urgent2Days, near3Days, allPendingByDue };
@@ -1656,32 +1684,121 @@
     renderIntercomUi();
   }
 
+  function markTailorDueNotifiedToday(invoiceNo, tailorName) {
+    const dayStamp = todayIsoDate();
+    const tKey = normalizeTailorKey(tailorName) || 'tailor';
+    const key = `${String(invoiceNo || '').trim().toUpperCase()}_${tKey}_${dayStamp}`;
+    let stored = [];
+    try {
+      stored = JSON.parse(localStorage.getItem('kifaf_notified_tailor_due') || '[]');
+      if (!Array.isArray(stored)) stored = [];
+    } catch (_) { stored = []; }
+    const filtered = stored.filter(x => String(x || '').endsWith('_' + dayStamp));
+    if (filtered.includes(key)) return false;
+    filtered.push(key);
+    try { localStorage.setItem('kifaf_notified_tailor_due', JSON.stringify(filtered)); } catch (_) {}
+    return true;
+  }
+
   function checkAndToastDueAlerts(playSound = false) {
-    const stats = computeOrderProgressStats();
+    const tailorMode = isTailorOnly();
+    const myName = activeStaff?.name || '';
     let count = 0;
-    for (const info of stats.urgent2Days) {
-      const key = 'due_' + info.order.invoiceNo + '_' + info.days;
-      if (!alertedDueKeys.has(key)) {
-        alertedDueKeys.add(key);
-        count++;
-        pushNotificationItem({
-          key,
-          kind: 'due',
-          orderId: info.order.id,
-          title: `Due Alert • #${info.order.invoiceNo}`,
-          body: `${info.order.customerName} — ${info.formattedDate} (${info.badgeText})`
-        });
+
+    if (!tailorMode) {
+      const stats = computeOrderProgressStats();
+      for (const info of stats.urgent2Days) {
+        const key = 'due_' + info.order.invoiceNo + '_' + info.days;
+        if (!alertedDueKeys.has(key)) {
+          alertedDueKeys.add(key);
+          count++;
+          pushNotificationItem({
+            key,
+            kind: 'due',
+            orderId: info.order.id,
+            title: `Due Alert • #${info.order.invoiceNo}`,
+            body: `${info.order.customerName} — ${info.formattedDate} (${info.badgeText})`
+          });
+        }
+      }
+      if (count > 0 && stats.urgent2Days.length > 0) {
+        const f = stats.urgent2Days[0];
+        const msg = `#${f.order.invoiceNo} (${f.order.customerName}) — ${f.badgeText}`;
+        toast(`Due Date Alert! ${msg}`);
+        sendOsNotification('KIFAF Due Date Alert!', msg, 'due_' + f.order.invoiceNo);
+        bannerAlert = {
+          title: `Due Date Alert (${stats.urgent2Days.length} urgent ticket${stats.urgent2Days.length === 1 ? '' : 's'})`,
+          body: msg
+        };
+        if (playSound) playKotChime();
       }
     }
-    if (count > 0 && stats.urgent2Days.length > 0) {
-      const f = stats.urgent2Days[0];
-      const msg = `#${f.order.invoiceNo} (${f.order.customerName}) — ${f.badgeText}`;
-      toast(`Due Date Alert! ${msg}`);
-      sendOsNotification('KIFAF Due Date Alert!', msg, 'due_' + f.order.invoiceNo);
-      bannerAlert = {
-        title: `Due Date Alert (${stats.urgent2Days.length} urgent ticket${stats.urgent2Days.length === 1 ? '' : 's'})`,
-        body: msg
-      };
+
+    // Automatic Tailor Due-Date Alert (-2 days before customer delivery) + Intercom auto-message
+    const dayCompact = todayIsoDate().replace(/-/g, '');
+    let tailorAlertsFired = 0;
+    let firstTailorMsg = '';
+    (db.orders || []).forEach(o => {
+      const tDue = evaluateTailorOrderDue(o);
+      if (!tDue || tDue.days > 0) return;
+      const tailorsForOrder = [...new Set((o.abayas || []).map(a => String(a.assignedTailor || '').trim()).filter(Boolean))];
+      tailorsForOrder.forEach(tName => {
+        if (!markTailorDueNotifiedToday(o.invoiceNo, tName)) return;
+        const isRelevant = !tailorMode || pieceMatchesTailor(tName, myName);
+        const autoMsg = `Due date reached for #${o.invoiceNo} (${tDue.formattedDate} • ${tDue.badgeText}). Please finish stitching & mark Ready.`;
+        if (isRelevant) {
+          tailorAlertsFired++;
+          if (!firstTailorMsg) firstTailorMsg = `Tailor Due Alert! #${o.invoiceNo} (${tName}) — ${tDue.formattedDate}`;
+          pushNotificationItem({
+            key: `tdue_${o.invoiceNo}_${normalizeTailorKey(tName)}_${dayCompact}`,
+            kind: 'due',
+            orderId: o.id,
+            title: `Tailor Due Alert • #${o.invoiceNo}`,
+            body: `${tName}: ${tDue.formattedDate} (${tDue.badgeText})`
+          });
+          sendOsNotification(`KIFAF Tailor Due • #${o.invoiceNo}`, autoMsg, `tdue_${o.invoiceNo}_${dayCompact}`);
+        }
+        const call = {
+          id: `TDUE-${String(o.invoiceNo || '').trim().toUpperCase()}-${(normalizeTailorKey(tName) || 'tailor').replace(/\s+/g, '_')}-${dayCompact}`,
+          senderName: 'Atelier Auto-Alert',
+          senderRole: 'admin',
+          targetRole: 'tailor',
+          targetName: tName,
+          message: autoMsg,
+          orderRef: o.invoiceNo,
+          audioB64: '',
+          createdAtMillis: Date.now(),
+          dateIso: new Date().toISOString(),
+          isReply: false
+        };
+        seenIntercomIds.add(call.id);
+        if (!Array.isArray(db.intercomCalls)) db.intercomCalls = [];
+        if (!db.intercomCalls.some(x => x && x.id === call.id)) {
+          db.intercomCalls.unshift(call);
+          db.intercomCalls = db.intercomCalls.slice(0, 40);
+          saveState();
+        }
+        postCloudPayload({
+          type: 'INTERCOM_CALL',
+          id: call.id,
+          senderName: call.senderName,
+          senderRole: call.senderRole,
+          targetRole: call.targetRole,
+          targetName: call.targetName,
+          message: call.message,
+          orderRef: call.orderRef,
+          audioB64: '',
+          createdAtMillis: call.createdAtMillis,
+          date: call.dateIso,
+          isReply: false
+        });
+      });
+    });
+    if (tailorAlertsFired > 0 && firstTailorMsg) {
+      toast(firstTailorMsg);
+      if (tailorMode) {
+        bannerAlert = { title: 'Tailor Due Date Reached!', body: firstTailorMsg };
+      }
       if (playSound) playKotChime();
     }
     renderNotifUi();
@@ -1793,10 +1910,10 @@
 
     const bannerHtml = stats.urgent2Days.length > 0 ? `
       <div class="card" style="background:var(--crimson-soft);border:1.5px solid var(--crimson);display:flex;flex-direction:column;gap:6px;">
-        <div style="color:var(--crimson-text);font-weight:900;font-size:13px;">🔔 Due Date Alert! (${stats.urgent2Days.length} ticket${stats.urgent2Days.length === 1 ? '' : 's'} ≤2 Days / Date Reached)</div>
+        <div style="color:var(--crimson-text);font-weight:900;font-size:13px;">🔔 ${isTailorOnly() ? 'Tailor Due Alert!' : 'Due Date Alert!'} (${stats.urgent2Days.length} ticket${stats.urgent2Days.length === 1 ? '' : 's'} ≤2 Days / Date Reached)</div>
         ${stats.urgent2Days.slice(0, 4).map(info => `
           <div ${isTailorOnly() ? '' : `onclick="app.openDocPrintCenter('${info.order.id}', 'kot')"`} style="cursor:${isTailorOnly() ? 'default' : 'pointer'};display:flex;justify-content:space-between;align-items:center;gap:8px;background:var(--white);padding:7px 10px;border-radius:8px;border:1px solid var(--crimson-border);">
-            <strong style="font-size:12px;color:var(--text);">#${esc(info.order.invoiceNo)}${isTailorOnly() ? '' : ' • ' + esc(info.order.customerName)}</strong>
+            <strong style="font-size:12px;color:var(--text);">${isTailorOnly() ? 'Ticket ' : ''}#${esc(info.order.invoiceNo)}${isTailorOnly() ? '' : ' • ' + esc(info.order.customerName)}</strong>
             <span style="font-size:11.5px;font-weight:900;color:var(--crimson-text);">${esc(info.formattedDate)} (${esc(info.badgeText)})</span>
           </div>
         `).join('')}
@@ -2892,64 +3009,20 @@
     return base.split('?')[0].split('#')[0].replace(/\/+$/, '');
   }
 
+  function shopOnlineLine() {
+    const ws = String(db?.shop?.website || '').trim();
+    const sm = String(db?.shop?.socialMedia || '').trim();
+    return [ws, sm].filter(Boolean).join('  |  ');
+  }
+
   function buildPosBillQrUrl(s) {
-    const items = Array.isArray(s?.items) ? s.items : [];
-    const rawSum = items.reduce((acc, i) => acc + (Number(i.price || 0) * Number(i.qty || 1)), 0);
-    const uScale = (rawSum > 0 && Math.abs((Number(s.grossTotal) || 0) - rawSum) > 0.1 && Math.abs((Number(s.subtotal) || 0) - rawSum) <= 0.25) ? 1.05 : 1;
-    const itArr = items.slice(0, 6).map(i => [
-      (String(i.name || '').slice(0, 20) + (i.modelNumber ? ` (${String(i.modelNumber).slice(0, 10)})` : '')),
-      Number(i.qty) || 1,
-      round2(Number(i.price || 0) * uScale * Number(i.qty || 1))
-    ]);
-    if (items.length > 6) itArr.push([`+${items.length - 6} more`, 1, 0]);
-    const payload = {
-      v: 1, t: 'POS',
-      sh: String(db.shop.name || 'KIFAF COUTURE').slice(0, 28),
-      ph: String(db.shop.phone || '').slice(0, 18),
-      trn: String(db.shop.trn || '').slice(0, 20),
-      no: String(s.receiptNo || ''),
-      dt: formatDateTime(s.dateIso, s.createdAtMillis),
-      st: String(s.staff || '').slice(0, 16),
-      pm: String(s.paymentMode || 'Cash').slice(0, 16),
-      nt: Number(s.subtotal || 0).toFixed(2),
-      vt: Number(s.vat || 0).toFixed(2),
-      gt: Number(s.grossTotal || 0).toFixed(2),
-      ss: s.status === 'Refunded' ? 'Refunded' : 'Paid',
-      it: itArr
-    };
-    return `${resolveBillQrBaseUrl()}?billpdf=j.${base64UrlEncodeUtf8(JSON.stringify(payload))}`;
+    const code = encodeURIComponent(String(s?.receiptNo || '').trim());
+    return `${resolveBillQrBaseUrl()}?bill=${code}`;
   }
 
   function buildBespokeBillQrUrl(o) {
-    const abayas = Array.isArray(o?.abayas) ? o.abayas : [];
-    const rawSum = abayas.reduce((s, x) => s + (Number(x.price) || 0), 0);
-    const scale = (rawSum > 0 && Math.abs(rawSum - (Number(o.netTotal) || 0)) < 0.5 && Math.abs((Number(o.grossTotal) || 0) - rawSum) > 0.5) ? 1.05 : 1;
-    const itArr = abayas.slice(0, 6).map((a, idx) => [
-      `#${idx + 1} ${a.modelNumber || 'Custom'} (${a.fabric || 'Abaya'})`.slice(0, 26),
-      1,
-      round2((Number(a.price) || 0) * scale)
-    ]);
-    if (abayas.length > 6) itArr.push([`+${abayas.length - 6} more`, 1, 0]);
-    const payload = {
-      v: 1, t: 'BESPOKE',
-      sh: String(db.shop.name || 'KIFAF COUTURE').slice(0, 28),
-      ph: String(db.shop.phone || '').slice(0, 18),
-      trn: String(db.shop.trn || '').slice(0, 20),
-      no: String(o.invoiceNo || ''),
-      dt: formatDateTime(o.dateIso, o.createdAtMillis),
-      du: String(o.dueDate || '').slice(0, 14),
-      cu: String(o.customerName || '').slice(0, 22),
-      cm: String(o.mobile || '').slice(0, 18),
-      st: String(o.staff || '').slice(0, 16),
-      nt: Number(o.netTotal || 0).toFixed(2),
-      vt: Number(o.vat || 0).toFixed(2),
-      gt: Number(o.grossTotal || 0).toFixed(2),
-      ad: Number(o.advancePaid || 0).toFixed(2),
-      bl: Number(o.balanceDue || 0).toFixed(2),
-      ss: o.status === 'Refunded' ? 'Refunded' : (o.balanceDue <= 0.01 ? 'Paid' : o.status),
-      it: itArr
-    };
-    return `${resolveBillQrBaseUrl()}?billpdf=j.${base64UrlEncodeUtf8(JSON.stringify(payload))}`;
+    const code = encodeURIComponent(String(o?.invoiceNo || '').trim());
+    return `${resolveBillQrBaseUrl()}?bill=${code}`;
   }
 
   function parseBillScan(raw) {
@@ -3034,6 +3107,7 @@
           <strong style="font-size:17px;">${esc(qrData.sh || db.shop.name || 'KIFAF COUTURE')}</strong><br/>
           ${qrData.ph ? `<span style="font-size:10.5px;color:#333;">Tel: ${esc(qrData.ph)}</span>` : ''}
           ${qrData.trn ? `<span style="font-size:10.5px;color:#333;"> | TRN: ${esc(qrData.trn)}</span>` : ''}<br/>
+          ${shopOnlineLine() ? `<span style="font-size:9.5px;color:#475569;">${esc(shopOnlineLine())}</span><br/>` : ''}
           <div style="font-size:11.5px;font-weight:900;margin-top:4px;background:#000;color:#fff;display:inline-block;padding:2px 10px;border-radius:4px;">${isPos ? 'SIMPLIFIED TAX INVOICE' : 'CUSTOMER COPY — UAE 5% TAX INVOICE'} #${esc(qrData.no)}</div>
         </div>
         <div style="font-size:12px;margin-bottom:8px;line-height:1.5;">
@@ -4287,6 +4361,8 @@
           db.shop.trn = cloudShopSettings.trn || db.shop.trn;
           db.shop.phone = cloudShopSettings.phone || db.shop.phone;
           db.shop.address = cloudShopSettings.address || db.shop.address;
+          db.shop.website = cloudShopSettings.website ?? db.shop.website ?? '';
+          db.shop.socialMedia = cloudShopSettings.socialMedia ?? db.shop.socialMedia ?? '';
           db.shop.updatedAtMillis = cloudShopSettings.updatedAtMillis;
         }
       }
@@ -5919,13 +5995,13 @@
     const tailorMode = isTailorOnly();
     const restricted = isWorkshopRestricted();
     const scopedOrders = tailorMode ? db.orders.filter(orderMatchesActiveTailor) : db.orders;
-    const kotDueStats = computeOrderProgressStats(scopedOrders);
+    const kotDueStats = computeOrderProgressStats(scopedOrders, tailorMode);
     const list = [...scopedOrders].sort(compareOrdersNewestFirst).filter(o => {
       if (o.status === 'Refunded') return false;
       let stOk = true;
       if (kotFilter === 'Active') stOk = (o.status === 'In Cutting' || o.status === 'In Stitching' || o.status === 'Ready Pickup');
       else if (kotFilter === 'DueSoon') {
-        const dInfo = evaluateOrderDue(o);
+        const dInfo = evaluateOrderDue(o, tailorMode);
         stOk = !!(dInfo && dInfo.days <= 3);
       } else if (kotFilter !== 'All') stOk = o.status === kotFilter;
       const qOk = !q || o.invoiceNo.toLowerCase().includes(q) || (!tailorMode && o.customerName.toLowerCase().includes(q));
@@ -5964,10 +6040,12 @@
         </div>
 
         ${list.map(o => {
-          const dInfo = evaluateOrderDue(o);
+          const dInfo = evaluateOrderDue(o, tailorMode);
+          const tailorDueDisp = formatTailorDueDate(o.dueDate);
           const visiblePieces = tailorMode
             ? (o.abayas || []).map((ab, idx) => ({ ab, idx })).filter(pair => pieceMatchesTailor(pair.ab.assignedTailor, activeStaff?.name))
             : (o.abayas || []).map((ab, idx) => ({ ab, idx }));
+          const activeOrder = o.status !== 'Delivered' && o.status !== 'Refunded';
           return `
           <div class="card gold-border" style="display:flex;flex-direction:column;gap:10px;">
             <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
@@ -5977,11 +6055,14 @@
                   <span class="badge badge-blue">${esc(o.status)}</span>
                   ${dInfo ? `<span class="badge ${dInfo.badgeClass}">Due ${esc(dInfo.formattedDate)} • ${esc(dInfo.badgeText)}</span>` : ''}
                 </div>
-                <div style="font-weight:800;">${tailorMode ? `Assigned Pieces: ${visiblePieces.length}` : esc(o.customerName)} • Ordered: ${esc(formatDateTime(o.dateIso, o.createdAtMillis))} • Due: ${esc(o.dueDate || '-')}</div>
+                <div style="font-weight:800;">${tailorMode ? `Assigned Pieces: ${visiblePieces.length}` : esc(o.customerName)} • Ordered: ${esc(formatDateTime(o.dateIso, o.createdAtMillis))} • Due: ${esc(tailorMode ? tailorDueDisp : (o.dueDate || '-'))}</div>
+                ${(!tailorMode && activeOrder && o.dueDate) ? `<div style="font-size:11px;font-weight:800;color:var(--gold-text);margin-top:2px;">Tailor Due (-2d): ${esc(tailorDueDisp)}</div>` : ''}
               </div>
               <div style="display:flex;gap:6px;flex-wrap:wrap;">
                 ${o.status === 'In Cutting' ? `<button class="btn btn-sm btn-blue" onclick="app.advanceStatus('${o.id}', 'In Stitching')">Start Stitching</button>` : ''}
                 ${(o.status === 'In Cutting' || o.status === 'In Stitching') ? `<button class="btn btn-sm btn-emerald" onclick="app.advanceStatus('${o.id}', 'Ready Pickup')">Mark Ready</button>` : ''}
+                ${!tailorMode && activeOrder && (o.abayas || []).length > 0 ? `<button class="btn btn-sm btn-gold" onclick="app.openReassignTailorModal('${o.id}')">✂ Edit Tailor</button>` : ''}
+                ${!tailorMode && activeOrder && (o.abayas || []).length > 0 ? `<button class="btn btn-sm btn-outline" onclick="app.notifyTailorForOrder('${o.id}')">🔔 Notify Tailor</button>` : ''}
                 ${!restricted ? `<button class="btn btn-sm ${o.status === 'Ready Pickup' ? 'btn-gold' : 'btn-outline-emerald'}" onclick="app.whatsappCustomerStatus('${o.id}')">📲 ${o.status === 'Ready Pickup' ? 'WA Ready ✨' : 'WA Status'}</button>` : ''}
                 ${!tailorMode ? `<button class="btn btn-sm btn-outline" onclick="app.openDocPrintCenter('${o.id}', 'kot')">🖨 Gate Pass</button>` : ''}
               </div>
@@ -6414,6 +6495,10 @@
             </div>
           </div>
           <div class="field"><label>Address</label><input id="set-address" class="input" value="${esc(db.shop.address)}"/></div>
+          <div class="grid-2">
+            <div class="field"><label>Website (shown on bills)</label><input id="set-website" class="input" value="${esc(db.shop.website || '')}" placeholder="www.kifafcouture.com"/></div>
+            <div class="field"><label>Social Media (Instagram / TikTok / etc.)</label><input id="set-social" class="input" value="${esc(db.shop.socialMedia || '')}" placeholder="@kifafcouture"/></div>
+          </div>
           <div class="field"><label>Google Sheets Apps Script Webhook URL</label><input id="set-webhook" class="input" value="${esc(db.shop.webhookUrl)}"/></div>
 
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;padding:10px;border-radius:10px;background:${db.cloudSync.isError ? 'var(--crimson-soft)' : 'var(--emerald-soft)'};border:1px solid ${db.cloudSync.isError ? 'var(--crimson-border)' : 'var(--emerald-border)'};">
@@ -6685,6 +6770,10 @@
     ctx.font = '15px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
     ctx.fillText(`${db.shop.address || ''} • Tel: ${db.shop.phone || ''}`, tx, ly + 66);
     ctx.fillText(`UAE VAT TRN: ${db.shop.trn || '-'}`, tx, ly + 86);
+    if (shopOnlineLine()) {
+      ctx.font = 'bold 13px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
+      ctx.fillText(shopOnlineLine(), tx, ly + 104);
+    }
 
     ctx.textAlign = 'right';
     ctx.fillStyle = '#0F172A';
@@ -6806,7 +6895,14 @@
       ctx.fillStyle = '#333333';
       ctx.font = '15px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
       ctx.fillText(`${db.shop.address || ''} | Tel: ${db.shop.phone || ''} | TRN: ${db.shop.trn || '-'}`, page.W / 2, y);
-      y += 26;
+      y += 22;
+      if (shopOnlineLine()) {
+        ctx.font = 'bold 14px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
+        ctx.fillText(shopOnlineLine(), page.W / 2, y);
+        y += 22;
+      } else {
+        y += 4;
+      }
       const badgeTxt = 'CUSTOMER COPY — UAE 5% TAX INVOICE';
       ctx.font = 'bold 16px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
       const bw = ctx.measureText(badgeTxt).width + 32;
@@ -6941,18 +7037,19 @@
 
     if (showKot) {
       const abayas = o.abayas || [];
+      const kotTailorDue = tailorDueDateIso(o.dueDate);
       let page = makeA4Page();
       let y = await drawPdfShopHeader(
         page.ctx, page.W, page.M, logoImg,
         'CUTTING MASTER GATE PASS',
         `ZERO PRICES • Invoice #${o.invoiceNo}`,
-        `DUE: ${o.dueDate || '-'}`,
+        `TAILOR DUE: ${kotTailorDue}`,
         '#B45309'
       );
       drawPdfRoundRect(page.ctx, page.M, y, page.CW, 46, 8, '#FFFBEB', '#C5A059', 1.5);
       page.ctx.fillStyle = '#0F172A';
       page.ctx.font = 'bold 16px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
-        page.ctx.fillText(`Customer: ${o.customerName || '-'}   •   Ordered: ${formatDateTime(o.dateIso, o.createdAtMillis)}   •   Pieces: ${abayas.length}   •   Due: ${o.dueDate || '-'}`, page.M + 14, y + 14);
+      page.ctx.fillText(`Customer: ${o.customerName || '-'}   •   Ordered: ${formatDateTime(o.dateIso, o.createdAtMillis)}   •   Pieces: ${abayas.length}   •   Tailor Due: ${kotTailorDue}`, page.M + 14, y + 14);
       y += 62;
 
       for (let i = 0; i < abayas.length; i++) {
@@ -6972,7 +7069,7 @@
         if (y + cardH > page.H - 72) {
           pages.push(page);
           page = makeA4Page();
-          y = await drawPdfShopHeader(page.ctx, page.W, page.M, logoImg, 'CUTTING GATE PASS (CONT.)', `ZERO PRICES • Invoice #${o.invoiceNo}`, `DUE: ${o.dueDate || '-'}`, '#B45309');
+          y = await drawPdfShopHeader(page.ctx, page.W, page.M, logoImg, 'CUTTING GATE PASS (CONT.)', `ZERO PRICES • Invoice #${o.invoiceNo}`, `TAILOR DUE: ${kotTailorDue}`, '#B45309');
         }
         drawPdfRoundRect(page.ctx, page.M, y, page.CW, cardH, 10, '#FFFFFF', '#0F172A', 1.5);
         page.ctx.fillStyle = '#F1F5F9';
@@ -7133,7 +7230,14 @@
     ctx.fillText(`${db.shop.address || ''} • Tel: ${db.shop.phone || ''}`, page.W / 2, y);
     y += 24;
     ctx.fillText(`UAE VAT TRN: ${db.shop.trn || '-'}`, page.W / 2, y);
-    y += 32;
+    y += 24;
+    if (shopOnlineLine()) {
+      ctx.font = 'bold 14px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
+      ctx.fillText(shopOnlineLine(), page.W / 2, y);
+      y += 24;
+    } else {
+      y += 8;
+    }
 
     ctx.fillStyle = isRef ? '#DC2626' : '#0F172A';
     ctx.font = 'bold 20px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
@@ -7653,7 +7757,7 @@
 
   function getPdfSpecKey(spec) {
     if (!spec) return 'empty:' + (lastPrintDoc.title || '');
-    return JSON.stringify(spec) + ':' + (db.shop.name || '') + ':' + (db.shop.trn || '');
+    return JSON.stringify(spec) + ':' + (db.shop.name || '') + ':' + (db.shop.trn || '') + ':' + (db.shop.website || '') + ':' + (db.shop.socialMedia || '');
   }
 
   async function renderWeeklyPendingPdfPages() {
@@ -7893,6 +7997,7 @@
           <div style="font-size:14px;font-weight:900;">${esc(db.shop.name)}</div>
           <div style="font-size:11px;font-weight:700;">${esc(db.shop.nameAr)}</div>
           <div style="font-size:9.5px;">${esc(db.shop.address)} | TRN: ${esc(db.shop.trn)}</div>
+          ${shopOnlineLine() ? `<div style="font-size:9px;color:#334155;margin-top:2px;">${esc(shopOnlineLine())}</div>` : ''}
           <div style="font-size:10px;font-weight:900;margin-top:3px;">SIMPLIFIED TAX INVOICE</div>
         </div>
         <div style="font-size:10.5px;margin-bottom:6px;">
@@ -7957,6 +8062,7 @@
           ${logoTag}
           <h2 style="font-size:17px;font-weight:900;margin:0;">${esc(db.shop.name)} — ${esc(db.shop.nameAr)}</h2>
           <div style="font-size:10px;color:#333;">${esc(db.shop.address)} | Tel: ${esc(db.shop.phone)} | TRN: ${esc(db.shop.trn)}</div>
+          ${shopOnlineLine() ? `<div style="font-size:9.5px;color:#475569;margin-top:2px;">${esc(shopOnlineLine())}</div>` : ''}
           <div style="font-size:12px;font-weight:900;margin-top:4px;background:#000;color:#fff;display:inline-block;padding:2px 10px;border-radius:4px;">CUSTOMER COPY — UAE 5% TAX INVOICE</div>
         </div>
         <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:10px;gap:10px;">
@@ -8034,7 +8140,7 @@
           <div style="text-align:right;font-size:12px;">
             <div><b>Invoice:</b> #${esc(o.invoiceNo)}</div>
             <div><b>Ordered:</b> ${esc(billedStr)}</div>
-            <div><b>Due Date:</b> ${esc(o.dueDate || '-')}</div>
+            <div><b>Tailor Due:</b> ${esc(tailorDueDateIso(o.dueDate))}</div>
             <div><b>Stylist:</b> ${esc(o.staff)}</div>
           </div>
         </div>
@@ -8055,6 +8161,7 @@
           ${logoTag}
           <h2 style="font-size:16px;font-weight:900;margin:0;">${esc(db.shop.name)} — DELIVERY TIME SLIP</h2>
           <div style="font-size:11px;color:#333;">إيصال التسليم وتحصيل المتبقي</div>
+          ${shopOnlineLine() ? `<div style="font-size:9.5px;color:#475569;margin-top:2px;">${esc(shopOnlineLine())}</div>` : ''}
         </div>
         <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:12px;gap:10px;">
           <div><b>Invoice:</b> #${esc(o.invoiceNo)}<br/><b>Bill Date:</b> ${esc(billedStr)}<br/><b>Customer:</b> ${esc(o.customerName)}<br/><b>Mobile:</b> ${esc(o.mobile)}</div>
@@ -9745,11 +9852,11 @@
           <div style="display:flex;justify-content:space-between;border-bottom:2px solid #0F172A;padding-bottom:8px;">
             <div>
               <strong style="font-size:17px;">${esc(db.shop.name)} (${esc(db.shop.nameAr)})</strong><br/>
-              <span style="font-size:11px;">${esc(db.shop.address)} • Tel: ${esc(db.shop.phone)} • TRN: ${esc(db.shop.trn)}</span>
+              <span style="font-size:11px;">${esc(db.shop.address)} • Tel: ${esc(db.shop.phone)} • TRN: ${esc(db.shop.trn)}</span>${shopOnlineLine() ? `<br/><span style="font-size:10px;color:#475569;">${esc(shopOnlineLine())}</span>` : ''}
             </div>
             <div style="text-align:right;">
               <strong style="color:#991B1B;">7+ DAYS UNCOLLECTED REPORT</strong><br/>
-              Orders: ${list.length} • Balance: ${money(totalBal)}
+              Orders: ${list.length} • Balance: ${dirhamHtml(totalBal, '#991B1B')}
             </div>
           </div>
           <table class="print-table" style="margin-top:10px;">
@@ -9936,6 +10043,126 @@
         toast('Allow Microphone permission or use Direct Phone Call');
       }
     },
+    openReassignTailorModal(orderId) {
+      const o = (db.orders || []).find(x => x.id === orderId);
+      if (!o || !Array.isArray(o.abayas) || !o.abayas.length) {
+        toast('No pieces found on this order.');
+        return;
+      }
+      window.__reassignDraft = {
+        orderId: o.id,
+        tailors: o.abayas.map(ab => String(ab.assignedTailor || '').trim())
+      };
+      const tNames = [...new Set([
+        ...(db.tailors || []).map(t => String(t.name || '').trim()).filter(Boolean),
+        ...o.abayas.map(ab => String(ab.assignedTailor || '').trim()).filter(Boolean)
+      ])];
+      const custDue = o.dueDate ? new Date(parseDueMidnight(o.dueDate) || Date.now()).toLocaleDateString('en-US', { day: '2-digit', month: 'short', year: 'numeric' }) : '-';
+      const tailorDue = formatTailorDueDate(o.dueDate);
+      showModal(`
+        <div class="modal-head">
+          <div>
+            <h3>✂ Edit / Reassign Tailor — #${esc(o.invoiceNo)}</h3>
+            <div style="font-size:11px;color:var(--gold-light);margin-top:2px;">Customer Due: ${esc(custDue)} • Tailor Due (-2d): ${esc(tailorDue)}</div>
+          </div>
+          <button class="btn btn-sm btn-outline" onclick="app.closeModal()">✕</button>
+        </div>
+        <div class="modal-body" style="gap:10px;">
+          ${o.abayas.length > 1 && tNames.length > 0 ? `
+            <div style="background:var(--ivory);border:1px solid var(--sand);border-radius:10px;padding:10px;">
+              <div style="font-size:11px;font-weight:800;color:var(--muted);margin-bottom:6px;">Quick Apply to All ${o.abayas.length} Pieces:</div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                ${tNames.map(nm => `<button type="button" class="btn btn-sm btn-outline" style="border-color:var(--gold);" onclick="app.applyAllReassignTailor('${esc(nm)}')">${esc(nm)}</button>`).join('')}
+              </div>
+            </div>
+          ` : ''}
+          ${o.abayas.map((ab, idx) => `
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 10px;background:#fff;border:1px solid var(--slate-border);border-radius:10px;">
+              <div style="min-width:0;flex:1;">
+                <div style="font-weight:900;font-size:12.5px;">Piece #${idx + 1} • ${esc(ab.modelNumber || 'Custom Abaya')}</div>
+                <div class="muted" style="font-size:11px;">${esc(ab.fabric || 'Fabric not specified')}</div>
+              </div>
+              <select id="reassign-piece-${idx}" class="input" style="max-width:210px;" onchange="app.updateReassignPieceTailor(${idx}, this.value)">
+                ${tNames.map(nm => {
+                  const t = (db.tailors || []).find(x => x.name === nm);
+                  return `<option value="${esc(nm)}" ${ab.assignedTailor === nm ? 'selected' : ''}>${esc(nm)}${t ? ` (${t.pieceRate} / pc)` : ''}</option>`;
+                }).join('')}
+              </select>
+            </div>
+          `).join('')}
+          <label style="display:flex;align-items:center;gap:8px;font-size:12px;font-weight:700;cursor:pointer;padding:4px 2px;">
+            <input id="reassign-notify-cb" type="checkbox" checked style="width:16px;height:16px;"/>
+            Notify newly assigned tailor(s) via Intercom (shows -2 day tailor deadline)
+          </label>
+          <div style="display:flex;justify-content:flex-end;gap:8px;padding-top:6px;border-top:1px solid var(--sand);">
+            <button type="button" class="btn btn-outline" onclick="app.closeModal()">Cancel</button>
+            <button type="button" class="btn btn-blue" onclick="app.saveReassignTailors('${o.id}')">Save Tailors</button>
+          </div>
+        </div>
+      `);
+    },
+    applyAllReassignTailor(name) {
+      if (!window.__reassignDraft) return;
+      window.__reassignDraft.tailors = window.__reassignDraft.tailors.map(() => name);
+      window.__reassignDraft.tailors.forEach((_, idx) => {
+        const sel = document.getElementById(`reassign-piece-${idx}`);
+        if (sel) sel.value = name;
+      });
+    },
+    updateReassignPieceTailor(idx, name) {
+      if (!window.__reassignDraft) return;
+      window.__reassignDraft.tailors[idx] = name;
+    },
+    saveReassignTailors(orderId) {
+      const o = (db.orders || []).find(x => x.id === orderId);
+      if (!o || !window.__reassignDraft) return;
+      const notify = document.getElementById('reassign-notify-cb')?.checked !== false;
+      const changedByTailor = {};
+      o.abayas.forEach((ab, idx) => {
+        const prev = String(ab.assignedTailor || '').trim();
+        const next = String(window.__reassignDraft.tailors[idx] || prev).trim();
+        if (next && next !== prev) {
+          ab.assignedTailor = next;
+          const t = (db.tailors || []).find(x => x.name === next);
+          if (t) ab.tailorPieceRate = t.pieceRate;
+          if (!changedByTailor[next]) changedByTailor[next] = [];
+          changedByTailor[next].push('#' + (idx + 1));
+        }
+      });
+      window.__reassignDraft = null;
+      saveState();
+      postCloudPayload(orderToCloudPayload(o));
+      if (notify) {
+        const tailorDueDisp = formatTailorDueDate(o.dueDate);
+        Object.entries(changedByTailor).forEach(([tName, pcs]) => {
+          app.sendIntercomCall(
+            `Assigned Piece(s) ${pcs.join(', ')} on Order #${o.invoiceNo} • Due: ${tailorDueDisp}`,
+            { role: 'tailor', label: tName },
+            false,
+            o.invoiceNo
+          );
+        });
+      }
+      closeModal();
+      renderApp();
+      toast(`Tailor assignments updated for #${o.invoiceNo}`);
+    },
+    notifyTailorForOrder(orderId) {
+      const o = (db.orders || []).find(x => x.id === orderId);
+      if (!o) return;
+      const tDue = evaluateTailorOrderDue(o);
+      const dueLabel = tDue ? tDue.formattedDate : formatTailorDueDate(o.dueDate);
+      const badge = tDue ? tDue.badgeText : 'Reminder';
+      const tailors = [...new Set((o.abayas || []).map(a => String(a.assignedTailor || '').trim()).filter(Boolean))];
+      tailors.forEach(tName => {
+        app.sendIntercomCall(
+          `Reminder for #${o.invoiceNo}: Stitching Due ${dueLabel} (${badge}). Please finish & mark Ready.`,
+          { role: 'tailor', label: tName },
+          false,
+          o.invoiceNo
+        );
+      });
+    },
     zoomImage(title, src) {
       showModal(`
         <div class="modal-head"><h3>${esc(title)}</h3><button class="btn btn-sm btn-outline" onclick="app.closeModal()">✕</button></div>
@@ -10062,7 +10289,7 @@
           <div style="display:flex;justify-content:space-between;border-bottom:2px solid #0F172A;padding-bottom:8px;">
             <div>
               <strong style="font-size:18px;">${esc(db.shop.name)} (${esc(db.shop.nameAr)})</strong><br/>
-              <span style="font-size:11px;">TRN: ${esc(db.shop.trn)} • ${esc(db.shop.address)}</span>
+              <span style="font-size:11px;">TRN: ${esc(db.shop.trn)} • ${esc(db.shop.address)}</span>${shopOnlineLine() ? `<br/><span style="font-size:10px;color:#475569;">${esc(shopOnlineLine())}</span>` : ''}
             </div>
             <div style="text-align:right;">
               <strong>MONTHLY VAT &amp; P&amp;L REPORT</strong><br/>
@@ -10492,6 +10719,8 @@
       db.shop.trn = document.getElementById('set-trn').value.trim();
       db.shop.phone = document.getElementById('set-phone').value.trim();
       db.shop.address = document.getElementById('set-address').value.trim();
+      db.shop.website = (document.getElementById('set-website')?.value || '').trim();
+      db.shop.socialMedia = (document.getElementById('set-social')?.value || '').trim();
       db.shop.webhookUrl = document.getElementById('set-webhook').value.trim();
       const rawNext = parseInt(document.getElementById('set-next-order')?.value, 10);
       if (Number.isFinite(rawNext) && rawNext >= 1) {
@@ -10505,7 +10734,7 @@
         bespokeDraft.invoiceNo = nextInvoiceStr;
       }
       db.shop.updatedAtMillis = Date.now();
-      postCloudPayload({ type: 'SHOP_SETTINGS_SYNC', name: db.shop.name, nameAr: db.shop.nameAr, trn: db.shop.trn, phone: db.shop.phone, address: db.shop.address, nextOrderNumber: db.shop.nextOrderNumber, updatedAtMillis: db.shop.updatedAtMillis });
+      postCloudPayload({ type: 'SHOP_SETTINGS_SYNC', name: db.shop.name, nameAr: db.shop.nameAr, trn: db.shop.trn, phone: db.shop.phone, address: db.shop.address, website: db.shop.website, socialMedia: db.shop.socialMedia, nextOrderNumber: db.shop.nextOrderNumber, updatedAtMillis: db.shop.updatedAtMillis });
       saveState(); renderApp();
       toast('Shop settings saved • Next Order #' + nextInvoiceStr);
     },
@@ -10537,7 +10766,7 @@
       for (const tl of (db.tailors || [])) await postCloudPayload({ type: 'TAILOR_UPSERT', id: tl.id, name: tl.name, rate: tl.pieceRate || 45, updatedAtMillis: tl.updatedAtMillis || Date.now() });
       for (const p of (db.products || [])) await postCloudPayload({ type: 'PRODUCT_UPSERT', id: p.id, modelNumber: p.modelNumber, barcode: p.barcode, name: p.name, fabric: p.fabric, categoryId: p.categoryId, sellPrice: p.sellPrice, buyCost: p.costPrice, vat: 5, stock: p.stock, active: true, updatedAtMillis: p.updatedAtMillis || Date.now(), imageB64: (p.imageDataUri || '').replace(/^data:image\/[^;]+;base64,/, ''), sketchB64: (p.sketchDataUri || '').replace(/^data:image\/[^;]+;base64,/, '') });
       if (db.clothOptions) await postCloudPayload({ type: 'CLOTH_OPTIONS_SYNC', ...db.clothOptions, updatedAtMillis: Date.now() });
-      await postCloudPayload({ type: 'SHOP_SETTINGS_SYNC', name: db.shop.name, nameAr: db.shop.nameAr, trn: db.shop.trn, phone: db.shop.phone, address: db.shop.address, nextOrderNumber: db.shop.nextOrderNumber, updatedAtMillis: db.shop.updatedAtMillis || Date.now() });
+      await postCloudPayload({ type: 'SHOP_SETTINGS_SYNC', name: db.shop.name, nameAr: db.shop.nameAr, trn: db.shop.trn, phone: db.shop.phone, address: db.shop.address, website: db.shop.website || '', socialMedia: db.shop.socialMedia || '', nextOrderNumber: db.shop.nextOrderNumber, updatedAtMillis: db.shop.updatedAtMillis || Date.now() });
       await syncCloudNow(false);
     },
     syncCloudNow() { syncCloudNow(false); },

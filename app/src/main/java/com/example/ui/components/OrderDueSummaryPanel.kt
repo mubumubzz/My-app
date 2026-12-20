@@ -212,14 +212,15 @@ private fun SummaryStatBox(
 fun DueDateNotificationBanner(
     urgentTwoDayOrders: List<OrderDueInfo>,
     onOrderClick: (OrderEntity) -> Unit,
-    onSendReminder: ((OrderEntity) -> Unit)? = null
+    onSendReminder: ((OrderEntity) -> Unit)? = null,
+    isTailorMode: Boolean = false
 ) {
     if (urgentTwoDayOrders.isEmpty()) return
     val kc = LocalKifafColors.current
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .testTag("due_date_2day_notification_banner"),
+            .testTag(if (isTailorMode) "tailor_due_date_notification_banner" else "due_date_2day_notification_banner"),
         shape = RoundedCornerShape(12.dp),
         color = kc.crimsonSoft,
         border = BorderStroke(1.5.dp, kc.crimson)
@@ -239,7 +240,11 @@ fun DueDateNotificationBanner(
                     modifier = Modifier.size(18.dp)
                 )
                 Text(
-                    text = "Due Date Alert! (${urgentTwoDayOrders.size} order${if (urgentTwoDayOrders.size == 1) "" else "s"} ≤2 Days / Date Reached)",
+                    text = if (isTailorMode) {
+                        "Tailor Due Alert! (${urgentTwoDayOrders.size} ticket${if (urgentTwoDayOrders.size == 1) "" else "s"} Due ≤2 Days / Today)"
+                    } else {
+                        "Due Date Alert! (${urgentTwoDayOrders.size} order${if (urgentTwoDayOrders.size == 1) "" else "s"} ≤2 Days / Date Reached)"
+                    },
                     fontWeight = FontWeight.Black,
                     fontSize = 12.5.sp,
                     color = kc.crimson
@@ -257,7 +262,11 @@ fun DueDateNotificationBanner(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "#${info.order.invoiceNo} • ${info.order.customerName}",
+                        text = if (isTailorMode) {
+                            "Ticket #${info.order.invoiceNo} • Due ${info.formattedDueDate}"
+                        } else {
+                            "#${info.order.invoiceNo} • ${info.order.customerName}"
+                        },
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.Bold,
                         color = kc.textPrimary,
@@ -476,10 +485,13 @@ fun DueDateColumnCard(
 }
 
 @Composable
-fun DueDateStatusPill(order: OrderEntity) {
+fun DueDateStatusPill(
+    order: OrderEntity,
+    forTailor: Boolean = false
+) {
     val kc = LocalKifafColors.current
-    val info = remember(order.invoiceNo, order.deliveryDate, order.status) {
-        DueDateUtils.evaluateOrderDue(order)
+    val info = remember(order.invoiceNo, order.deliveryDate, order.status, forTailor) {
+        DueDateUtils.evaluateOrderDue(order, forTailor = forTailor)
     } ?: return
     val colors = urgencyColors(info.urgency, kc)
     Surface(

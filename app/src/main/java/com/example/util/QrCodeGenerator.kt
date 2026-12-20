@@ -152,103 +152,19 @@ object QrCodeGenerator {
     fun buildPosBillQrUrl(
         shop: ShopSettingsEntity,
         sale: RetailSaleEntity,
-        items: List<RetailCartItem>
+        @Suppress("UNUSED_PARAMETER") items: List<RetailCartItem>
     ): String {
-        val rawSum = items.sumOf { it.price * it.qty }
-        val unitScale = if (rawSum > 0.0 && abs(sale.grossTotal - rawSum) > 0.1 && abs(sale.subtotal - rawSum) <= 0.25) 1.05 else 1.0
-        val itemArray = JSONArray()
-        items.take(6).forEach { it ->
-            val lineTotal = kotlin.math.round(it.price * unitScale * it.qty * 100.0) / 100.0
-            val label = buildString {
-                append(it.name.take(20))
-                if (it.modelNumber.isNotBlank()) append(" (${it.modelNumber.take(10)})")
-            }
-            itemArray.put(JSONArray().apply {
-                put(label)
-                put(it.qty)
-                put(lineTotal)
-            })
-        }
-        if (items.size > 6) {
-            itemArray.put(JSONArray().apply {
-                put("+${items.size - 6} more")
-                put(1)
-                put(0.0)
-            })
-        }
-        val json = JSONObject().apply {
-            put("v", 1)
-            put("t", "POS")
-            put("sh", shop.name.take(28))
-            put("ph", shop.phone.take(18))
-            put("trn", shop.trn.take(20))
-            put("no", sale.receiptNo)
-            put("dt", AtelierPrintManager.formatDateTime(sale.dateIso, sale.createdAtMillis))
-            put("st", sale.staff.take(16))
-            put("pm", sale.paymentMode.take(16))
-            put("nt", String.format(Locale.US, "%.2f", sale.subtotal))
-            put("vt", String.format(Locale.US, "%.2f", sale.vat))
-            put("gt", String.format(Locale.US, "%.2f", sale.grossTotal))
-            put("ss", if (sale.status.equals("Refunded", ignoreCase = true)) "Refunded" else "Paid")
-            put("it", itemArray)
-        }
-        val encoded = "j." + encodeUrlSafeBase64(json.toString().toByteArray(StandardCharsets.UTF_8))
-        return "${resolveViewerBaseUrl(shop)}?billpdf=$encoded"
+        val code = java.net.URLEncoder.encode(sale.receiptNo.trim(), "UTF-8")
+        return "${resolveViewerBaseUrl(shop)}?bill=$code"
     }
 
     fun buildBespokeBillQrUrl(
         shop: ShopSettingsEntity,
         order: OrderEntity,
-        abayas: List<BespokeAbayaItem>
+        @Suppress("UNUSED_PARAMETER") abayas: List<BespokeAbayaItem>
     ): String {
-        val rawSum = abayas.sumOf { it.price }
-        val rowScale = if (rawSum > 0.0 && abs(rawSum - order.netTotal) < 0.5 && abs(order.grossTotal - rawSum) > 0.5) 1.05 else 1.0
-        val itemArray = JSONArray()
-        abayas.take(6).forEachIndexed { idx, ab ->
-            val piecePrice = kotlin.math.round(ab.price * rowScale * 100.0) / 100.0
-            val label = "#${idx + 1} ${ab.modelNumber.ifBlank { "Custom" }} (${ab.fabric.ifBlank { "Abaya" }})".take(26)
-            itemArray.put(JSONArray().apply {
-                put(label)
-                put(1)
-                put(piecePrice)
-            })
-        }
-        if (abayas.size > 6) {
-            itemArray.put(JSONArray().apply {
-                put("+${abayas.size - 6} more")
-                put(1)
-                put(0.0)
-            })
-        }
-        val json = JSONObject().apply {
-            put("v", 1)
-            put("t", "BESPOKE")
-            put("sh", shop.name.take(28))
-            put("ph", shop.phone.take(18))
-            put("trn", shop.trn.take(20))
-            put("no", order.invoiceNo)
-            put("dt", AtelierPrintManager.formatDateTime(order.dateIso, order.createdAtMillis))
-            put("du", order.deliveryDate.take(14))
-            put("cu", order.customerName.take(22))
-            put("cm", order.mobile.take(18))
-            put("st", order.staff.take(16))
-            put("nt", String.format(Locale.US, "%.2f", order.netTotal))
-            put("vt", String.format(Locale.US, "%.2f", order.vat))
-            put("gt", String.format(Locale.US, "%.2f", order.grossTotal))
-            put("ad", String.format(Locale.US, "%.2f", order.advancePaid))
-            put("bl", String.format(Locale.US, "%.2f", order.balanceDue))
-            put(
-                "ss",
-                when {
-                    order.status == OrderStatus.REFUNDED -> "Refunded"
-                    order.balanceDue <= 0.01 -> "Paid"
-                    else -> order.status
-                }
-            )
-            put("it", itemArray)
-        }
-        val encoded = "j." + encodeUrlSafeBase64(json.toString().toByteArray(StandardCharsets.UTF_8))
-        return "${resolveViewerBaseUrl(shop)}?billpdf=$encoded"
+        val code = java.net.URLEncoder.encode(order.invoiceNo.trim(), "UTF-8")
+        return "${resolveViewerBaseUrl(shop)}?bill=$code"
     }
 
     fun parseBillScan(raw: String): ScannedBillPdfData? {

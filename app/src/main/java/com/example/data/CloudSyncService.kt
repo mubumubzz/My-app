@@ -62,6 +62,8 @@ data class CloudShopSettingsDto(
     val phone: String = "",
     val address: String = "",
     val nextOrderNumber: Int = 1,
+    val website: String = "",
+    val socialMedia: String = "",
     val updatedAtMillis: Long = 0L
 )
 
@@ -461,6 +463,8 @@ class CloudSyncService {
                                     phone = obj.optString("phone", "").trim(),
                                     address = obj.optString("address", "").trim(),
                                     nextOrderNumber = obj.optInt("nextOrderNumber", 1).coerceAtLeast(1),
+                                    website = obj.optString("website", "").trim(),
+                                    socialMedia = obj.optString("socialMedia", "").trim(),
                                     updatedAtMillis = ts
                                 )
                             }
@@ -901,6 +905,8 @@ class CloudSyncService {
                                 phone = ssObj.optString("phone", "").trim(),
                                 address = ssObj.optString("address", "").trim(),
                                 nextOrderNumber = ssObj.optInt("nextOrderNumber", 1).coerceAtLeast(1),
+                                website = ssObj.optString("website", "").trim(),
+                                socialMedia = ssObj.optString("socialMedia", "").trim(),
                                 updatedAtMillis = ts
                             )
                         }

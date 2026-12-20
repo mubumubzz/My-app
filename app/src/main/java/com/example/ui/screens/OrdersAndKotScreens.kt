@@ -36,12 +36,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Dialpad
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.NotificationsActive
@@ -53,6 +55,7 @@ import androidx.compose.material.icons.filled.Undo
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -94,6 +97,7 @@ import com.example.data.CustomerVipTier
 import com.example.data.OrderEntity
 import com.example.data.OrderStatus
 import com.example.data.ShopSettingsEntity
+import com.example.data.TailorEntity
 import com.example.ui.KotBannerState
 import com.example.ui.components.DueDateColumnCard
 import com.example.ui.components.DueDateNotificationBanner
@@ -1102,6 +1106,7 @@ private fun pieceMatchesTailor(pieceTailor: String, activeTailorName: String): B
 fun CuttingKotScreen(
     shop: ShopSettingsEntity,
     orders: List<OrderEntity>,
+    tailors: List<TailorEntity> = emptyList(),
     kotBanner: KotBannerState?,
     canSettleOrders: Boolean,
     isTailorOnly: Boolean = false,
@@ -1113,13 +1118,16 @@ fun CuttingKotScreen(
     onTestBell: () -> Unit,
     onSyncCloud: () -> Unit,
     onAdvanceStatus: (OrderEntity, String) -> Unit,
-    onPrintGatePass: (OrderEntity) -> Unit
+    onPrintGatePass: (OrderEntity) -> Unit,
+    onReassignTailors: (OrderEntity, List<BespokeAbayaItem>, Boolean) -> Unit = { _, _, _ -> },
+    onNotifyTailor: (OrderEntity, String) -> Unit = { _, _ -> }
 ) {
     val context = LocalContext.current
     val kc = LocalKifafColors.current
     var kotSearch by remember { mutableStateOf("") }
     var kotStatusFilter by remember { mutableStateOf("active") }
     var zoomedImagePath by remember { mutableStateOf<String?>(null) }
+    var reassignOrder by remember { mutableStateOf<OrderEntity?>(null) }
 
     val scopedOrders = remember(orders, isTailorOnly, activeTailorName) {
         if (!isTailorOnly) {
@@ -1138,7 +1146,7 @@ fun CuttingKotScreen(
             val matchStatus = when (kotStatusFilter) {
                 "active" -> o.status != OrderStatus.DELIVERED && o.status != OrderStatus.REFUNDED
                 "due_soon" -> {
-                    val info = DueDateUtils.evaluateOrderDue(o)
+                    val info = DueDateUtils.evaluateOrderDue(o, forTailor = isTailorOnly)
                     info != null && info.daysRemaining <= 3
                 }
                 "all" -> true
@@ -1156,7 +1164,9 @@ fun CuttingKotScreen(
         }.sortedWith(DueDateUtils.orderNewestFirstComparator)
     }
 
-    val kotDueStats = remember(scopedOrders) { DueDateUtils.computeOrderProgressStats(scopedOrders) }
+    val kotDueStats = remember(scopedOrders, isTailorOnly) {
+        DueDateUtils.computeOrderProgressStats(scopedOrders, forTailor = isTailorOnly)
+    }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val sidePad = if (maxWidth > 1120.dp) ((maxWidth - 1120.dp) / 2) + 14.dp else 14.dp
@@ -1242,11 +1252,12 @@ fun CuttingKotScreen(
             )
         }
 
-        if (!isTailorOnly && kotDueStats.urgentTwoDayOrders.isNotEmpty()) {
+        if (kotDueStats.urgentTwoDayOrders.isNotEmpty()) {
             item {
                 DueDateNotificationBanner(
                     urgentTwoDayOrders = kotDueStats.urgentTwoDayOrders,
-                    onOrderClick = onPrintGatePass
+                    onOrderClick = { o -> if (!isTailorOnly) onPrintGatePass(o) },
+                    isTailorMode = isTailorOnly
                 )
             }
         }
@@ -1476,7 +1487,7 @@ fun CuttingKotScreen(
                                 )
                                 Text(
                                     text = if (isTailorOnly) {
-                                        "Ordered: ${AtelierPrintManager.formatDateTime(o.dateIso, o.createdAtMillis)} • Due: ${DueDateUtils.formatShortDate(o.deliveryDate)} • ${visibleAbayas.size} Assigned Piece(s)"
+                                        "Ordered: ${AtelierPrintManager.formatDateTime(o.dateIso, o.createdAtMillis)} • Due: ${DueDateUtils.formatTailorDueDate(o.deliveryDate)} • ${visibleAbayas.size} Assigned Piece(s)"
                                     } else {
                                         "Ordered: ${AtelierPrintManager.formatDateTime(o.dateIso, o.createdAtMillis)} • Due: ${DueDateUtils.formatShortDate(o.deliveryDate)} • Stylist: ${o.staff}"
                                     },
@@ -1484,7 +1495,15 @@ fun CuttingKotScreen(
                                     fontWeight = FontWeight.SemiBold,
                                     color = kc.textPrimary
                                 )
-                                DueDateStatusPill(order = o)
+                                if (!isTailorOnly && o.deliveryDate.isNotBlank() && o.status != OrderStatus.DELIVERED && o.status != OrderStatus.REFUNDED) {
+                                    Text(
+                                        text = "Tailor Due (-2d): ${DueDateUtils.formatTailorDueDate(o.deliveryDate)}",
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = kc.goldText
+                                    )
+                                }
+                                DueDateStatusPill(order = o, forTailor = isTailorOnly)
                             }
                             Surface(
                                 shape = RoundedCornerShape(999.dp),
@@ -1536,6 +1555,34 @@ fun CuttingKotScreen(
                                 }
                             }
                             if (!isTailorOnly) {
+                                if (o.status != OrderStatus.DELIVERED && o.status != OrderStatus.REFUNDED && allAbayas.isNotEmpty()) {
+                                    OutlinedButton(
+                                        onClick = { reassignOrder = o },
+                                        border = BorderStroke(1.2.dp, BurnishedGold),
+                                        colors = ButtonDefaults.outlinedButtonColors(
+                                            containerColor = kc.amberSoft,
+                                            contentColor = kc.goldText
+                                        ),
+                                        modifier = Modifier.testTag("kot_edit_tailor_${o.invoiceNo}")
+                                    ) {
+                                        Icon(Icons.Default.Edit, contentDescription = "Edit tailor", modifier = Modifier.size(15.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("Edit Tailor", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                    val distinctTailors = allAbayas.map { it.assignedTailor.trim() }.filter { it.isNotBlank() }.distinct()
+                                    if (distinctTailors.isNotEmpty()) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                distinctTailors.forEach { tName -> onNotifyTailor(o, tName) }
+                                            },
+                                            modifier = Modifier.testTag("kot_notify_tailor_${o.invoiceNo}")
+                                        ) {
+                                            Icon(Icons.Default.NotificationsActive, contentDescription = "Notify tailor", modifier = Modifier.size(15.dp))
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text("Notify Tailor", fontSize = 12.sp)
+                                        }
+                                    }
+                                }
                                 OutlinedButton(onClick = { onPrintGatePass(o) }) {
                                     Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(15.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
@@ -1695,6 +1742,19 @@ fun CuttingKotScreen(
             }
         }
     }
+    }
+
+    reassignOrder?.let { orderToEdit ->
+        ReassignTailorDialog(
+            order = orderToEdit,
+            initialAbayas = parseAbayas(orderToEdit),
+            tailors = tailors,
+            onDismiss = { reassignOrder = null },
+            onSave = { updatedAbayas, notify ->
+                onReassignTailors(orderToEdit, updatedAbayas, notify)
+                reassignOrder = null
+            }
+        )
     }
 
     zoomedImagePath?.let { path ->
@@ -1945,3 +2005,249 @@ fun RefundBespokeOrderDialog(
         }
     }
 }
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun ReassignTailorDialog(
+    order: OrderEntity,
+    initialAbayas: List<BespokeAbayaItem>,
+    tailors: List<TailorEntity>,
+    onDismiss: () -> Unit,
+    onSave: (List<BespokeAbayaItem>, Boolean) -> Unit
+) {
+    val kc = LocalKifafColors.current
+    var editedPieces by remember(order.invoiceNo, initialAbayas) {
+        mutableStateOf(initialAbayas)
+    }
+    var notifyTailors by remember { mutableStateOf(true) }
+    var openMenuIdx by remember { mutableStateOf<Int?>(null) }
+
+    val tailorOptions = remember(tailors, editedPieces) {
+        val fromDb = tailors.map { it.name.trim() }.filter { it.isNotBlank() }
+        val fromPieces = editedPieces.map { it.assignedTailor.trim() }.filter { it.isNotBlank() }
+        (fromDb + fromPieces).distinct()
+    }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 520.dp)
+                .testTag("reassign_tailor_dialog"),
+            shape = RoundedCornerShape(16.dp),
+            color = kc.cardBg,
+            border = BorderStroke(1.5.dp, BurnishedGold)
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(NavyObsidian)
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = "Edit / Reassign Tailor — #${order.invoiceNo}",
+                        color = BurnishedGold,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 15.sp
+                    )
+                    Text(
+                        text = "Customer Due: ${DueDateUtils.formatShortDate(order.deliveryDate)} • Tailor Due (-2d): ${DueDateUtils.formatTailorDueDate(order.deliveryDate)}",
+                        color = PureWhite.copy(alpha = 0.88f),
+                        fontSize = 11.5.sp
+                    )
+                }
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState())
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (editedPieces.size > 1 && tailorOptions.isNotEmpty()) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = kc.subtleBg,
+                            border = BorderStroke(1.dp, kc.sandBorder)
+                        ) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = "Quick Apply to All ${editedPieces.size} Pieces:",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = kc.textMuted
+                                )
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    tailorOptions.forEach { tName ->
+                                        val rate = tailors.firstOrNull { it.name.equals(tName, ignoreCase = true) }?.rate
+                                        OutlinedButton(
+                                            onClick = {
+                                                editedPieces = editedPieces.map { item ->
+                                                    item.copy(
+                                                        assignedTailor = tName,
+                                                        tailorPieceRate = rate ?: item.tailorPieceRate
+                                                    )
+                                                }
+                                            },
+                                            border = BorderStroke(1.dp, BurnishedGold),
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .testTag("apply_all_tailor_${tName.lowercase().replace(" ", "_")}")
+                                        ) {
+                                            Text(tName, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = kc.textPrimary)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    editedPieces.forEachIndexed { idx, piece ->
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = kc.cardBg,
+                            border = BorderStroke(1.dp, kc.slateBorder)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Piece #${idx + 1} • ${piece.modelNumber.ifBlank { "Custom Abaya" }}",
+                                        fontWeight = FontWeight.Black,
+                                        fontSize = 12.5.sp,
+                                        color = kc.textPrimary
+                                    )
+                                    Text(
+                                        text = piece.fabric.ifBlank { "Fabric not specified" },
+                                        fontSize = 11.sp,
+                                        color = kc.textMuted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Box {
+                                    OutlinedButton(
+                                        onClick = { openMenuIdx = idx },
+                                        border = BorderStroke(1.2.dp, BurnishedGold),
+                                        colors = ButtonDefaults.outlinedButtonColors(
+                                            containerColor = kc.amberSoft,
+                                            contentColor = kc.goldText
+                                        ),
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("reassign_piece_${idx}_tailor_btn")
+                                    ) {
+                                        Text(
+                                            text = piece.assignedTailor.ifBlank { "Select Tailor" },
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1
+                                        )
+                                        Icon(Icons.Default.ArrowDropDown, contentDescription = "Choose tailor", modifier = Modifier.size(18.dp))
+                                    }
+                                    DropdownMenu(
+                                        expanded = openMenuIdx == idx,
+                                        onDismissRequest = { openMenuIdx = null }
+                                    ) {
+                                        if (tailorOptions.isEmpty()) {
+                                            DropdownMenuItem(
+                                                text = { Text("No tailors configured in Settings") },
+                                                onClick = { openMenuIdx = null }
+                                            )
+                                        } else {
+                                            tailorOptions.forEach { tName ->
+                                                val rate = tailors.firstOrNull { it.name.equals(tName, ignoreCase = true) }?.rate
+                                                DropdownMenuItem(
+                                                    text = {
+                                                        Text(
+                                                            text = if (rate != null) "$tName (${rate.toInt()} / pc)" else tName,
+                                                            fontWeight = if (piece.assignedTailor.equals(tName, ignoreCase = true)) FontWeight.Black else FontWeight.Normal
+                                                        )
+                                                    },
+                                                    onClick = {
+                                                        editedPieces = editedPieces.mapIndexed { i, it ->
+                                                            if (i == idx) {
+                                                                it.copy(
+                                                                    assignedTailor = tName,
+                                                                    tailorPieceRate = rate ?: it.tailorPieceRate
+                                                                )
+                                                            } else it
+                                                        }
+                                                        openMenuIdx = null
+                                                    }
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { notifyTailors = !notifyTailors }
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Checkbox(
+                            checked = notifyTailors,
+                            onCheckedChange = { notifyTailors = it },
+                            modifier = Modifier.testTag("reassign_notify_tailors_checkbox")
+                        )
+                        Text(
+                            text = "Notify newly assigned tailor(s) via Intercom (shows -2 day tailor deadline)",
+                            fontSize = 11.5.sp,
+                            color = kc.textPrimary,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+
+                HorizontalDivider(color = kc.sandBorder)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(kc.subtleBg)
+                        .padding(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
+                ) {
+                    TextButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.minimumInteractiveComponentSize()
+                    ) {
+                        Text("Cancel")
+                    }
+                    Button(
+                        onClick = { onSave(editedPieces, notifyTailors) },
+                        colors = ButtonDefaults.buttonColors(containerColor = AtelierBlue),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("save_reassign_tailors_btn")
+                    ) {
+                        Text("Save Tailors", fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
+}
+

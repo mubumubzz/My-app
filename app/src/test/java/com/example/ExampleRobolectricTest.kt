@@ -148,12 +148,13 @@ class ExampleRobolectricTest {
     val posUrl = com.example.util.QrCodeGenerator.buildPosBillQrUrl(shop, sale, items)
     val posMatrix = com.example.util.QrCodeGenerator.encodeMatrix(posUrl)
     org.junit.Assert.assertNotNull(posMatrix)
-    org.junit.Assert.assertTrue((posMatrix?.size ?: 0) >= 21)
+    org.junit.Assert.assertTrue(posUrl.endsWith("?bill=POS-1042"))
+    org.junit.Assert.assertTrue("Expected compact QR matrix, got ${posMatrix?.size}", (posMatrix?.size ?: 999) in 21..65)
 
     val parsedPos = com.example.util.QrCodeGenerator.parseBillScan(posUrl)
     assertEquals("POS-1042", parsedPos?.billNo)
     assertEquals("POS", parsedPos?.billType)
-    assertEquals(true, parsedPos?.isFromQrPayload)
+    assertEquals(false, parsedPos?.isFromQrPayload)
 
     val order = com.example.data.OrderEntity(
       invoiceNo = "FF-2026-88",
@@ -181,14 +182,49 @@ class ExampleRobolectricTest {
       )
     )
     val bespokeUrl = com.example.util.QrCodeGenerator.buildBespokeBillQrUrl(shop, order, abayas)
+    org.junit.Assert.assertTrue(bespokeUrl.endsWith("?bill=FF-2026-88"))
+    val bespokeMatrix = com.example.util.QrCodeGenerator.encodeMatrix(bespokeUrl)
+    org.junit.Assert.assertTrue("Expected compact Bespoke QR matrix, got ${bespokeMatrix?.size}", (bespokeMatrix?.size ?: 999) in 21..65)
     val parsedBespoke = com.example.util.QrCodeGenerator.parseBillScan(bespokeUrl)
     assertEquals("FF-2026-88", parsedBespoke?.billNo)
     assertEquals("BESPOKE", parsedBespoke?.billType)
-    assertEquals("Aisha", parsedBespoke?.customerName)
+    assertEquals(false, parsedBespoke?.isFromQrPayload)
 
     val parsedBarcodeOnly = com.example.util.QrCodeGenerator.parseBillScan("pos-1042")
     assertEquals("POS-1042", parsedBarcodeOnly?.billNo)
     assertEquals(false, parsedBarcodeOnly?.isFromQrPayload)
+  }
+
+  @Test
+  fun `tailor due date is always two days earlier without changing customer delivery date`() {
+    assertEquals("2026-12-28", com.example.util.DueDateUtils.tailorDueDateIso("2026-12-30"))
+    assertEquals("28 Dec 2026", com.example.util.DueDateUtils.formatTailorDueDate("2026-12-30"))
+    assertEquals("2026-11-29", com.example.util.DueDateUtils.tailorDueDateIso("2026-12-01"))
+    assertEquals("2025-12-30", com.example.util.DueDateUtils.tailorDueDateIso("2026-01-01"))
+
+    val order = com.example.data.OrderEntity(
+      invoiceNo = "FF-2026-300",
+      customerName = "Mariam",
+      mobile = "+971501112233",
+      staff = "Fatima",
+      deliveryDate = "2026-12-30",
+      netTotal = 400.0,
+      vat = 20.0,
+      grossTotal = 420.0,
+      advancePaid = 100.0,
+      balanceDue = 320.0,
+      status = com.example.data.OrderStatus.IN_STITCHING,
+      dateIso = "2026-12-19T10:00:00",
+      createdAtMillis = 1766138400000L,
+      abayasJson = "[]"
+    )
+
+    val customerDue = com.example.util.DueDateUtils.evaluateOrderDue(order, forTailor = false)!!
+    val tailorDue = com.example.util.DueDateUtils.evaluateTailorOrderDue(order)!!
+    assertEquals("2026-12-30", order.deliveryDate)
+    assertEquals("30 Dec 2026", customerDue.formattedDueDate)
+    assertEquals("28 Dec 2026", tailorDue.formattedDueDate)
+    assertEquals(customerDue.daysRemaining - 2, tailorDue.daysRemaining)
   }
 
   @Test

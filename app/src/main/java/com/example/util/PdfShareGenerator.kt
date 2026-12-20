@@ -518,7 +518,21 @@ object PdfShareGenerator {
             CONTENT_W.toInt(),
             textPaint(9.5f, Color.parseColor("#475569")),
             Layout.Alignment.ALIGN_CENTER
-        ) + 6f
+        ) + 2f
+        val online = shop.onlineLine()
+        if (online.isNotEmpty()) {
+            cursor.y += drawMultilineText(
+                c,
+                online,
+                MARGIN,
+                cursor.y,
+                CONTENT_W.toInt(),
+                textPaint(9f, Color.parseColor("#334155"), bold = true),
+                Layout.Alignment.ALIGN_CENTER
+            ) + 4f
+        } else {
+            cursor.y += 4f
+        }
 
         val badgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor(badgeBgHex) }
         val badgeW = 280f
@@ -747,7 +761,7 @@ object PdfShareGenerator {
             )
             drawMultilineText(
                 c,
-                "Invoice: #${order.invoiceNo}\nOrdered: ${AtelierPrintManager.formatDateTime(order.dateIso, order.createdAtMillis)}\nDue: ${order.deliveryDate}\nStylist: ${order.staff}",
+                "Invoice: #${order.invoiceNo}\nOrdered: ${AtelierPrintManager.formatDateTime(order.dateIso, order.createdAtMillis)}\nTailor Due: ${DueDateUtils.tailorDueDateIso(order.deliveryDate)}\nStylist: ${order.staff}",
                 PAGE_W - MARGIN - 195f,
                 cursor.y,
                 195,

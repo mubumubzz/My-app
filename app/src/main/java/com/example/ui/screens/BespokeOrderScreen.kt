@@ -132,6 +132,7 @@ import com.example.data.StaffEntity
 import com.example.data.TailorEntity
 import com.example.ui.AbayaCardDraft
 import com.example.ui.BespokeDraftState
+import com.example.ui.components.liquidGlassRim
 import com.example.ui.theme.AmberHighlight
 import com.example.ui.theme.AmberSoft
 import com.example.ui.theme.AtelierBlue
@@ -594,9 +595,11 @@ fun BespokeOrderScreen(
 
         // Order Financial Summary & Confirm
         Surface(
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(if (kc.isGlassStyle) 22.dp else 14.dp),
             color = kc.cardBg,
-            border = BorderStroke(2.dp, BurnishedGold)
+            border = if (kc.isGlassStyle) null else BorderStroke(2.dp, BurnishedGold),
+            shadowElevation = if (kc.isGlassStyle) 8.dp else 0.dp,
+            modifier = if (kc.isGlassStyle) Modifier.liquidGlassRim(22.dp, isDark = kc.isDark, goldAccent = true) else Modifier
         ) {
             Column(
                 modifier = Modifier.padding(14.dp),
@@ -895,9 +898,11 @@ private fun BespokeAbayaCard(
     }
 
     Surface(
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(if (kc.isGlassStyle) 22.dp else 14.dp),
         color = kc.cardBg,
-        border = BorderStroke(1.5.dp, kc.slateBorder)
+        border = if (kc.isGlassStyle) null else BorderStroke(1.5.dp, kc.slateBorder),
+        shadowElevation = if (kc.isGlassStyle) 8.dp else 0.dp,
+        modifier = if (kc.isGlassStyle) Modifier.liquidGlassRim(22.dp, isDark = kc.isDark) else Modifier
     ) {
         Column(
             modifier = Modifier.padding(12.dp),

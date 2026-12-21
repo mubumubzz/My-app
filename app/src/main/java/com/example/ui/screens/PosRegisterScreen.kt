@@ -102,6 +102,7 @@ import com.example.data.RetailCartItem
 import com.example.data.RetailSaleEntity
 import com.example.data.ShopSettingsEntity
 import com.example.data.StaffEntity
+import com.example.ui.components.liquidGlassRim
 import com.example.ui.modals.BarcodeScannerDialog
 import com.example.ui.modals.ManagerApprovalPinDialog
 import com.example.util.UaeDirhamAmountText
@@ -441,11 +442,15 @@ fun PosRegisterScreen(
                     .fillMaxWidth()
                     .padding(horizontal = 14.dp, vertical = 10.dp)
                     .clickable { showCartSheet = true }
+                    .then(
+                        if (kc.isGlassStyle) Modifier.liquidGlassRim(24.dp, isDark = true, goldAccent = true)
+                        else Modifier
+                    )
                     .testTag("pos_compact_cart_bar"),
-                shape = RoundedCornerShape(14.dp),
-                color = NavyObsidian,
-                border = BorderStroke(1.5.dp, BurnishedGold),
-                shadowElevation = 8.dp
+                shape = RoundedCornerShape(if (kc.isGlassStyle) 24.dp else 14.dp),
+                color = if (kc.isGlassStyle) Color(0xD90F1E38) else NavyObsidian,
+                border = if (kc.isGlassStyle) null else BorderStroke(1.5.dp, BurnishedGold),
+                shadowElevation = if (kc.isGlassStyle) 12.dp else 8.dp
             ) {
                 Row(
                     modifier = Modifier
@@ -629,16 +634,21 @@ private fun ProductTileCard(
     onBarcodeClick: () -> Unit
 ) {
     val kc = LocalKifafColors.current
+    val cardRadius = if (kc.isGlassStyle) 20.dp else 14.dp
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(cardRadius))
             .clickable(onClick = onAddToCart)
+            .then(
+                if (kc.isGlassStyle) Modifier.liquidGlassRim(cardRadius, isDark = kc.isDark)
+                else Modifier
+            )
             .testTag("product_tile_${product.modelNumber}"),
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(cardRadius),
         color = kc.cardBg,
-        border = BorderStroke(1.dp, kc.sandBorder),
-        shadowElevation = 1.dp
+        border = if (kc.isGlassStyle) null else BorderStroke(1.dp, kc.sandBorder),
+        shadowElevation = if (kc.isGlassStyle) 6.dp else 1.dp
     ) {
         Column {
             Box(

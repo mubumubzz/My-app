@@ -134,6 +134,7 @@ import com.example.ui.CloudSyncStatus
 import com.example.ui.components.DueDateColumnCard
 import com.example.ui.components.DueDateNotificationBanner
 import com.example.ui.components.OrderProgressSummaryRow
+import com.example.ui.components.liquidGlassRim
 import com.example.ui.theme.AmberHighlight
 import com.example.ui.theme.AmberSoft
 import com.example.ui.theme.AtelierBlue
@@ -2311,9 +2312,11 @@ fun SettingsScreen(
             ) {
         // Appearance / Theme Switcher Card (Light / Dark Mode)
         Surface(
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(if (kc.isGlassStyle) 22.dp else 14.dp),
             color = kc.cardBg,
-            border = BorderStroke(1.5.dp, BurnishedGold)
+            border = if (kc.isGlassStyle) null else BorderStroke(1.5.dp, BurnishedGold),
+            shadowElevation = if (kc.isGlassStyle) 6.dp else 0.dp,
+            modifier = if (kc.isGlassStyle) Modifier.liquidGlassRim(22.dp, isDark = kc.isDark, goldAccent = true) else Modifier
         ) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
@@ -2403,7 +2406,7 @@ fun SettingsScreen(
                                 color = kc.textPrimary
                             )
                             Text(
-                                if (isGlassStyle) "Modern Glass Active • Frosted translucent cards" else "Classic Solid Active • Traditional ivory & navy layout",
+                                if (isGlassStyle) "Liquid Glass Active • Frosted specular borders" else "Classic Solid Active • Traditional ivory & navy layout",
                                 fontSize = 11.sp,
                                 color = kc.textMuted
                             )
@@ -2424,7 +2427,7 @@ fun SettingsScreen(
                         ) {
                             Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Modern Glass", fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("Liquid Glass", fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         OutlinedButton(
                             onClick = { onToggleGlassStyle(false) },
@@ -2456,9 +2459,11 @@ fun SettingsScreen(
             ClothSlot.GARMENT -> garmentClothOptions
         }
         Surface(
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(if (kc.isGlassStyle) 22.dp else 14.dp),
             color = kc.cardBg,
-            border = BorderStroke(1.dp, kc.sandBorder)
+            border = if (kc.isGlassStyle) null else BorderStroke(1.dp, kc.sandBorder),
+            shadowElevation = if (kc.isGlassStyle) 6.dp else 0.dp,
+            modifier = if (kc.isGlassStyle) Modifier.liquidGlassRim(22.dp, isDark = kc.isDark) else Modifier
         ) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
@@ -2652,9 +2657,11 @@ fun SettingsScreen(
 
         // Lock-Screen & Closed-App Notification Controls
         Surface(
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(if (kc.isGlassStyle) 22.dp else 14.dp),
             color = kc.cardBg,
-            border = BorderStroke(1.5.dp, if (bgMonitorEnabled) kc.emerald else kc.slateBorder)
+            border = if (kc.isGlassStyle) null else BorderStroke(1.5.dp, if (bgMonitorEnabled) kc.emerald else kc.slateBorder),
+            shadowElevation = if (kc.isGlassStyle) 6.dp else 0.dp,
+            modifier = if (kc.isGlassStyle) Modifier.liquidGlassRim(22.dp, isDark = kc.isDark) else Modifier
         ) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
@@ -2736,9 +2743,11 @@ fun SettingsScreen(
         }
 
         Surface(
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(if (kc.isGlassStyle) 22.dp else 14.dp),
             color = kc.cardBg,
-            border = BorderStroke(1.dp, kc.sandBorder)
+            border = if (kc.isGlassStyle) null else BorderStroke(1.dp, kc.sandBorder),
+            shadowElevation = if (kc.isGlassStyle) 6.dp else 0.dp,
+            modifier = if (kc.isGlassStyle) Modifier.liquidGlassRim(22.dp, isDark = kc.isDark) else Modifier
         ) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Shop Profile & Google Sheets Cloud Sync", fontWeight = FontWeight.Black, fontSize = 15.sp, color = kc.textPrimary)

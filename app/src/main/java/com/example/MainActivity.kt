@@ -99,8 +99,14 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import com.example.data.AtelierWorkspace
 import com.example.ui.AtelierViewModel
+import com.example.ui.components.FloatingCurvedBottomNavBar
+import com.example.ui.components.GlassNavItem
+import com.example.ui.components.LiquidGlassAmbientOrbs
 import com.example.ui.components.PinLoginScreen
+import com.example.ui.components.liquidGlassBackdropBrush
+import com.example.ui.components.liquidGlassRim
 import com.example.ui.modals.BarcodePrinterDialog
+import com.example.ui.modals.BarcodeScannerDialog
 import com.example.ui.modals.DocPrintCenterDialog
 import com.example.ui.modals.IntercomDialog
 import com.example.ui.modals.ProductEditorDialog
@@ -301,38 +307,29 @@ fun KifafAtelierApp(vm: AtelierViewModel, isDarkTheme: Boolean, isGlassStyle: Bo
     var selectedGlobalCustomerKey by remember { mutableStateOf<String?>(null) }
     var showGlobalCashDrawerDialog by remember { mutableStateOf(false) }
     var showLogoutCashDialog by remember { mutableStateOf(false) }
+    var showGlobalQrScanner by remember { mutableStateOf(false) }
 
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .then(
                 if (isGlassStyle) {
-                    val bgBrush = if (isDarkTheme) {
-                        Brush.linearGradient(
-                            colors = listOf(Color(0xFF060C18), Color(0xFF0D1B34), Color(0xFF151C2E), Color(0xFF070D19)),
-                            start = Offset.Zero,
-                            end = Offset(1200f, 2200f)
-                        )
-                    } else {
-                        Brush.linearGradient(
-                            colors = listOf(Color(0xFFE7EFF7), Color(0xFFF6F1E6), Color(0xFFE8EEF6), Color(0xFFF1EAE0)),
-                            start = Offset.Zero,
-                            end = Offset(1200f, 2200f)
-                        )
-                    }
-                    Modifier.background(bgBrush)
+                    Modifier.background(liquidGlassBackdropBrush(isDarkTheme))
                 } else {
                     Modifier.background(LocalKifafColors.current.pageBg)
                 }
             )
     ) {
+        if (isGlassStyle) {
+            LiquidGlassAmbientOrbs(isDark = isDarkTheme)
+        }
         val useNavRail = maxWidth >= 600.dp
         val isExpandedPos = maxWidth >= 720.dp
         val kc = LocalKifafColors.current
 
         Scaffold(
             modifier = Modifier.fillMaxSize(),
-            containerColor = if (isGlassStyle) Color.Transparent else kc.pageBg,
+            containerColor = Color.Transparent,
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             snackbarHost = { SnackbarHost(snackbarHostState) },
             topBar = {
@@ -367,41 +364,65 @@ fun KifafAtelierApp(vm: AtelierViewModel, isDarkTheme: Boolean, isGlassStyle: Bo
                 )
             },
             bottomBar = {
-                if (!useNavRail && primaryTabs.size > 1) {
-                    NavigationBar(
-                        containerColor = if (isGlassStyle) NavyObsidian.copy(alpha = 0.88f) else NavyObsidian,
-                        contentColor = GoldLight,
-                        modifier = Modifier.navigationBarsPadding()
-                    ) {
-                        primaryTabs.forEach { tab ->
-                            val selected = workspace == tab
-                            val badgeCount = when (tab) {
+                if (!useNavRail) {
+                    val navIconFor: (AtelierWorkspace) -> androidx.compose.ui.graphics.vector.ImageVector = { t ->
+                        when (t) {
+                            AtelierWorkspace.POS -> Icons.Default.ShoppingBag
+                            AtelierWorkspace.BESPOKE -> Icons.Default.ContentCut
+                            AtelierWorkspace.ORDERS -> Icons.Default.ReceiptLong
+                            AtelierWorkspace.KOT -> Icons.Default.PointOfSale
+                            AtelierWorkspace.DASHBOARD -> Icons.Default.Analytics
+                            AtelierWorkspace.SETTINGS -> Icons.Default.Settings
+                        }
+                    }
+                    val toGlassItem: (AtelierWorkspace) -> GlassNavItem = { tab ->
+                        GlassNavItem(
+                            key = tab.name,
+                            label = if (tab == AtelierWorkspace.KOT && isTailorOnly) "My Jobs" else tab.label,
+                            icon = navIconFor(tab),
+                            badgeCount = when (tab) {
                                 AtelierWorkspace.ORDERS -> pendingOrdersCount
                                 AtelierWorkspace.KOT -> kotPendingCount
                                 else -> 0
-                            }
-                            NavigationBarItem(
-                                selected = selected,
-                                onClick = { vm.navigateTo(tab) },
-                                icon = { WorkspaceIcon(tab = tab, badgeCount = badgeCount) },
-                                label = {
-                                    Text(
-                                        text = tab.label,
-                                        fontSize = 10.5.sp,
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                        maxLines = 1
-                                    )
-                                },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = NavyObsidian,
-                                    selectedTextColor = BurnishedGold,
-                                    indicatorColor = BurnishedGold,
-                                    unselectedIconColor = GoldLight.copy(alpha = 0.78f),
-                                    unselectedTextColor = GoldLight.copy(alpha = 0.78f)
-                                )
-                            )
-                        }
+                            },
+                            selected = workspace == tab,
+                            testTag = "bottom_nav_${tab.name.lowercase()}",
+                            onClick = { vm.navigateTo(tab) }
+                        )
                     }
+                    val splitLeft: List<GlassNavItem>
+                    val splitRight: List<GlassNavItem>
+                    if (isWorkshopRestricted || primaryTabs.size <= 1) {
+                        splitLeft = listOf(toGlassItem(AtelierWorkspace.KOT))
+                        splitRight = listOf(
+                            GlassNavItem(
+                                key = "calls",
+                                label = "Calls",
+                                icon = Icons.Default.PhoneInTalk,
+                                badgeCount = unreadIntercomCount,
+                                selected = isIntercomOpen,
+                                testTag = "bottom_nav_calls",
+                                onClick = vm::openIntercom
+                            )
+                        )
+                    } else {
+                        val fourTabs = listOf(
+                            AtelierWorkspace.POS,
+                            AtelierWorkspace.BESPOKE,
+                            AtelierWorkspace.ORDERS,
+                            AtelierWorkspace.KOT
+                        ).filter { it in allowedWorkspaces }
+                        splitLeft = fourTabs.take(2).map(toGlassItem)
+                        splitRight = fourTabs.drop(2).take(2).map(toGlassItem)
+                    }
+
+                    FloatingCurvedBottomNavBar(
+                        leftItems = splitLeft,
+                        rightItems = splitRight,
+                        isGlassStyle = isGlassStyle,
+                        isDarkTheme = isDarkTheme,
+                        onQrClick = { showGlobalQrScanner = true }
+                    )
                 }
             }
         ) { innerPadding ->
@@ -484,9 +505,18 @@ fun KifafAtelierApp(vm: AtelierViewModel, isDarkTheme: Boolean, isGlassStyle: Bo
                 Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 if (useNavRail && allowedWorkspaces.size > 1) {
                     NavigationRail(
-                        containerColor = NavyObsidian,
+                        containerColor = if (isGlassStyle) Color(0xCC0F1D35) else NavyObsidian,
                         contentColor = GoldLight,
-                        modifier = Modifier.fillMaxHeight().navigationBarsPadding()
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .navigationBarsPadding()
+                            .then(
+                                if (isGlassStyle) Modifier.liquidGlassRim(
+                                    cornerRadius = 0.dp,
+                                    isDark = true,
+                                    strokeWidth = 1.dp
+                                ) else Modifier
+                            )
                     ) {
                         allowedWorkspaces.forEach { tab ->
                             val selected = workspace == tab
@@ -744,6 +774,30 @@ fun KifafAtelierApp(vm: AtelierViewModel, isDarkTheme: Boolean, isGlassStyle: Bo
         )
     }
 
+    if (showGlobalQrScanner) {
+        BarcodeScannerDialog(
+            cartItems = if (isWorkshopRestricted) emptyList() else cartItems,
+            onScanBarcode = { code ->
+                if (isWorkshopRestricted) null
+                else vm.scanBarcodeToCart(code)
+            },
+            onLookupBill = { code -> vm.lookupAndOpenBill(code) },
+            onAddModelWithBarcode = if (isAdmin) {
+                { code ->
+                    showGlobalQrScanner = false
+                    vm.openProductEditor(null, code, defaultCategoryId = "cat_readymade")
+                }
+            } else null,
+            onProceedToBill = { shouldOpenCart ->
+                showGlobalQrScanner = false
+                if (!isWorkshopRestricted && shouldOpenCart) {
+                    vm.navigateTo(AtelierWorkspace.POS)
+                }
+            },
+            onDismiss = { showGlobalQrScanner = false }
+        )
+    }
+
     copySizesIdx?.let { sourceIdx ->
         CopySizesDialog(
             sourceIdx = sourceIdx,
@@ -954,9 +1008,20 @@ private fun AtelierTopHeader(
     var menuOpen by remember { mutableStateOf(false) }
 
     val isGlass = LocalKifafColors.current.isGlassStyle
+    val isDark = LocalKifafColors.current.isDark
     Surface(
-        color = if (isGlass) NavyObsidian.copy(alpha = 0.86f) else NavyObsidian,
-        shadowElevation = if (isGlass) 2.dp else 4.dp
+        color = if (isGlass) (if (isDark) Color(0xB80E1B33) else Color(0xCF12223C)) else NavyObsidian,
+        shape = if (isGlass) RoundedCornerShape(bottomStart = 22.dp, bottomEnd = 22.dp) else RoundedCornerShape(0.dp),
+        shadowElevation = if (isGlass) 8.dp else 4.dp,
+        modifier = if (isGlass) {
+            Modifier
+                .fillMaxWidth()
+                .liquidGlassRim(
+                    cornerRadius = 22.dp,
+                    isDark = true,
+                    strokeWidth = 1.3.dp
+                )
+        } else Modifier.fillMaxWidth()
     ) {
         Column {
             Row(

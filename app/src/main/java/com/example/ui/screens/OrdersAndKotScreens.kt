@@ -110,6 +110,7 @@ import com.example.ui.components.DueDateNotificationBanner
 import com.example.ui.components.DueDateStatusPill
 import com.example.ui.components.OrderProgressSummaryRow
 import com.example.ui.components.WorkshopProgressSummaryRow
+import com.example.ui.components.liquidGlassRim
 import com.example.ui.modals.BarcodeScannerDialog
 import com.example.ui.modals.ManagerApprovalPinDialog
 import com.example.ui.theme.AmberHighlight
@@ -324,9 +325,11 @@ fun OrdersAndDeliveryScreen(
 
         item {
             Surface(
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(if (kc.isGlassStyle) 22.dp else 12.dp),
                 color = kc.cardBg,
-                border = BorderStroke(1.dp, kc.sandBorder)
+                border = if (kc.isGlassStyle) null else BorderStroke(1.dp, kc.sandBorder),
+                shadowElevation = if (kc.isGlassStyle) 6.dp else 0.dp,
+                modifier = if (kc.isGlassStyle) Modifier.liquidGlassRim(22.dp, isDark = kc.isDark) else Modifier
             ) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(
@@ -1180,11 +1183,16 @@ fun OrdersAndDeliveryScreen(
 @Composable
 private fun StatTile(label: String, value: String, color: Color, modifier: Modifier = Modifier) {
     val kc = LocalKifafColors.current
+    val tileRadius = if (kc.isGlassStyle) 18.dp else 12.dp
     Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(12.dp),
+        modifier = modifier.then(
+            if (kc.isGlassStyle) Modifier.liquidGlassRim(tileRadius, isDark = kc.isDark, strokeWidth = 1.2.dp)
+            else Modifier
+        ),
+        shape = RoundedCornerShape(tileRadius),
         color = kc.cardBg,
-        border = BorderStroke(1.dp, kc.sandBorder)
+        border = if (kc.isGlassStyle) null else BorderStroke(1.dp, kc.sandBorder),
+        shadowElevation = if (kc.isGlassStyle) 4.dp else 0.dp
     ) {
         Column(modifier = Modifier.padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(value, fontWeight = FontWeight.Black, fontSize = 15.sp, color = color)
@@ -2463,10 +2471,14 @@ fun PendingCancelRequestsCard(
 ) {
     val kc = LocalKifafColors.current
     Surface(
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(if (kc.isGlassStyle) 22.dp else 14.dp),
         color = kc.crimsonSoft,
         border = BorderStroke(1.8.dp, CrimsonError),
-        modifier = Modifier.fillMaxWidth().testTag("pending_cancel_requests_card")
+        shadowElevation = if (kc.isGlassStyle) 6.dp else 0.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (kc.isGlassStyle) Modifier.liquidGlassRim(22.dp, isDark = kc.isDark, strokeWidth = 1.3.dp) else Modifier)
+            .testTag("pending_cancel_requests_card")
     ) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(

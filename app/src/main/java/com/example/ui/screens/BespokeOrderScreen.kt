@@ -57,6 +57,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Keyboard
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.PanTool
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Refresh
@@ -807,6 +808,7 @@ private fun BespokeAbayaCard(
     var showAddWorkOptionDialog by remember { mutableStateOf(false) }
     var newWorkOptionInput by remember { mutableStateOf("") }
     var addClothDialogTarget by remember { mutableStateOf<String?>(null) } // "garment" | "bottom" | "shawl"
+    var pickerClothTarget by remember { mutableStateOf<String?>(null) } // "garment" | "bottom" | "shawl"
     var newClothInput by remember { mutableStateOf("") }
     var editingNinthLabel by remember(cardDraft.localId) { mutableStateOf(false) }
     var showPantMeasurements by remember(cardDraft.localId) { mutableStateOf(ab.m.hasPantMeasurements()) }
@@ -1000,87 +1002,16 @@ private fun BespokeAbayaCard(
                     singleLine = true,
                     modifier = Modifier.weight(1f)
                 )
-                OutlinedTextField(
+                ClothPickerRow(
+                    label = "Top / Abaya / Shirt Cloth",
                     value = ab.fabric,
-                    onValueChange = { v -> onUpdate { it.copy(fabric = v) } },
-                    label = { Text("Top / Abaya / Shirt Cloth") },
-                    singleLine = true,
-                    modifier = Modifier.weight(1.5f).testTag("garment_cloth_input_${index}")
+                    placeholder = "Tap to select cloth",
+                    accentColor = kc.blue,
+                    modifier = Modifier.weight(1.5f),
+                    testTag = "garment_cloth_picker_${index}",
+                    onClick = { pickerClothTarget = "garment" },
+                    onClear = { onUpdate { it.copy(fabric = "") } }
                 )
-            }
-
-            // Select & Separately Add Cloth for Top / Abaya / Shirt
-            Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = kc.subtleBg,
-                border = BorderStroke(1.dp, kc.sandBorder)
-            ) {
-                Column(
-                    modifier = Modifier.padding(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            "SELECT TOP / ABAYA / SHIRT CLOTH",
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Black,
-                            color = kc.blue
-                        )
-                        OutlinedButton(
-                            onClick = {
-                                newClothInput = ""
-                                addClothDialogTarget = "garment"
-                            },
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                            border = BorderStroke(1.dp, kc.blue),
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("garment_add_cloth_btn_${index}")
-                        ) {
-                            Icon(Icons.Default.Add, contentDescription = "Add Top Cloth", tint = kc.blue, modifier = Modifier.size(13.dp))
-                            Spacer(modifier = Modifier.width(3.dp))
-                            Text("+ Add Cloth", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = kc.blue)
-                        }
-                    }
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        garmentClothOptions.forEach { cloth ->
-                            val isSelected = ab.fabric.equals(cloth, ignoreCase = true)
-                            Surface(
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .clip(RoundedCornerShape(999.dp))
-                                    .clickable { onUpdate { it.copy(fabric = cloth) } }
-                                    .testTag("garment_cloth_chip_${index}_${cloth.replace(" ", "_")}"),
-                                shape = RoundedCornerShape(999.dp),
-                                color = if (isSelected) NavyObsidian else kc.cardBg,
-                                border = BorderStroke(1.dp, if (isSelected) BurnishedGold else kc.slateBorder)
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    if (isSelected) {
-                                        Icon(Icons.Default.Check, contentDescription = null, tint = BurnishedGold, modifier = Modifier.size(12.dp))
-                                    }
-                                    Text(
-                                        text = cloth,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (isSelected) PureWhite else kc.textPrimary
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
             }
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1407,48 +1338,16 @@ private fun BespokeAbayaCard(
                             }
                         }
                     }
-                    OutlinedTextField(
+                    ClothPickerRow(
+                        label = "Bottom / Pant Cloth",
                         value = ab.bottomFabric,
-                        onValueChange = { v -> onUpdate { it.copy(bottomFabric = v) } },
-                        label = { Text("Bottom / Pant Cloth") },
-                        placeholder = { Text("e.g. Same as Top, Silk Crepe, Nada, Cotton...") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth().testTag("bottom_cloth_input_${index}")
+                        placeholder = "Tap to select bottom cloth (optional)",
+                        accentColor = kc.emerald,
+                        modifier = Modifier.fillMaxWidth(),
+                        testTag = "bottom_cloth_picker_${index}",
+                        onClick = { pickerClothTarget = "bottom" },
+                        onClear = { onUpdate { it.copy(bottomFabric = "") } }
                     )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        bottomClothOptions.forEach { cloth ->
-                            val isSelected = ab.bottomFabric.equals(cloth, ignoreCase = true)
-                            Surface(
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .clip(RoundedCornerShape(999.dp))
-                                    .clickable { onUpdate { it.copy(bottomFabric = cloth) } }
-                                    .testTag("bottom_cloth_chip_${index}_${cloth.replace(" ", "_")}"),
-                                shape = RoundedCornerShape(999.dp),
-                                color = if (isSelected) EmeraldSuccess else kc.cardBg,
-                                border = BorderStroke(1.dp, if (isSelected) EmeraldSuccess else kc.slateBorder)
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    if (isSelected) {
-                                        Icon(Icons.Default.Check, contentDescription = null, tint = PureWhite, modifier = Modifier.size(12.dp))
-                                    }
-                                    Text(
-                                        text = cloth,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (isSelected) PureWhite else kc.textPrimary
-                                    )
-                                }
-                            }
-                        }
-                    }
 
                     if (showPantMeasurements || ab.m.hasPantMeasurements()) {
                         HorizontalDivider(color = kc.sandBorder)
@@ -1507,48 +1406,16 @@ private fun BespokeAbayaCard(
                             Text("+ Add Cloth", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = kc.goldText)
                         }
                     }
-                    OutlinedTextField(
+                    ClothPickerRow(
+                        label = "Shawl / Sheila Cloth",
                         value = ab.sheilaFabric,
-                        onValueChange = { v -> onUpdate { it.copy(sheilaFabric = v) } },
-                        label = { Text("Shawl / Sheila Cloth") },
-                        placeholder = { Text("e.g. Duja Al Lail, Laser Chiffon, Silk Chiffon...") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth().testTag("shawl_cloth_input_${index}")
+                        placeholder = "Tap to select shawl cloth (optional)",
+                        accentColor = kc.goldText,
+                        modifier = Modifier.fillMaxWidth(),
+                        testTag = "shawl_cloth_picker_${index}",
+                        onClick = { pickerClothTarget = "shawl" },
+                        onClear = { onUpdate { it.copy(sheilaFabric = "") } }
                     )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        shawlClothOptions.forEach { cloth ->
-                            val isSelected = ab.sheilaFabric.equals(cloth, ignoreCase = true)
-                            Surface(
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .clip(RoundedCornerShape(999.dp))
-                                    .clickable { onUpdate { it.copy(sheilaFabric = cloth) } }
-                                    .testTag("shawl_cloth_chip_${index}_${cloth.replace(" ", "_")}"),
-                                shape = RoundedCornerShape(999.dp),
-                                color = if (isSelected) GoldDark else kc.cardBg,
-                                border = BorderStroke(1.dp, if (isSelected) BurnishedGold else kc.slateBorder)
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    if (isSelected) {
-                                        Icon(Icons.Default.Check, contentDescription = null, tint = PureWhite, modifier = Modifier.size(12.dp))
-                                    }
-                                    Text(
-                                        text = cloth,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (isSelected) PureWhite else kc.textPrimary
-                                    )
-                                }
-                            }
-                        }
-                    }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Box(modifier = Modifier.weight(1f)) {
                             OutlinedTextField(
@@ -2128,6 +1995,48 @@ private fun BespokeAbayaCard(
             dismissButton = {
                 TextButton(onClick = { showAddWorkOptionDialog = false }) { Text("Cancel") }
             }
+        )
+    }
+
+    pickerClothTarget?.let { target ->
+        val (title, currentVal, options) = when (target) {
+            "bottom" -> Triple("Select Bottom / Pant Cloth", ab.bottomFabric, bottomClothOptions)
+            "shawl" -> Triple("Select Shawl / Sheila Cloth", ab.sheilaFabric, shawlClothOptions)
+            else -> Triple("Select Top / Abaya Cloth", ab.fabric, garmentClothOptions)
+        }
+        ClothPickerDialog(
+            title = title,
+            selected = currentVal,
+            options = options,
+            onSelect = { chosen ->
+                when (target) {
+                    "bottom" -> onUpdate { it.copy(bottomFabric = chosen) }
+                    "shawl" -> onUpdate { it.copy(sheilaFabric = chosen) }
+                    else -> onUpdate { it.copy(fabric = chosen) }
+                }
+                pickerClothTarget = null
+            },
+            onAddAndSelect = { rawName ->
+                val trimmed = rawName.trim()
+                if (trimmed.isNotEmpty()) {
+                    when (target) {
+                        "bottom" -> {
+                            val saved = onAddBottomClothOption(trimmed).ifBlank { trimmed }
+                            onUpdate { it.copy(bottomFabric = saved) }
+                        }
+                        "shawl" -> {
+                            val saved = onAddShawlClothOption(trimmed).ifBlank { trimmed }
+                            onUpdate { it.copy(sheilaFabric = saved) }
+                        }
+                        else -> {
+                            val saved = onAddGarmentClothOption(trimmed).ifBlank { trimmed }
+                            onUpdate { it.copy(fabric = saved) }
+                        }
+                    }
+                    pickerClothTarget = null
+                }
+            },
+            onDismiss = { pickerClothTarget = null }
         )
     }
 
@@ -3171,3 +3080,205 @@ fun CopySizesDialog(
         }
     }
 }
+
+@Composable
+private fun ClothPickerRow(
+    label: String,
+    value: String,
+    placeholder: String,
+    accentColor: Color,
+    testTag: String,
+    onClick: () -> Unit,
+    onClear: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val kc = LocalKifafColors.current
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = kc.cardBg,
+        border = BorderStroke(1.dp, if (value.isNotBlank()) accentColor.copy(alpha = 0.7f) else kc.slateBorder),
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .testTag(testTag)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f).padding(vertical = 4.dp)) {
+                Text(
+                    text = label,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (value.isNotBlank()) accentColor else kc.textMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = value.ifBlank { placeholder },
+                    fontSize = 13.5.sp,
+                    fontWeight = if (value.isNotBlank()) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (value.isNotBlank()) kc.textPrimary else kc.textMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (value.isNotBlank()) {
+                IconButton(onClick = onClear) {
+                    Icon(
+                        Icons.Default.Clear,
+                        contentDescription = "Clear $label",
+                        tint = kc.textMuted,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+            Icon(
+                Icons.Default.KeyboardArrowDown,
+                contentDescription = "Choose $label",
+                tint = kc.textMuted,
+                modifier = Modifier.padding(end = 8.dp).size(20.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun ClothPickerDialog(
+    title: String,
+    selected: String,
+    options: List<String>,
+    onSelect: (String) -> Unit,
+    onAddAndSelect: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val kc = LocalKifafColors.current
+    var query by remember { mutableStateOf("") }
+    val trimmed = query.trim()
+    val filtered = remember(options, trimmed) {
+        if (trimmed.isEmpty()) options
+        else options.filter { it.contains(trimmed, ignoreCase = true) }
+    }
+    val exactMatchExists = remember(options, trimmed) {
+        trimmed.isNotEmpty() && options.any { it.equals(trimmed, ignoreCase = true) }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(title, fontWeight = FontWeight.Black, fontSize = 16.sp, color = kc.textPrimary)
+                Text(
+                    "Manage full list in Settings → Cloth & Fabric List",
+                    fontSize = 11.sp,
+                    color = kc.textMuted
+                )
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = { Text("Search or type new cloth...") },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                    trailingIcon = {
+                        if (query.isNotEmpty()) {
+                            IconButton(onClick = { query = "" }) {
+                                Icon(Icons.Default.Clear, contentDescription = "Clear search", modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("cloth_picker_search_input")
+                )
+
+                if (trimmed.isNotEmpty() && !exactMatchExists) {
+                    Button(
+                        onClick = { onAddAndSelect(trimmed) },
+                        colors = ButtonDefaults.buttonColors(containerColor = GoldDark, contentColor = PureWhite),
+                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("cloth_picker_quick_add_btn")
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Add \"$trimmed\" & Select", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = kc.subtleBg,
+                    border = BorderStroke(1.dp, kc.sandBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 280.dp)
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        if (filtered.isEmpty()) {
+                            Text(
+                                if (trimmed.isEmpty()) "No saved cloth options yet. Type above to add one."
+                                else "No match found. Tap \"Add & Select\" above to save it.",
+                                fontSize = 12.sp,
+                                color = kc.textMuted,
+                                modifier = Modifier.padding(14.dp)
+                            )
+                        } else {
+                            filtered.forEachIndexed { idx, cloth ->
+                                val isActive = selected.equals(cloth, ignoreCase = true)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .minimumInteractiveComponentSize()
+                                        .background(if (isActive) NavyObsidian.copy(alpha = 0.08f) else Color.Transparent)
+                                        .clickable { onSelect(cloth) }
+                                        .padding(horizontal = 12.dp, vertical = 12.dp)
+                                        .testTag("cloth_picker_opt_$idx"),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        cloth,
+                                        fontSize = 13.5.sp,
+                                        fontWeight = if (isActive) FontWeight.Black else FontWeight.Medium,
+                                        color = if (isActive) kc.goldText else kc.textPrimary,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    if (isActive) {
+                                        Icon(Icons.Default.Check, contentDescription = "Selected", tint = BurnishedGold, modifier = Modifier.size(18.dp))
+                                    }
+                                }
+                                if (idx < filtered.lastIndex) {
+                                    HorizontalDivider(color = kc.sandBorder)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        dismissButton = {
+            if (selected.isNotBlank()) {
+                TextButton(onClick = { onSelect("") }) {
+                    Text("Clear", color = CrimsonError, fontWeight = FontWeight.Bold)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Close", fontWeight = FontWeight.Bold)
+            }
+        }
+    )
+}
+

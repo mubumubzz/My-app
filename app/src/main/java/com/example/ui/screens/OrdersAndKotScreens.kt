@@ -516,11 +516,19 @@ fun OrdersAndDeliveryScreen(
                                 text = when {
                                     matchedClient.readyCount > 0 -> "${matchedClient.readyCount} Abaya Ready for Pickup • Bal: ${AtelierPrintManager.formatMoney(matchedClient.totalBalanceDue)}"
                                     matchedClient.inProgressCount > 0 -> "${matchedClient.inProgressCount} In Workshop • Paid: ${AtelierPrintManager.formatMoney(matchedClient.totalPaid)}"
-                                    else -> "${matchedClient.orderCount} Order(s) Delivered • Paid: ${AtelierPrintManager.formatMoney(matchedClient.totalPaid)}"
+                                    matchedClient.deliveredCount > 0 -> "${matchedClient.deliveredCount} Order(s) Delivered • Paid: ${AtelierPrintManager.formatMoney(matchedClient.totalPaid)}" +
+                                        (if (matchedClient.cancelledCount > 0) " • ${matchedClient.cancelledCount} Cancelled" else "")
+                                    matchedClient.cancelledCount > 0 -> "${matchedClient.cancelledCount} Cancelled Order(s) • Tap for Saved Measurements"
+                                    matchedClient.refundedCount > 0 -> "${matchedClient.refundedCount} Refunded Order(s) • Tap for Saved Measurements"
+                                    else -> "${matchedClient.orders.size} Order(s) in History"
                                 },
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = if (isReady) kc.emerald else kc.amberOnSoft
+                                color = when {
+                                    isReady -> kc.emerald
+                                    matchedClient.deliveredCount == 0 && matchedClient.inProgressCount == 0 && (matchedClient.cancelledCount > 0 || matchedClient.refundedCount > 0) -> kc.crimson
+                                    else -> kc.amberOnSoft
+                                }
                             )
                         }
                         Text("Details →", fontSize = 11.sp, fontWeight = FontWeight.Black, color = kc.blue)

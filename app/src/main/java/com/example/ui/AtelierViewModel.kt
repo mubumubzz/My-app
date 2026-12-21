@@ -474,6 +474,14 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
         setDarkTheme(!_isDarkTheme.value)
     }
 
+    private val _isGlassStyle = MutableStateFlow(themePrefs.getBoolean("is_glass_style", true))
+    val isGlassStyle: StateFlow<Boolean> = _isGlassStyle.asStateFlow()
+
+    fun setGlassStyle(glass: Boolean) {
+        _isGlassStyle.value = glass
+        themePrefs.edit().putBoolean("is_glass_style", glass).apply()
+    }
+
     private val _bgMonitorEnabled = MutableStateFlow(BackgroundAlertEngine.isMonitorEnabled(application))
     val bgMonitorEnabled: StateFlow<Boolean> = _bgMonitorEnabled.asStateFlow()
 
@@ -663,6 +671,35 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch { repo.pushClothOptions(shopSettings.value.webhookUrl) }
         emitToast("Shawl cloth \"$clean\" added")
         return _shawlClothOptions.value.firstOrNull { it.equals(clean, ignoreCase = true) } ?: clean
+    }
+
+    fun deleteGarmentClothOption(cloth: String) {
+        _garmentClothOptions.value = ClothOptionStore.deleteOption(getApplication(), ClothSlot.GARMENT, cloth)
+        viewModelScope.launch { repo.pushClothOptions(shopSettings.value.webhookUrl) }
+        emitToast("Removed \"$cloth\"")
+    }
+
+    fun deleteBottomClothOption(cloth: String) {
+        _bottomClothOptions.value = ClothOptionStore.deleteOption(getApplication(), ClothSlot.BOTTOM, cloth)
+        viewModelScope.launch { repo.pushClothOptions(shopSettings.value.webhookUrl) }
+        emitToast("Removed \"$cloth\"")
+    }
+
+    fun deleteShawlClothOption(cloth: String) {
+        _shawlClothOptions.value = ClothOptionStore.deleteOption(getApplication(), ClothSlot.SHAWL, cloth)
+        viewModelScope.launch { repo.pushClothOptions(shopSettings.value.webhookUrl) }
+        emitToast("Removed \"$cloth\"")
+    }
+
+    fun resetClothDefaults(slot: ClothSlot) {
+        val refreshed = ClothOptionStore.resetDefaults(getApplication(), slot)
+        when (slot) {
+            ClothSlot.GARMENT -> _garmentClothOptions.value = refreshed
+            ClothSlot.BOTTOM -> _bottomClothOptions.value = refreshed
+            ClothSlot.SHAWL -> _shawlClothOptions.value = refreshed
+        }
+        viewModelScope.launch { repo.pushClothOptions(shopSettings.value.webhookUrl) }
+        emitToast("Default cloth options restored")
     }
 
     fun recordCustomerCall(customerName: String, mobile: String, invoiceNo: String = "") {
@@ -1301,6 +1338,8 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
         return grouped.entries.map { (key, list) ->
             val sorted = list.sortedWith(DueDateUtils.orderNewestFirstComparator)
             val activeOrders = sorted.filter { !OrderStatus.isClosedOut(it.status) }
+            val cancelledOrdersCount = sorted.count { OrderStatus.isCancelled(it.status) }
+            val refundedOrdersCount = sorted.count { OrderStatus.isClosedOut(it.status) && !OrderStatus.isCancelled(it.status) }
             val latest = activeOrders.firstOrNull() ?: sorted.first()
             val latestAbaya = parseOrderAbayas(latest).firstOrNull()
             val orderCount = activeOrders.size
@@ -1328,7 +1367,9 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
                 lastSheilaLength = latestAbaya?.sheilaLength ?: "2.5m",
                 lastSheilaWidth = latestAbaya?.sheilaWidth ?: "24\"",
                 vipTier = computeVipTier(orderCount, totalSpend),
-                orders = sorted
+                orders = sorted,
+                cancelledCount = cancelledOrdersCount,
+                refundedCount = refundedOrdersCount
             )
         }.sortedByDescending { it.totalSpend }
     }

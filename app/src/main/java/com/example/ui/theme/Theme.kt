@@ -74,18 +74,42 @@ val KifafShapes = Shapes(
     extraLarge = RoundedCornerShape(20.dp)
 )
 
+val KifafGlassShapes = Shapes(
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(16.dp),
+    large = RoundedCornerShape(20.dp),
+    extraLarge = RoundedCornerShape(26.dp)
+)
+
 @Composable
 fun KifafCoutureTheme(
     darkTheme: Boolean = false,
+    glassStyle: Boolean = true,
     content: @Composable () -> Unit
 ) {
-    val colorScheme = if (darkTheme) KifafDarkColorScheme else KifafLightColorScheme
-    val kifafColors = if (darkTheme) DarkKifafColors else LightKifafColors
+    val kifafColors = when {
+        glassStyle && darkTheme -> GlassDarkKifafColors
+        glassStyle && !darkTheme -> GlassLightKifafColors
+        darkTheme -> DarkKifafColors
+        else -> LightKifafColors
+    }
+    val baseScheme = if (darkTheme) KifafDarkColorScheme else KifafLightColorScheme
+    val colorScheme = if (glassStyle) {
+        baseScheme.copy(
+            background = Color.Transparent,
+            surface = kifafColors.cardBg,
+            surfaceVariant = kifafColors.subtleBg,
+            outline = kifafColors.slateBorder,
+            outlineVariant = kifafColors.sandBorder
+        )
+    } else {
+        baseScheme
+    }
     CompositionLocalProvider(LocalKifafColors provides kifafColors) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = KifafTypography,
-            shapes = KifafShapes,
+            shapes = if (glassStyle) KifafGlassShapes else KifafShapes,
             content = content
         )
     }

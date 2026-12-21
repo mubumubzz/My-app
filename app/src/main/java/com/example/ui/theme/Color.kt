@@ -29,6 +29,7 @@ val AmberSoft = Color(0xFFFFFBEB)
 @Immutable
 data class KifafColors(
     val isDark: Boolean = false,
+    val isGlassStyle: Boolean = false,
     val pageBg: Color = AlabasterBg,
     val cardBg: Color = PureWhite,
     val subtleBg: Color = IvoryPaper,
@@ -54,6 +55,7 @@ val LightKifafColors = KifafColors()
 
 val DarkKifafColors = KifafColors(
     isDark = true,
+    isGlassStyle = false,
     pageBg = Color(0xFF0B1120),
     cardBg = Color(0xFF162032),
     subtleBg = Color(0xFF1E293B),
@@ -75,3 +77,50 @@ val DarkKifafColors = KifafColors(
     goldText = GoldLight
 )
 
+val GlassLightKifafColors = KifafColors(
+    isDark = false,
+    isGlassStyle = true,
+    pageBg = Color(0xFFEAF0F6),
+    cardBg = Color(0xC2FFFFFF),
+    subtleBg = Color(0x99F8FAFC),
+    elevatedSlateBg = Color(0xB3EEF4FB),
+    chipNeutralBg = Color(0x99E2E8F0),
+    textPrimary = Color(0xFF0F172A),
+    textMuted = Color(0xFF52627A),
+    sandBorder = Color(0xBFFFFFFF),
+    slateBorder = Color(0x7094A3B8),
+    blue = Color(0xFF1D4ED8),
+    blueSoft = Color(0xCCDBEAFE),
+    emerald = Color(0xFF059669),
+    emeraldSoft = Color(0xCCD1FAE5),
+    crimson = Color(0xFFDC2626),
+    crimsonSoft = Color(0xCCFEE2E2),
+    amber = Color(0xFFD97706),
+    amberSoft = Color(0xCCFEF3C7),
+    amberOnSoft = Color(0xFF92400E),
+    goldText = Color(0xFF8A6520)
+)
+
+val GlassDarkKifafColors = KifafColors(
+    isDark = true,
+    isGlassStyle = true,
+    pageBg = Color(0xFF060C18),
+    cardBg = Color(0xB8142138),
+    subtleBg = Color(0x991C2C46),
+    elevatedSlateBg = Color(0xB3223452),
+    chipNeutralBg = Color(0x99283B5B),
+    textPrimary = Color(0xFFF8FAFC),
+    textMuted = Color(0xFFA8B7CE),
+    sandBorder = Color(0x38CBD5E1),
+    slateBorder = Color(0x4D94A3B8),
+    blue = Color(0xFF60A5FA),
+    blueSoft = Color(0xB3172554),
+    emerald = Color(0xFF34D399),
+    emeraldSoft = Color(0xB3064E3B),
+    crimson = Color(0xFFF87171),
+    crimsonSoft = Color(0xB3450A0A),
+    amber = Color(0xFFFBBF24),
+    amberSoft = Color(0xB33B2F13),
+    amberOnSoft = Color(0xFFFDE68A),
+    goldText = GoldLight
+)

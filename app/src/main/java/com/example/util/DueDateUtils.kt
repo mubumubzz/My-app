@@ -259,9 +259,38 @@ object ClothOptionStore {
         }.getOrDefault(emptyList())
     }
 
+    private fun deletedPrefKey(slot: ClothSlot) = "${slot.prefKey}_deleted"
+
+    fun getDeletedDefaults(context: Context, slot: ClothSlot): Set<String> {
+        val raw = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .getString(deletedPrefKey(slot), null).orEmpty()
+        if (raw.isBlank()) return emptySet()
+        return runCatching {
+            val arr = JSONArray(raw)
+            buildSet {
+                for (i in 0 until arr.length()) {
+                    val v = arr.optString(i).trim()
+                    if (v.isNotEmpty()) add(v.lowercase(Locale.US))
+                }
+            }
+        }.getOrDefault(emptySet())
+    }
+
+    private fun saveDeletedDefaults(context: Context, slot: ClothSlot, set: Set<String>) {
+        val arr = JSONArray()
+        set.forEach { arr.put(it) }
+        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(deletedPrefKey(slot), arr.toString())
+            .apply()
+    }
+
     fun getAllOptions(context: Context, slot: ClothSlot): List<String> {
         val custom = getCustomOptions(context, slot)
-        val merged = slot.defaults.toMutableList()
+        val deleted = getDeletedDefaults(context, slot)
+        val merged = slot.defaults
+            .filter { it.lowercase(Locale.US) !in deleted }
+            .toMutableList()
         custom.forEach { c ->
             if (merged.none { it.equals(c, ignoreCase = true) }) merged.add(c)
         }
@@ -280,10 +309,34 @@ object ClothOptionStore {
     fun addOption(context: Context, slot: ClothSlot, rawOption: String): List<String> {
         val clean = rawOption.trim()
         if (clean.isEmpty()) return getAllOptions(context, slot)
+        val lower = clean.lowercase(Locale.US)
+        val deleted = getDeletedDefaults(context, slot)
+        if (lower in deleted) {
+            saveDeletedDefaults(context, slot, deleted - lower)
+            return getAllOptions(context, slot)
+        }
         val existingAll = getAllOptions(context, slot)
         if (existingAll.any { it.equals(clean, ignoreCase = true) }) return existingAll
         val updated = getCustomOptions(context, slot).toMutableList().apply { add(clean) }
         saveCustomOptions(context, slot, updated)
+        return getAllOptions(context, slot)
+    }
+
+    fun deleteOption(context: Context, slot: ClothSlot, rawOption: String): List<String> {
+        val clean = rawOption.trim()
+        if (clean.isEmpty()) return getAllOptions(context, slot)
+        val lower = clean.lowercase(Locale.US)
+        val updatedCustom = getCustomOptions(context, slot).filterNot { it.equals(clean, ignoreCase = true) }
+        saveCustomOptions(context, slot, updatedCustom)
+        if (slot.defaults.any { it.equals(clean, ignoreCase = true) }) {
+            val updatedDeleted = getDeletedDefaults(context, slot) + lower
+            saveDeletedDefaults(context, slot, updatedDeleted)
+        }
+        return getAllOptions(context, slot)
+    }
+
+    fun resetDefaults(context: Context, slot: ClothSlot): List<String> {
+        saveDeletedDefaults(context, slot, emptySet())
         return getAllOptions(context, slot)
     }
 
@@ -293,6 +346,9 @@ object ClothOptionStore {
                 put(slot.jsonKey, JSONArray().apply {
                     getCustomOptions(context, slot).forEach { put(it) }
                 })
+                put("${slot.jsonKey}Deleted", JSONArray().apply {
+                    getDeletedDefaults(context, slot).forEach { put(it) }
+                })
             }
         }
     }
@@ -300,18 +356,28 @@ object ClothOptionStore {
     fun importJsonObject(context: Context, obj: JSONObject?) {
         if (obj == null) return
         ClothSlot.entries.forEach { slot ->
-            val arr = obj.optJSONArray(slot.jsonKey) ?: return@forEach
-            val current = getCustomOptions(context, slot).toMutableList()
-            for (i in 0 until arr.length()) {
-                val v = arr.optString(i).trim()
-                if (v.isNotEmpty() &&
-                    slot.defaults.none { it.equals(v, ignoreCase = true) } &&
-                    current.none { it.equals(v, ignoreCase = true) }
-                ) {
-                    current.add(v)
+            obj.optJSONArray(slot.jsonKey)?.let { arr ->
+                val current = getCustomOptions(context, slot).toMutableList()
+                for (i in 0 until arr.length()) {
+                    val v = arr.optString(i).trim()
+                    if (v.isNotEmpty() &&
+                        slot.defaults.none { it.equals(v, ignoreCase = true) } &&
+                        current.none { it.equals(v, ignoreCase = true) }
+                    ) {
+                        current.add(v)
+                    }
                 }
+                saveCustomOptions(context, slot, current)
             }
-            saveCustomOptions(context, slot, current)
+            obj.optJSONArray("${slot.jsonKey}Deleted")?.let { delArr ->
+                val delSet = buildSet {
+                    for (i in 0 until delArr.length()) {
+                        val v = delArr.optString(i).trim().lowercase(Locale.US)
+                        if (v.isNotEmpty()) add(v)
+                    }
+                }
+                saveDeletedDefaults(context, slot, delSet)
+            }
         }
     }
 }

@@ -43,6 +43,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Analytics
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Checkroom
@@ -59,9 +60,11 @@ import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.QrCode2
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.ViewQuilt
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -113,6 +116,9 @@ import com.example.data.BespokeAbayaItem
 import com.example.data.CashSessionRecord
 import com.example.data.CategoryEntity
 import com.example.data.CustomerCallRecord
+import com.example.data.DEFAULT_BOTTOM_CLOTHS
+import com.example.data.DEFAULT_GARMENT_CLOTHS
+import com.example.data.DEFAULT_SHAWL_CLOTHS
 import com.example.data.ExpenseEntity
 import com.example.data.OrderCancelRequest
 import com.example.data.OrderEntity
@@ -147,6 +153,7 @@ import com.example.util.AppAccessLogStore
 import com.example.util.AtelierPrintManager
 import com.example.util.BackupSummary
 import com.example.util.CashDrawerStore
+import com.example.util.ClothSlot
 import com.example.util.DueDateUtils
 import com.example.util.PaymentBreakdownCalculator
 import com.example.util.UaeDirhamAmountText
@@ -2148,9 +2155,21 @@ fun SettingsScreen(
     appAccessLogs: List<AppAccessRecord> = emptyList(),
     cloudSyncStatus: CloudSyncStatus,
     isDarkTheme: Boolean = false,
+    isGlassStyle: Boolean = true,
     bgMonitorEnabled: Boolean = true,
+    garmentClothOptions: List<String> = DEFAULT_GARMENT_CLOTHS,
+    bottomClothOptions: List<String> = DEFAULT_BOTTOM_CLOTHS,
+    shawlClothOptions: List<String> = DEFAULT_SHAWL_CLOTHS,
     onToggleTheme: (Boolean) -> Unit = {},
+    onToggleGlassStyle: (Boolean) -> Unit = {},
     onToggleBgMonitor: (Boolean) -> Unit = {},
+    onAddGarmentClothOption: (String) -> String = { it.trim() },
+    onAddBottomClothOption: (String) -> String = { it.trim() },
+    onAddShawlClothOption: (String) -> String = { it.trim() },
+    onDeleteGarmentClothOption: (String) -> Unit = {},
+    onDeleteBottomClothOption: (String) -> Unit = {},
+    onDeleteShawlClothOption: (String) -> Unit = {},
+    onResetClothDefaults: (ClothSlot) -> Unit = {},
     onTestNotification: () -> Unit = {},
     onSaveShop: (name: String, nameAr: String, trn: String, phone: String, address: String, webhook: String, nextOrderNumber: String, website: String, socialMedia: String) -> Unit,
     onSyncNow: () -> Unit,
@@ -2187,6 +2206,8 @@ fun SettingsScreen(
     var newCategoryName by rememberSaveable { mutableStateOf("") }
     var newTailorName by rememberSaveable { mutableStateOf("") }
     var newTailorRate by rememberSaveable { mutableStateOf("45") }
+    var activeClothTab by rememberSaveable { mutableStateOf("garment") }
+    var newClothName by rememberSaveable { mutableStateOf("") }
 
     var staffToDelete by remember { mutableStateOf<StaffEntity?>(null) }
     var isExportingHtml by remember { mutableStateOf(false) }
@@ -2367,8 +2388,267 @@ fun SettingsScreen(
                         Text("Dark Mode", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
                     }
                 }
+                HorizontalDivider(color = kc.sandBorder)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                "Interface Style",
+                                fontWeight = FontWeight.Black,
+                                fontSize = 13.5.sp,
+                                color = kc.textPrimary
+                            )
+                            Text(
+                                if (isGlassStyle) "Modern Glass Active • Frosted translucent cards" else "Classic Solid Active • Traditional ivory & navy layout",
+                                fontSize = 11.sp,
+                                color = kc.textMuted
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { onToggleGlassStyle(true) },
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = if (isGlassStyle) NavyObsidian else kc.subtleBg,
+                                contentColor = if (isGlassStyle) GoldLight else kc.textPrimary
+                            ),
+                            border = BorderStroke(1.2.dp, if (isGlassStyle) BurnishedGold else kc.slateBorder),
+                            modifier = Modifier.weight(1f).height(48.dp).testTag("settings_glass_style_btn")
+                        ) {
+                            Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Modern Glass", fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        OutlinedButton(
+                            onClick = { onToggleGlassStyle(false) },
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = if (!isGlassStyle) NavyObsidian else kc.subtleBg,
+                                contentColor = if (!isGlassStyle) GoldLight else kc.textPrimary
+                            ),
+                            border = BorderStroke(1.2.dp, if (!isGlassStyle) BurnishedGold else kc.slateBorder),
+                            modifier = Modifier.weight(1f).height(48.dp).testTag("settings_classic_style_btn")
+                        ) {
+                            Icon(Icons.Default.ViewQuilt, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Classic Solid", fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
             }
         }
+
+        // Cloth & Fabric List Manager (Clean grouped tabs: Add, Delete, Restore Defaults)
+        val activeSlot = when (activeClothTab) {
+            "bottom" -> ClothSlot.BOTTOM
+            "shawl" -> ClothSlot.SHAWL
+            else -> ClothSlot.GARMENT
+        }
+        val activeClothList = when (activeSlot) {
+            ClothSlot.BOTTOM -> bottomClothOptions
+            ClothSlot.SHAWL -> shawlClothOptions
+            ClothSlot.GARMENT -> garmentClothOptions
+        }
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = kc.cardBg,
+            border = BorderStroke(1.dp, kc.sandBorder)
+        ) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Checkroom,
+                            contentDescription = "Cloth List",
+                            tint = if (isDarkTheme) GoldLight else GoldDark
+                        )
+                        Column {
+                            Text(
+                                "Cloth & Fabric List",
+                                fontWeight = FontWeight.Black,
+                                fontSize = 15.sp,
+                                color = kc.textPrimary
+                            )
+                            Text(
+                                "Add or remove fabrics shown in the order picker (${activeClothList.size})",
+                                fontSize = 11.sp,
+                                color = kc.textMuted
+                            )
+                        }
+                    }
+                    TextButton(
+                        onClick = {
+                            onResetClothDefaults(activeSlot)
+                            Toast.makeText(context, "Default cloth names restored", Toast.LENGTH_SHORT).show()
+                        },
+                        modifier = Modifier.minimumInteractiveComponentSize().testTag("settings_cloth_reset_btn")
+                    ) {
+                        Icon(Icons.Default.Refresh, contentDescription = "Restore Defaults", tint = kc.blue, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Restore", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = kc.blue)
+                    }
+                }
+
+                // 3 grouped slot tabs
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(
+                        Triple("garment", "Top / Abaya", garmentClothOptions.size),
+                        Triple("bottom", "Bottom", bottomClothOptions.size),
+                        Triple("shawl", "Shawl", shawlClothOptions.size)
+                    ).forEach { (key, label, count) ->
+                        val selected = activeClothTab == key
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { activeClothTab = key }
+                                .testTag("settings_cloth_tab_$key"),
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (selected) NavyObsidian else kc.subtleBg,
+                            border = BorderStroke(1.dp, if (selected) BurnishedGold else kc.slateBorder)
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp)
+                            ) {
+                                Text(
+                                    "$label ($count)",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (selected) GoldLight else kc.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Add new cloth input row
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = newClothName,
+                        onValueChange = { newClothName = it },
+                        label = { Text("New Cloth Name") },
+                        placeholder = { Text("e.g. Lexus Nida, Zoom CEY...") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f).testTag("settings_cloth_add_input")
+                    )
+                    Button(
+                        onClick = {
+                            val trimmed = newClothName.trim()
+                            if (trimmed.isNotEmpty()) {
+                                when (activeSlot) {
+                                    ClothSlot.BOTTOM -> onAddBottomClothOption(trimmed)
+                                    ClothSlot.SHAWL -> onAddShawlClothOption(trimmed)
+                                    ClothSlot.GARMENT -> onAddGarmentClothOption(trimmed)
+                                }
+                                newClothName = ""
+                                Toast.makeText(context, "Added \"$trimmed\"", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        enabled = newClothName.isNotBlank(),
+                        colors = ButtonDefaults.buttonColors(containerColor = NavyObsidian, contentColor = GoldLight),
+                        modifier = Modifier.height(52.dp).testTag("settings_cloth_add_btn")
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = "Add Cloth", modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Add", fontWeight = FontWeight.Bold)
+                    }
+                }
+
+                // Compact clean vertical list of cloth names with delete buttons
+                if (activeClothList.isEmpty()) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = kc.subtleBg,
+                        border = BorderStroke(1.dp, kc.sandBorder),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            "No cloth options yet. Add one above or tap Restore.",
+                            fontSize = 12.sp,
+                            color = kc.textMuted,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(14.dp)
+                        )
+                    }
+                } else {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = kc.subtleBg,
+                        border = BorderStroke(1.dp, kc.sandBorder),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            activeClothList.forEachIndexed { idx, cloth ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 12.dp, end = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        cloth,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = kc.textPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f).padding(vertical = 10.dp)
+                                    )
+                                    IconButton(
+                                        onClick = {
+                                            when (activeSlot) {
+                                                ClothSlot.BOTTOM -> onDeleteBottomClothOption(cloth)
+                                                ClothSlot.SHAWL -> onDeleteShawlClothOption(cloth)
+                                                ClothSlot.GARMENT -> onDeleteGarmentClothOption(cloth)
+                                            }
+                                            Toast.makeText(context, "Removed \"$cloth\"", Toast.LENGTH_SHORT).show()
+                                        },
+                                        modifier = Modifier.testTag("settings_cloth_del_${activeClothTab}_$idx")
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Delete,
+                                            contentDescription = "Delete $cloth",
+                                            tint = CrimsonError,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                                if (idx < activeClothList.lastIndex) {
+                                    HorizontalDivider(color = kc.sandBorder)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
 
         // Lock-Screen & Closed-App Notification Controls
         Surface(

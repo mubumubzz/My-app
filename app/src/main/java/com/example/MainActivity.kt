@@ -30,8 +30,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import com.example.sync.WorkshopMonitorService
@@ -84,6 +82,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -141,8 +142,9 @@ class MainActivity : ComponentActivity() {
         setContent {
             val vm: AtelierViewModel = viewModel()
             val isDarkTheme by vm.isDarkTheme.collectAsStateWithLifecycle()
-            KifafCoutureTheme(darkTheme = isDarkTheme) {
-                KifafAtelierApp(vm = vm, isDarkTheme = isDarkTheme)
+            val isGlassStyle by vm.isGlassStyle.collectAsStateWithLifecycle()
+            KifafCoutureTheme(darkTheme = isDarkTheme, glassStyle = isGlassStyle) {
+                KifafAtelierApp(vm = vm, isDarkTheme = isDarkTheme, isGlassStyle = isGlassStyle)
             }
         }
     }
@@ -154,7 +156,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun KifafAtelierApp(vm: AtelierViewModel, isDarkTheme: Boolean) {
+fun KifafAtelierApp(vm: AtelierViewModel, isDarkTheme: Boolean, isGlassStyle: Boolean = true) {
     val shop by vm.shopSettings.collectAsStateWithLifecycle()
     val staffList by vm.staffList.collectAsStateWithLifecycle()
     val activeStaff by vm.activeStaff.collectAsStateWithLifecycle()
@@ -300,14 +302,37 @@ fun KifafAtelierApp(vm: AtelierViewModel, isDarkTheme: Boolean) {
     var showGlobalCashDrawerDialog by remember { mutableStateOf(false) }
     var showLogoutCashDialog by remember { mutableStateOf(false) }
 
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .then(
+                if (isGlassStyle) {
+                    val bgBrush = if (isDarkTheme) {
+                        Brush.linearGradient(
+                            colors = listOf(Color(0xFF060C18), Color(0xFF0D1B34), Color(0xFF151C2E), Color(0xFF070D19)),
+                            start = Offset.Zero,
+                            end = Offset(1200f, 2200f)
+                        )
+                    } else {
+                        Brush.linearGradient(
+                            colors = listOf(Color(0xFFE7EFF7), Color(0xFFF6F1E6), Color(0xFFE8EEF6), Color(0xFFF1EAE0)),
+                            start = Offset.Zero,
+                            end = Offset(1200f, 2200f)
+                        )
+                    }
+                    Modifier.background(bgBrush)
+                } else {
+                    Modifier.background(LocalKifafColors.current.pageBg)
+                }
+            )
+    ) {
         val useNavRail = maxWidth >= 600.dp
         val isExpandedPos = maxWidth >= 720.dp
         val kc = LocalKifafColors.current
 
         Scaffold(
             modifier = Modifier.fillMaxSize(),
-            containerColor = kc.pageBg,
+            containerColor = if (isGlassStyle) Color.Transparent else kc.pageBg,
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             snackbarHost = { SnackbarHost(snackbarHostState) },
             topBar = {
@@ -344,7 +369,7 @@ fun KifafAtelierApp(vm: AtelierViewModel, isDarkTheme: Boolean) {
             bottomBar = {
                 if (!useNavRail && primaryTabs.size > 1) {
                     NavigationBar(
-                        containerColor = NavyObsidian,
+                        containerColor = if (isGlassStyle) NavyObsidian.copy(alpha = 0.88f) else NavyObsidian,
                         contentColor = GoldLight,
                         modifier = Modifier.navigationBarsPadding()
                     ) {
@@ -662,9 +687,21 @@ fun KifafAtelierApp(vm: AtelierViewModel, isDarkTheme: Boolean) {
                                 appAccessLogs = appAccessLogs,
                                 cloudSyncStatus = cloudSyncStatus,
                                 isDarkTheme = isDarkTheme,
+                                isGlassStyle = isGlassStyle,
                                 bgMonitorEnabled = bgMonitorEnabled,
+                                garmentClothOptions = garmentClothOptions,
+                                bottomClothOptions = bottomClothOptions,
+                                shawlClothOptions = shawlClothOptions,
                                 onToggleTheme = vm::setDarkTheme,
+                                onToggleGlassStyle = vm::setGlassStyle,
                                 onToggleBgMonitor = vm::setBgMonitorEnabled,
+                                onAddGarmentClothOption = vm::addGarmentClothOption,
+                                onAddBottomClothOption = vm::addBottomClothOption,
+                                onAddShawlClothOption = vm::addShawlClothOption,
+                                onDeleteGarmentClothOption = vm::deleteGarmentClothOption,
+                                onDeleteBottomClothOption = vm::deleteBottomClothOption,
+                                onDeleteShawlClothOption = vm::deleteShawlClothOption,
+                                onResetClothDefaults = vm::resetClothDefaults,
                                 onTestNotification = vm::testKotBell,
                                 onSaveShop = vm::saveShopSettings,
                                 onSyncNow = vm::syncCloudOrders,
@@ -916,9 +953,10 @@ private fun AtelierTopHeader(
 ) {
     var menuOpen by remember { mutableStateOf(false) }
 
+    val isGlass = LocalKifafColors.current.isGlassStyle
     Surface(
-        color = NavyObsidian,
-        shadowElevation = 4.dp
+        color = if (isGlass) NavyObsidian.copy(alpha = 0.86f) else NavyObsidian,
+        shadowElevation = if (isGlass) 2.dp else 4.dp
     ) {
         Column {
             Row(

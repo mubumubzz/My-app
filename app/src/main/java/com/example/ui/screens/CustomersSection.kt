@@ -343,7 +343,7 @@ fun LazyListScope.customersDirectoryItems(
                         }
                     }
 
-                    // Status strip: Instantly answers "Is my abaya ready?"
+                    // Status strip: Instantly answers "Is my abaya ready?" (including Cancelled / Refunded history)
                     val (statusText, statusBg, statusFg) = when {
                         customer.readyCount > 0 -> Triple(
                             "${customer.readyCount} Abaya Ready for Pickup!",
@@ -355,8 +355,25 @@ fun LazyListScope.customersDirectoryItems(
                             kc.blueSoft,
                             kc.blue
                         )
+                        customer.deliveredCount > 0 -> Triple(
+                            "All ${customer.deliveredCount} Order(s) Delivered" +
+                                (if (customer.cancelledCount > 0) " • ${customer.cancelledCount} Cancelled" else "") +
+                                (if (customer.refundedCount > 0) " • ${customer.refundedCount} Refunded" else ""),
+                            kc.subtleBg,
+                            kc.textMuted
+                        )
+                        customer.cancelledCount > 0 -> Triple(
+                            "${customer.cancelledCount} Cancelled Order(s) • History Saved",
+                            kc.crimsonSoft,
+                            kc.crimson
+                        )
+                        customer.refundedCount > 0 -> Triple(
+                            "${customer.refundedCount} Refunded Order(s) • History Saved",
+                            kc.crimsonSoft,
+                            kc.crimson
+                        )
                         else -> Triple(
-                            "All ${customer.deliveredCount} Order(s) Delivered",
+                            "${customer.orders.size} Order(s) in History",
                             kc.subtleBg,
                             kc.textMuted
                         )
@@ -710,6 +727,7 @@ fun CustomerDetailsDialog(
                                             color = kc.textMuted
                                         )
                                     }
+                                    val isCancelledOrder = OrderStatus.isCancelled(o.status)
                                     Surface(
                                         shape = RoundedCornerShape(999.dp),
                                         color = when {
@@ -720,7 +738,8 @@ fun CustomerDetailsDialog(
                                     ) {
                                         Text(
                                             text = when {
-                                                isRefunded -> "REFUNDED"
+                                                isCancelledOrder -> "CANCELLED"
+                                                isRefunded -> "CANCELLED & REFUNDED"
                                                 isReady -> "READY PICKUP"
                                                 else -> o.status
                                             },
@@ -738,7 +757,9 @@ fun CustomerDetailsDialog(
 
                                 Text(
                                     text = if (isRefunded) {
-                                        "Refunded: ${AtelierPrintManager.formatMoney(o.refundAmount)}" +
+                                        val prefixLabel = if (OrderStatus.isCancelled(o.status)) "CANCELLED" else "CANCELLED & REFUNDED"
+                                        val refundTxt = if (o.refundAmount > 0.0) " • Refund: ${AtelierPrintManager.formatMoney(o.refundAmount)}" else ""
+                                        "$prefixLabel$refundTxt" +
                                             (o.refundReason?.takeIf { it.isNotBlank() }?.let { " • $it" } ?: "")
                                     } else {
                                         "Total: ${AtelierPrintManager.formatMoney(o.grossTotal)} • Paid: ${AtelierPrintManager.formatMoney(o.advancePaid)} • Balance: ${AtelierPrintManager.formatMoney(o.balanceDue)}"

@@ -276,7 +276,9 @@ data class CustomerSummary(
     val lastSheilaLength: String,
     val lastSheilaWidth: String,
     val vipTier: CustomerVipTier,
-    val orders: List<OrderEntity>
+    val orders: List<OrderEntity>,
+    val cancelledCount: Int = 0,
+    val refundedCount: Int = 0
 )
 
 enum class AtelierWorkspace(val label: String) {

@@ -96,9 +96,14 @@ fun KifafCoutureTheme(
     val baseScheme = if (darkTheme) KifafDarkColorScheme else KifafLightColorScheme
     val colorScheme = if (glassStyle) {
         baseScheme.copy(
-            background = Color.Transparent,
-            surface = kifafColors.cardBg,
+            background = kifafColors.pageBg,
+            surface = kifafColors.modalBg,
             surfaceVariant = kifafColors.subtleBg,
+            surfaceContainerLowest = kifafColors.modalBg,
+            surfaceContainerLow = kifafColors.modalBg,
+            surfaceContainer = kifafColors.modalBg,
+            surfaceContainerHigh = kifafColors.modalBg,
+            surfaceContainerHighest = kifafColors.elevatedSlateBg,
             outline = kifafColors.slateBorder,
             outlineVariant = kifafColors.sandBorder
         )

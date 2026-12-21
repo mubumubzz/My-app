@@ -60,11 +60,11 @@ import com.example.ui.theme.PureWhite
 fun liquidGlassBackdropBrush(isDark: Boolean): Brush = if (isDark) {
     Brush.linearGradient(
         colors = listOf(
-            Color(0xFF0A1222),
-            Color(0xFF152540),
-            Color(0xFF101C32),
-            Color(0xFF1B2E4E),
-            Color(0xFF080F1E)
+            Color(0xFF040914),
+            Color(0xFF0C182C),
+            Color(0xFF071020),
+            Color(0xFF10203A),
+            Color(0xFF030710)
         ),
         start = Offset.Zero,
         end = Offset(1100f, 2200f)
@@ -72,11 +72,11 @@ fun liquidGlassBackdropBrush(isDark: Boolean): Brush = if (isDark) {
 } else {
     Brush.linearGradient(
         colors = listOf(
-            Color(0xFFBAC8DA),
-            Color(0xFFCFDCEB),
-            Color(0xFFA4B6CE),
-            Color(0xFFC8D5E5),
-            Color(0xFF8FA3BD)
+            Color(0xFFA6B8CE),
+            Color(0xFFBECFE2),
+            Color(0xFF93A8C3),
+            Color(0xFFB7C7DB),
+            Color(0xFF8196B3)
         ),
         start = Offset.Zero,
         end = Offset(1100f, 2200f)
@@ -89,9 +89,9 @@ fun liquidGlassBackdropBrush(isDark: Boolean): Brush = if (isDark) {
 fun liquidGlassCardFillBrush(isDark: Boolean): Brush = if (isDark) {
     Brush.linearGradient(
         colors = listOf(
-            Color(0x38E2EEFF),
-            Color(0x16809EC9),
-            Color(0x24C6DCFA)
+            Color(0x36BFD6F6),
+            Color(0x164E6D99),
+            Color(0x249CBCE8)
         ),
         start = Offset.Zero,
         end = Offset(900f, 900f)
@@ -99,9 +99,9 @@ fun liquidGlassCardFillBrush(isDark: Boolean): Brush = if (isDark) {
 } else {
     Brush.linearGradient(
         colors = listOf(
-            Color(0x8FFFFFFF),
-            Color(0x4EE8F1FB),
-            Color(0x78FFFFFF)
+            Color(0xB8FFFFFF),
+            Color(0x7AE8F1FB),
+            Color(0x9CFFFFFF)
         ),
         start = Offset.Zero,
         end = Offset(900f, 900f)
@@ -402,9 +402,9 @@ fun FloatingCurvedBottomNavBar(
                     val fillBrush = if (isDarkTheme) {
                         Brush.linearGradient(
                             colors = listOf(
-                                Color(0xD81B2C4A),
-                                Color(0xB80E1A30),
-                                Color(0xCF182742)
+                                Color(0xF5122038),
+                                Color(0xF00B1426),
+                                Color(0xF5101D33)
                             ),
                             start = Offset.Zero,
                             end = Offset(w, h)
@@ -412,9 +412,9 @@ fun FloatingCurvedBottomNavBar(
                     } else {
                         Brush.linearGradient(
                             colors = listOf(
-                                Color(0xD9FFFFFF),
-                                Color(0xB8DDE8F6),
-                                Color(0xD0F5F9FF)
+                                Color(0xF5FFFFFF),
+                                Color(0xECE2ECF7),
+                                Color(0xF2F4F8FE)
                             ),
                             start = Offset.Zero,
                             end = Offset(w, h)

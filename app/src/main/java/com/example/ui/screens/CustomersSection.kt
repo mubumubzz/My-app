@@ -522,7 +522,8 @@ fun CustomerDetailsDialog(
                 .widthIn(max = 540.dp)
                 .heightIn(max = 700.dp),
             shape = RoundedCornerShape(16.dp),
-            color = kc.cardBg
+            color = kc.modalBg,
+            border = if (kc.isGlassStyle) BorderStroke(1.2.dp, kc.sandBorder) else null
         ) {
             Column {
                 // Header
@@ -1054,7 +1055,7 @@ fun CustomerDirectoryPopupDialog(
                 .heightIn(max = 700.dp)
                 .testTag("customer_directory_popup"),
             shape = RoundedCornerShape(16.dp),
-            color = kc.pageBg,
+            color = kc.modalBg,
             border = BorderStroke(1.5.dp, BurnishedGold)
         ) {
             Column {

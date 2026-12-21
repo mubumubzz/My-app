@@ -173,7 +173,8 @@ fun BarcodeScannerDialog(
                 .fillMaxWidth(0.95f)
                 .widthIn(max = 520.dp),
             shape = RoundedCornerShape(16.dp),
-            color = kc.cardBg
+            color = kc.modalBg,
+            border = if (kc.isGlassStyle) BorderStroke(1.2.dp, kc.sandBorder) else null
         ) {
             Column {
                 // Header

@@ -966,12 +966,17 @@
           <div class="sub" id="hdr-staff-sub">الكفاف للعباءات • Mubarak (Owner / Admin)</div>
         </div>
       </div>
-      <button class="topbar-logout-btn" id="hdr-logout-btn" onclick="app.lockApp()" title="Logout &amp; Closing Cash / Switch Staff">
-        <span class="staff-avatar-badge" id="hdr-avatar-btn">M</span>
-        <span>Logout</span>
-      </button>
+      <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+        <button class="hdr-icon-btn" id="hdr-settings-top-btn" onclick="app.go('settings')" title="Settings (UI Style, Cloth List, Staff & Shop)" aria-label="Settings" style="min-width:42px;min-height:42px;border-radius:999px;border:1.2px solid rgba(255,255,255,0.55);font-size:17px;padding:0;">⚙</button>
+        <button class="topbar-logout-btn" id="hdr-logout-btn" onclick="app.lockApp()" title="Logout &amp; Closing Cash / Switch Staff">
+          <span class="staff-avatar-badge" id="hdr-avatar-btn">M</span>
+          <span>Logout</span>
+        </button>
+      </div>
     </div>
     <div class="topbar-actions">
+      <button class="hdr-icon-btn" id="hdr-settings-btn" onclick="app.go('settings')" title="Settings">⚙ Settings</button>
+      <button class="hdr-icon-btn" id="hdr-reports-btn" onclick="app.go('dashboard')" title="Dashboard &amp; VAT Reports">📊 Reports</button>
       <button class="hdr-icon-btn" id="hdr-clients-btn" onclick="app.openCustomerDirectoryModal()" title="Customer Details & Directory">👥 Clients</button>
       <button class="hdr-icon-btn" id="hdr-cash-btn" onclick="app.openCashDrawerModal()" title="Shop Cash Register (Opening &amp; Closing Cash)">💵 Cash</button>
       <button class="hdr-icon-btn" id="hdr-theme-btn" onclick="app.toggleTheme()" title="Switch Light / Dark Mode">🌙</button>
@@ -5356,6 +5361,9 @@
       const openSess = getOpenCashSession();
       cashBtn.textContent = openSess ? `💵 Open (${Number(openSess.openingCash || 0).toFixed(0)})` : '💵 Cash';
     }
+    document.getElementById('hdr-settings-top-btn')?.classList.toggle('hidden', !isAdmin());
+    document.getElementById('hdr-settings-btn')?.classList.toggle('hidden', !isAdmin());
+    document.getElementById('hdr-reports-btn')?.classList.toggle('hidden', !isAdmin());
     document.getElementById('hdr-add-model-btn').classList.toggle('hidden', !isAdmin());
     document.getElementById('hdr-barcodes-btn').classList.toggle('hidden', isWorkshopRestricted());
     applyTheme(isDarkTheme(), false);

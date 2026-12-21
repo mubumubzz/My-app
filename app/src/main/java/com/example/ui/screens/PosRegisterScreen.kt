@@ -492,7 +492,10 @@ fun PosRegisterScreen(
     if (showCartSheet && !isExpandedWidth) {
         ModalBottomSheet(
             onDismissRequest = { showCartSheet = false },
-            containerColor = kc.cardBg
+            containerColor = kc.modalBg,
+            scrimColor = kc.scrimColor,
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            tonalElevation = 0.dp
         ) {
             Box(modifier = Modifier.heightIn(min = 340.dp, max = 560.dp)) {
                 RetailCartPanel(
@@ -991,7 +994,8 @@ fun PosReceiptDialog(
         Surface(
             modifier = Modifier.fillMaxWidth().widthIn(max = 460.dp),
             shape = RoundedCornerShape(16.dp),
-            color = kc.cardBg
+            color = kc.modalBg,
+            border = if (kc.isGlassStyle) BorderStroke(1.2.dp, kc.sandBorder) else null
         ) {
             Column {
                 Row(
@@ -1328,7 +1332,8 @@ fun PosBillsHistoryDialog(
                 .widthIn(max = 500.dp)
                 .heightIn(max = 660.dp),
             shape = RoundedCornerShape(16.dp),
-            color = kc.cardBg
+            color = kc.modalBg,
+            border = if (kc.isGlassStyle) BorderStroke(1.2.dp, kc.sandBorder) else null
         ) {
             Column {
                 Row(
@@ -1736,7 +1741,8 @@ private fun ExchangePosDialog(
         Surface(
             modifier = Modifier.fillMaxWidth().widthIn(max = 480.dp).heightIn(max = 680.dp),
             shape = RoundedCornerShape(16.dp),
-            color = kc.cardBg
+            color = kc.modalBg,
+            border = if (kc.isGlassStyle) BorderStroke(1.2.dp, kc.sandBorder) else null
         ) {
             Column {
                 Row(

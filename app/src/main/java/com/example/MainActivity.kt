@@ -1010,7 +1010,7 @@ private fun AtelierTopHeader(
     val isGlass = LocalKifafColors.current.isGlassStyle
     val isDark = LocalKifafColors.current.isDark
     Surface(
-        color = if (isGlass) (if (isDark) Color(0xB80E1B33) else Color(0xCF12223C)) else NavyObsidian,
+        color = if (isGlass) (if (isDark) Color(0xF20A1324) else Color(0xF0112038)) else NavyObsidian,
         shape = if (isGlass) RoundedCornerShape(bottomStart = 22.dp, bottomEnd = 22.dp) else RoundedCornerShape(0.dp),
         shadowElevation = if (isGlass) 8.dp else 4.dp,
         modifier = if (isGlass) {
@@ -1087,6 +1087,30 @@ private fun AtelierTopHeader(
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    if (canOpenSettings) {
+                        IconButton(
+                            onClick = onOpenSettings,
+                            modifier = Modifier.minimumInteractiveComponentSize().testTag("hdr_settings_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Settings,
+                                contentDescription = "Settings",
+                                tint = BurnishedGold
+                            )
+                        }
+                    }
+                    if (canViewDashboard) {
+                        IconButton(
+                            onClick = onOpenDashboard,
+                            modifier = Modifier.minimumInteractiveComponentSize().testTag("hdr_reports_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Analytics,
+                                contentDescription = "Reports & VAT",
+                                tint = GoldLight
+                            )
+                        }
+                    }
                     IconButton(
                         onClick = onToggleTheme,
                         modifier = Modifier.minimumInteractiveComponentSize().testTag("hdr_theme_toggle_btn")
@@ -1096,14 +1120,6 @@ private fun AtelierTopHeader(
                             contentDescription = if (isDarkTheme) "Switch to Light Mode" else "Switch to Dark Mode",
                             tint = GoldLight
                         )
-                    }
-                    if (canViewClients) {
-                        IconButton(
-                            onClick = onOpenClients,
-                            modifier = Modifier.minimumInteractiveComponentSize().testTag("hdr_clients_btn")
-                        ) {
-                            Icon(Icons.Default.Groups, contentDescription = "Customer Details & Lookup", tint = GoldLight)
-                        }
                     }
                     IconButton(
                         onClick = onOpenIntercom,
@@ -1115,20 +1131,6 @@ private fun AtelierTopHeader(
                             }
                         } else {
                             Icon(Icons.Default.PhoneInTalk, contentDescription = "Atelier Intercom", tint = BurnishedGold)
-                        }
-                    }
-                    if (canManageCatalog) {
-                        IconButton(
-                            onClick = onOpenAddModel,
-                            modifier = Modifier.minimumInteractiveComponentSize().testTag("hdr_add_model_btn")
-                        ) {
-                            Icon(Icons.Default.AddBox, contentDescription = "Add Model", tint = GoldLight)
-                        }
-                        IconButton(
-                            onClick = onOpenBarcodes,
-                            modifier = Modifier.minimumInteractiveComponentSize().testTag("hdr_barcodes_btn")
-                        ) {
-                            Icon(Icons.Default.QrCode2, contentDescription = "Barcodes", tint = GoldLight)
                         }
                     }
 
@@ -1223,6 +1225,18 @@ private fun AtelierTopHeader(
                                 },
                                 onClick = { menuOpen = false; onToggleTheme() }
                             )
+                            if (canManageCatalog) {
+                                DropdownMenuItem(
+                                    text = { Text("Add New Model") },
+                                    leadingIcon = { Icon(Icons.Default.AddBox, contentDescription = null) },
+                                    onClick = { menuOpen = false; onOpenAddModel() }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Print Barcode Tags") },
+                                    leadingIcon = { Icon(Icons.Default.QrCode2, contentDescription = null) },
+                                    onClick = { menuOpen = false; onOpenBarcodes() }
+                                )
+                            }
                             if (canViewDashboard) {
                                 DropdownMenuItem(
                                     text = { Text("Dashboard & VAT Reports") },

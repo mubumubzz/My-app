@@ -2017,7 +2017,8 @@ fun DeliverySettlementDialog(
         Surface(
             modifier = Modifier.fillMaxWidth().widthIn(max = 420.dp),
             shape = RoundedCornerShape(16.dp),
-            color = kc.cardBg
+            color = kc.modalBg,
+            border = if (kc.isGlassStyle) BorderStroke(1.2.dp, kc.sandBorder) else null
         ) {
             Column {
                 Row(
@@ -2138,7 +2139,8 @@ fun RefundBespokeOrderDialog(
         Surface(
             modifier = Modifier.fillMaxWidth().widthIn(max = 420.dp),
             shape = RoundedCornerShape(16.dp),
-            color = kc.cardBg
+            color = kc.modalBg,
+            border = if (kc.isGlassStyle) BorderStroke(1.2.dp, kc.sandBorder) else null
         ) {
             Column {
                 Row(
@@ -2246,7 +2248,7 @@ fun ReassignTailorDialog(
                 .widthIn(max = 520.dp)
                 .testTag("reassign_tailor_dialog"),
             shape = RoundedCornerShape(16.dp),
-            color = kc.cardBg,
+            color = kc.modalBg,
             border = BorderStroke(1.5.dp, BurnishedGold)
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {

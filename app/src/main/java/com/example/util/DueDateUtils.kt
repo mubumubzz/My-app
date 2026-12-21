@@ -1129,7 +1129,13 @@ object PaymentBreakdownCalculator {
             }
             if (matches(s.dateIso, s.createdAtMillis)) {
                 posCnt++
-                addInflow(s.paymentMode, s.grossTotal)
+                if (com.example.data.PosPaymentUtils.isSplit(s)) {
+                    if (s.cashAmount > 0.0) cashIn += s.cashAmount
+                    if (s.cardAmount > 0.0) cardIn += s.cardAmount
+                    if (s.transferAmount > 0.0) bankIn += s.transferAmount
+                } else {
+                    addInflow(s.paymentMode, s.grossTotal)
+                }
             }
         }
 

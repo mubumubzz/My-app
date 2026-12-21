@@ -291,6 +291,16 @@ object HtmlReplicaExporter {
                                 put("refundAmount", s.refundAmount)
                                 put("refundReason", s.refundReason ?: "")
                                 put("refundedDateIso", s.refundedDateIso ?: "")
+                                put("discountType", s.discountType)
+                                put("discountValue", s.discountValue)
+                                put("discountAmount", s.discountAmount)
+                                put("customerName", s.customerName)
+                                put("customerPhone", s.customerPhone)
+                                put("cashAmount", s.cashAmount)
+                                put("cardAmount", s.cardAmount)
+                                put("transferAmount", s.transferAmount)
+                                put("cashTendered", s.cashTendered)
+                                put("changeDue", s.changeDue)
                                 put(
                                     "items",
                                     JSONArray().apply {

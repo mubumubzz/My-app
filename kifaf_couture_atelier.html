@@ -594,17 +594,20 @@
   }
   nav.bottom-nav .nav-badge { top: 2px; right: 12%; }
 
-  @media (max-width: 680px) {
-    nav.side-rail { display: none; }
-    nav.bottom-nav { display: flex; }
-    main#workspace-container { padding-bottom: calc(104px + env(safe-area-inset-bottom)); }
-  }
-
   main#workspace-container {
     flex: 1; overflow-y: auto; overflow-x: hidden; padding: 14px; min-width: 0;
   }
   @media (min-width: 768px) {
     main#workspace-container { padding: 18px 22px; }
+  }
+  @media (max-width: 680px) {
+    nav.side-rail { display: none; }
+    nav.bottom-nav { display: flex; }
+    main#workspace-container {
+      padding-bottom: calc(172px + env(safe-area-inset-bottom));
+      scroll-padding-bottom: calc(172px + env(safe-area-inset-bottom));
+    }
+    .pos-layout { padding-bottom: 24px; }
   }
 
   /* COMMON CARDS & CONTROLS */
@@ -1088,6 +1091,28 @@
     const seqDiff = extractBillSeq(b?.invoiceNo) - extractBillSeq(a?.invoiceNo);
     if (seqDiff !== 0) return seqDiff;
     return String(b?.invoiceNo || '').localeCompare(String(a?.invoiceNo || ''), undefined, { sensitivity: 'base' });
+  }
+
+  function _effectiveSaleEpoch(s) {
+    const rawIso = String(s?.dateIso || '').trim();
+    const isoMs = rawIso ? Date.parse(rawIso) : NaN;
+    const createdMs = Number(s?.createdAtMillis) || 0;
+    const validIso = Number.isFinite(isoMs) && isoMs > 0 ? isoMs : 0;
+    if (validIso > 0 && createdMs > 0 && Math.abs(validIso - createdMs) < 60000) return createdMs;
+    if (validIso > 0) return validIso;
+    return createdMs;
+  }
+
+  function comparePosSalesNewestFirst(a, b) {
+    const tsDiff = _effectiveSaleEpoch(b) - _effectiveSaleEpoch(a);
+    if (tsDiff !== 0) return tsDiff;
+    const cDiff = (Number(b?.createdAtMillis) || 0) - (Number(a?.createdAtMillis) || 0);
+    if (cDiff !== 0) return cDiff;
+    const dDiff = String(b?.dateIso || '').localeCompare(String(a?.dateIso || ''));
+    if (dDiff !== 0) return dDiff;
+    const seqDiff = extractBillSeq(b?.receiptNo) - extractBillSeq(a?.receiptNo);
+    if (seqDiff !== 0) return seqDiff;
+    return String(b?.receiptNo || '').localeCompare(String(a?.receiptNo || ''), undefined, { sensitivity: 'base' });
   }
 
   const DEFAULT_WEBHOOK = 'https://script.google.com/macros/s/AKfycbySO0xDMdOHCj7ZCg4J7PTX2WEqzAwg1EQOp4_hO2-lix4YWy1OErchekuoNtpmc1QB/exec';
@@ -1593,7 +1618,7 @@
       cashSessions: mergedCashSessions,
       products: [...prodMap.values()],
       orders: [...ordMap.values()].sort(compareOrdersNewestFirst),
-      retailSales: [...saleMap.values()].sort((a, b) => (b.createdAtMillis || 0) - (a.createdAtMillis || 0)),
+      retailSales: [...saleMap.values()].sort(comparePosSalesNewestFirst),
       expenses: [...expMap.values()].sort((a, b) => (b.createdAtMillis || 0) - (a.createdAtMillis || 0)),
       deletedBills: [...deletedSet],
       intercomCalls: [...icMap.values()].sort((a, b) => (b.createdAtMillis || 0) - (a.createdAtMillis || 0)).slice(0, 40),
@@ -1621,6 +1646,44 @@
   let cartPayMode = 'Cash';
   let cartDiscountType = 'AMT'; // 'AMT' | 'PCT'
   let cartDiscountInput = '';
+  let cartCustomerMode = 'walkin'; // 'walkin' | 'named'
+  let cartCustomerName = '';
+  let cartCustomerPhone = '';
+  let cartSplitCashInput = '';
+  let cartSplitCardInput = '';
+  let cartSplitTransferInput = '';
+  let cartCashTenderedInput = '';
+
+  function isPosSplitSale(s) {
+    if (!s) return false;
+    if (String(s.paymentMode || '').toLowerCase() === 'split') return true;
+    const parts = [Number(s.cashAmount) || 0, Number(s.cardAmount) || 0, Number(s.transferAmount) || 0].filter(v => v > 0.009);
+    return parts.length >= 2;
+  }
+  function posSplitParts(s) {
+    if (!isPosSplitSale(s)) return [];
+    const out = [];
+    if ((Number(s.cashAmount) || 0) > 0.009) out.push(['Cash', round2(Number(s.cashAmount))]);
+    if ((Number(s.cardAmount) || 0) > 0.009) out.push(['Card', round2(Number(s.cardAmount))]);
+    if ((Number(s.transferAmount) || 0) > 0.009) out.push(['Transfer', round2(Number(s.transferAmount))]);
+    return out;
+  }
+  function posPayLabel(s) {
+    const parts = posSplitParts(s);
+    if (!parts.length) return String(s?.paymentMode || 'Cash');
+    return parts.map(([lbl, amt]) => `${lbl} ${amt.toFixed(2)}`).join(' + ');
+  }
+  function posPayShortBadge(s) {
+    const parts = posSplitParts(s);
+    if (!parts.length) return String(s?.paymentMode || 'Cash');
+    return 'Split: ' + parts.map(([lbl, amt]) => `${lbl} ${amt % 1 === 0 ? amt.toFixed(0) : amt.toFixed(2)}`).join(' / ');
+  }
+  function posCustomerLabel(s) {
+    const n = String(s?.customerName || '').trim();
+    const p = String(s?.customerPhone || '').trim();
+    if (n && p) return `${n} (${p})`;
+    return n || p || '';
+  }
 
   function computeDiscount(rawSubtotal, discType, discVal) {
     const raw = Math.max(0, Number(rawSubtotal) || 0);
@@ -2729,7 +2792,13 @@
       }
       if (matchesFn(s.dateIso, s.createdAtMillis)) {
         posCount++;
-        addIn(s.paymentMode || 'Cash', s.grossTotal);
+        if (isPosSplitSale(s)) {
+          if ((Number(s.cashAmount) || 0) > 0) cashInflow += Number(s.cashAmount);
+          if ((Number(s.cardAmount) || 0) > 0) cardInflow += Number(s.cardAmount);
+          if ((Number(s.transferAmount) || 0) > 0) bankInflow += Number(s.transferAmount);
+        } else {
+          addIn(s.paymentMode || 'Cash', s.grossTotal);
+        }
       }
     });
 
@@ -3051,6 +3120,43 @@
           rec.lastMeasurements = o.abayas?.[0] || rec.lastMeasurements;
           rec.hasActiveLatest = true;
         }
+      }
+    });
+    (db.retailSales || []).forEach(s => {
+      const cName = String(s.customerName || '').trim();
+      const cPhone = String(s.customerPhone || '').trim();
+      if (!cName && !cPhone) return;
+      const phoneKey = normalizePhone(cPhone);
+      const key = phoneKey || ('name:' + cName.toLowerCase());
+      if (!key || key === 'name:') return;
+      let rec = map.get(key);
+      if (!rec) {
+        rec = {
+          key,
+          customerName: cName || cPhone,
+          mobile: cPhone,
+          totalOrders: 0,
+          cancelledOrders: 0,
+          refundedOrders: 0,
+          totalAbayas: 0,
+          totalSpent: 0,
+          pendingBalance: 0,
+          lastOrderDate: s.dateIso,
+          lastInvoiceNo: s.receiptNo,
+          lastMeasurements: null,
+          hasActiveLatest: false,
+          orders: [],
+          posSales: []
+        };
+        map.set(key, rec);
+      }
+      if (!rec.posSales) rec.posSales = [];
+      rec.posSales.push(s);
+      if (String(s.status || '').toLowerCase() === 'refunded') {
+        rec.refundedOrders += 1;
+      } else {
+        rec.totalOrders += 1;
+        rec.totalSpent += Number(s.grossTotal) || 0;
       }
     });
     return [...map.values()].map(c => ({
@@ -4600,7 +4706,7 @@
             id: existing?.id || ('pos_' + rec),
             receiptNo: rec,
             dateIso: obj.date || obj.createdAt || existing?.dateIso || new Date().toISOString(),
-            createdAtMillis: existing?.createdAtMillis || (Date.parse(obj.date || obj.createdAt) || Date.now()),
+            createdAtMillis: Number(obj.createdAtMillis) || Date.parse(obj.date || obj.createdAt) || existing?.createdAtMillis || 0,
             staff: obj.staff || existing?.staff || 'Cashier',
             paymentMode: obj.paymentMode || existing?.paymentMode || 'Cash',
             status: nextStatus,
@@ -4610,6 +4716,13 @@
             discountType: obj.discountType || existing?.discountType || '',
             discountValue: Number(obj.discountValue ?? existing?.discountValue ?? 0) || 0,
             discountAmount: Number(obj.discountAmount ?? existing?.discountAmount ?? 0) || 0,
+            customerName: obj.customerName || existing?.customerName || '',
+            customerPhone: obj.customerPhone || existing?.customerPhone || '',
+            cashAmount: Number(obj.cashAmount ?? existing?.cashAmount ?? 0) || 0,
+            cardAmount: Number(obj.cardAmount ?? existing?.cardAmount ?? 0) || 0,
+            transferAmount: Number(obj.transferAmount ?? existing?.transferAmount ?? 0) || 0,
+            cashTendered: Number(obj.cashTendered ?? existing?.cashTendered ?? 0) || 0,
+            changeDue: Number(obj.changeDue ?? existing?.changeDue ?? 0) || 0,
             refundAmount: Number(obj.refundAmount) || existing?.refundAmount || 0,
             refundReason: obj.refundReason || existing?.refundReason || '',
             refundedDateIso: obj.refundedDate || existing?.refundedDateIso || '',
@@ -4803,7 +4916,7 @@
       db.deletedBillTimes = deletedTimeMap;
       db.resurrectedBills = resurrectedMap;
       db.orders = [...ordersMap.values()].sort(compareOrdersNewestFirst);
-      db.retailSales = [...salesMap.values()].sort((a, b) => (b.createdAtMillis || 0) - (a.createdAtMillis || 0));
+      db.retailSales = [...salesMap.values()].sort(comparePosSalesNewestFirst);
       db.expenses = [...expMap.values()].sort((a, b) => (b.createdAtMillis || 0) - (a.createdAtMillis || 0));
       db.intercomCalls = [...intercomMap.values()].sort((a, b) => (b.createdAtMillis || 0) - (a.createdAtMillis || 0)).slice(0, 40);
       db.callLogs = [...callLogsMap.values()].sort((a, b) => (Number(b.calledAtMillis) || 0) - (Number(a.calledAtMillis) || 0)).slice(0, 500);
@@ -5406,9 +5519,11 @@
       </button>`;
     };
     const qrIconSvg = `<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><rect x="7" y="7" width="4" height="4" rx="0.5"/><rect x="13" y="7" width="4" height="4" rx="0.5"/><rect x="7" y="13" width="4" height="4" rx="0.5"/><path d="M13 13h4v4h-4z"/></svg>`;
+    const dialpadIconSvg = `<svg width="25" height="25" viewBox="0 0 24 24" fill="currentColor"><circle cx="6" cy="5" r="2"/><circle cx="12" cy="5" r="2"/><circle cx="18" cy="5" r="2"/><circle cx="6" cy="11" r="2"/><circle cx="12" cy="11" r="2"/><circle cx="18" cy="11" r="2"/><circle cx="6" cy="17" r="2"/><circle cx="12" cy="17" r="2"/><circle cx="18" cy="17" r="2"/><circle cx="12" cy="21.2" r="1.6"/></svg>`;
     let leftHtml = '';
     let rightHtml = '';
-    if (isWorkshopRestricted() || allowed.length <= 1) {
+    const workshopOnly = isWorkshopRestricted() || allowed.length <= 1;
+    if (workshopOnly) {
       leftHtml = renderBottomBtn('kot');
       const unreadCalls = (db.intercomCalls || []).filter(c => !c.seenByMe && c.senderName !== activeStaff?.name).length;
       rightHtml = `<button class="nav-btn" onclick="app.openIntercomModal()">
@@ -5424,7 +5539,9 @@
     bottom.innerHTML = `
       <div class="bnav-side">${leftHtml}</div>
       <div class="bnav-center-slot">
-        <button type="button" class="bnav-qr-fab" onclick="app.openScannerModal(false)" title="Scan QR Code or Barcode" aria-label="Scan QR Code or Barcode">${qrIconSvg}</button>
+        ${workshopOnly
+          ? `<button type="button" class="bnav-qr-fab" onclick="app.openScannerModal(false)" title="Scan QR Code or Barcode" aria-label="Scan QR Code or Barcode">${qrIconSvg}</button>`
+          : `<button type="button" class="bnav-qr-fab" onclick="app.openCustomerDirectoryModal(true, true)" title="Enter Customer Number" aria-label="Enter Customer Number">${dialpadIconSvg}</button>`}
       </div>
       <div class="bnav-side">${rightHtml}</div>
     `;
@@ -5475,6 +5592,7 @@
                 placeholder="Search ready-made / Sada or scan barcode (Enter)..." />
               <button class="btn btn-blue" onclick="app.openScannerModal()">📷 Scan Barcode</button>
               <button class="btn btn-outline" onclick="app.openPosBillsModal()">🧾 Bills (${db.retailSales.length})</button>
+              ${cart.length ? `<button class="btn btn-sm btn-emerald" onclick="document.getElementById('pos-cart-pay-btn')?.scrollIntoView({behavior:'smooth',block:'center'})">Pay ${money(gross)} ↓</button>` : ''}
               <button class="btn btn-sm btn-outline-blue" onclick="app.openAddCategoryPrompt('pos')">+ Category</button>
               ${isAdmin() ? `<button class="btn btn-sm btn-outline-gold" onclick="app.openProductEditor(null, '', '${posCatId !== 'all' ? esc(posCatId) : 'cat_readymade'}')">+ Ready-Made</button>` : ''}
             </div>
@@ -5512,12 +5630,29 @@
           </div>
         </div>
 
-        <div class="card gold-border" style="display:flex;flex-direction:column;gap:12px;">
+        <div id="pos-cart-card" class="card gold-border" style="display:flex;flex-direction:column;gap:12px;margin-bottom:28px;">
           <div style="display:flex;justify-content:space-between;align-items:center;">
             <h3 class="section-title">POS Retail Cart (${cart.reduce((s,c)=>s+c.qty,0)})</h3>
             ${cart.length ? `<button class="btn btn-sm btn-outline-crimson" onclick="app.clearCart()">Clear</button>` : ''}
           </div>
-          <div style="display:flex;flex-direction:column;gap:8px;max-height:310px;overflow-y:auto;">
+
+          <div style="padding:8px;background:var(--ivory);border-radius:10px;border:1px solid var(--sand);display:flex;flex-direction:column;gap:6px;">
+            <div style="display:flex;gap:6px;">
+              <button type="button" class="pill gold ${cartCustomerMode !== 'named' ? 'active' : ''}" style="flex:1;justify-content:center;" onclick="app.setCartCustomerMode('walkin')">Walk-in (No Name)</button>
+              <button type="button" class="pill gold ${cartCustomerMode === 'named' ? 'active' : ''}" style="flex:1;justify-content:center;" onclick="app.setCartCustomerMode('named')">Customer Bill</button>
+            </div>
+            ${cartCustomerMode === 'named' ? `
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+                <input id="pos-cust-phone" class="input" style="height:36px;" type="tel" list="pos-cust-phones" placeholder="Mobile #" value="${esc(cartCustomerPhone)}" oninput="app.setCartCustomerPhone(this.value)" />
+                <input id="pos-cust-name" class="input" style="height:36px;" type="text" placeholder="Customer Name" value="${esc(cartCustomerName)}" oninput="app.setCartCustomerName(this.value)" />
+              </div>
+              <datalist id="pos-cust-phones">
+                ${buildCustomerSummaries().slice(0, 50).map(c => `<option value="${esc(c.mobile)}">${esc(c.customerName)}</option>`).join('')}
+              </datalist>
+            ` : ''}
+          </div>
+
+          <div style="display:flex;flex-direction:column;gap:8px;max-height:260px;overflow-y:auto;">
             ${cart.map(c => `
               <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px;background:var(--ivory);border-radius:10px;border:1px solid var(--sand);">
                 <div style="min-width:0;flex:1;">
@@ -5531,7 +5666,7 @@
                 </div>
                 <strong style="font-size:12.5px;min-width:74px;text-align:right;">${money(c.price * c.qty)}</strong>
               </div>
-            `).join('') || `<div class="muted" style="text-align:center;padding:28px 10px;">Tap an item or scan barcode to add to bill.</div>`}
+            `).join('') || `<div class="muted" style="text-align:center;padding:24px 10px;">Tap an item or scan barcode to add to bill.</div>`}
           </div>
 
           <div style="border-top:1px solid var(--sand);padding-top:10px;display:flex;flex-direction:column;gap:6px;">
@@ -5553,13 +5688,57 @@
           <div>
             <div style="font-size:11px;font-weight:800;color:var(--muted);margin-bottom:5px;">PAYMENT MODE</div>
             <div class="pill-row">
-              ${['Cash', 'Card', 'Bank Transfer'].map(m => `
+              ${['Cash', 'Card', 'Bank Transfer', 'Split'].map(m => `
                 <button class="pill gold ${cartPayMode === m ? 'active' : ''}" onclick="app.setCartPayMode('${m}')">${m}</button>
               `).join('')}
             </div>
           </div>
 
-          <button class="btn btn-emerald" style="width:100%;height:46px;font-size:14px;" ${cart.length ? '' : 'disabled'} onclick="app.checkoutPos()">
+          ${cartPayMode === 'Split' ? (() => {
+            const sc = Math.max(0, Number(cartSplitCashInput) || 0);
+            const sk = Math.max(0, Number(cartSplitCardInput) || 0);
+            const sb = Math.max(0, Number(cartSplitTransferInput) || 0);
+            const rem = round2(gross - (sc + sk + sb));
+            const ok = Math.abs(rem) <= 0.05;
+            return `
+              <div id="pos-split-box" style="padding:8px;background:var(--ivory);border-radius:10px;border:1.5px solid ${ok ? 'var(--emerald)' : 'var(--amber)'};display:flex;flex-direction:column;gap:6px;">
+                <div style="display:flex;justify-content:space-between;align-items:center;font-size:11px;font-weight:800;">
+                  <span>Split (Cash + Card + Bank)</span>
+                  <span id="pos-split-status" style="color:${ok ? 'var(--emerald)' : 'var(--crimson-text)'};">${ok ? 'Balanced ✓' : (rem > 0 ? 'Rem: ' + money(rem) : 'Over: ' + money(-rem))}</span>
+                </div>
+                <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;">
+                  <div><label class="muted" style="font-size:10px;">Cash</label><input id="pos-split-cash" type="number" min="0" step="0.01" class="input" style="height:36px;" value="${esc(cartSplitCashInput)}" oninput="app.setCartSplit('cash', this.value)" /></div>
+                  <div><label class="muted" style="font-size:10px;">Card</label><input id="pos-split-card" type="number" min="0" step="0.01" class="input" style="height:36px;" value="${esc(cartSplitCardInput)}" oninput="app.setCartSplit('card', this.value)" /></div>
+                  <div><label class="muted" style="font-size:10px;">Bank</label><input id="pos-split-bank" type="number" min="0" step="0.01" class="input" style="height:36px;" value="${esc(cartSplitTransferInput)}" oninput="app.setCartSplit('bank', this.value)" /></div>
+                </div>
+              </div>`;
+          })() : ''}
+
+          ${(() => {
+            const cashDue = cartPayMode === 'Split' ? Math.max(0, Number(cartSplitCashInput) || 0) : (cartPayMode === 'Cash' ? gross : 0);
+            if (cashDue <= 0) return '';
+            const recv = Math.max(0, Number(cartCashTenderedInput) || 0);
+            const chg = round2(recv - cashDue);
+            return `
+              <div id="pos-cash-calc-box" style="padding:8px;background:var(--ivory);border-radius:10px;border:1.5px solid ${recv <= 0 ? 'var(--sand)' : (chg >= -0.009 ? 'var(--emerald)' : 'var(--crimson)')};display:flex;flex-direction:column;gap:6px;">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                  <div style="flex:1;">
+                    <label class="muted" style="font-size:10px;font-weight:800;">CASH RECEIVED (Due ${money(cashDue)})</label>
+                    <input id="pos-cash-recv-inp" type="number" min="0" step="0.01" class="input" style="height:36px;" placeholder="e.g. 500" value="${esc(cartCashTenderedInput)}" oninput="app.setCartCashTendered(this.value)" />
+                  </div>
+                  <div id="pos-change-badge" style="display:${recv > 0 ? 'block' : 'none'};text-align:right;padding:5px 10px;border-radius:8px;background:${chg >= -0.009 ? 'rgba(5,150,105,0.14)' : 'rgba(220,38,38,0.14)'};color:${chg >= -0.009 ? 'var(--emerald)' : 'var(--crimson-text)'};">
+                    <div id="pos-change-lbl" style="font-size:9px;font-weight:900;">${chg >= -0.009 ? 'CHANGE' : 'SHORT'}</div>
+                    <strong id="pos-change-val" style="font-size:14px;">${money(Math.abs(chg))}</strong>
+                  </div>
+                </div>
+                <div style="display:flex;gap:5px;flex-wrap:wrap;">
+                  <button type="button" class="btn btn-sm btn-outline" onclick="app.setCartCashTendered('${cashDue.toFixed(2)}', true)">Exact</button>
+                  ${[50, 100, 200, 500, 1000].map(v => `<button type="button" class="btn btn-sm btn-outline" onclick="app.setCartCashTendered('${v}', true)">${v}</button>`).join('')}
+                </div>
+              </div>`;
+          })()}
+
+          <button id="pos-cart-pay-btn" class="btn btn-emerald" style="width:100%;height:48px;font-size:14.5px;margin-top:4px;" ${cart.length ? '' : 'disabled'} onclick="app.checkoutPos()">
             ✓ Pay &amp; Print Tax Receipt
           </button>
         </div>
@@ -8012,8 +8191,16 @@
     ctx.font = '15px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
     ctx.fillText(`Receipt #${s.receiptNo}  •  ${formatDateTime(s.dateIso, s.createdAtMillis)}`, page.W / 2, y);
     y += 24;
-    ctx.fillText(`Staff: ${s.staff || '-'}  •  Payment: ${s.paymentMode || 'Cash'}`, page.W / 2, y);
-    y += 28;
+    const posCustLbl = posCustomerLabel(s);
+    ctx.fillText(`Staff: ${s.staff || '-'}  •  Payment: ${posPayLabel(s)}`, page.W / 2, y);
+    y += 24;
+    if (posCustLbl) {
+      ctx.fillStyle = '#0F172A';
+      ctx.font = 'bold 15px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
+      ctx.fillText(`Customer: ${posCustLbl}`, page.W / 2, y);
+      y += 24;
+    }
+    y += 4;
 
     ctx.setLineDash([8, 6]);
     ctx.strokeStyle = '#64748B';
@@ -8059,7 +8246,12 @@
       ] : []),
       ['Taxable Net (Excl. VAT)', s.subtotal, false, '#0F172A'],
       ['Included UAE 5% VAT', s.vat, false, '#0F172A'],
-      ['TOTAL (INCL. 5% VAT)', s.grossTotal, true, '#0F172A']
+      ['TOTAL (INCL. 5% VAT)', s.grossTotal, true, '#0F172A'],
+      ...posSplitParts(s).map(([lbl, amt]) => [`Paid (${lbl})`, amt, false, '#334155']),
+      ...((Number(s.cashTendered) || 0) > 0 ? [
+        ['Cash Received', Number(s.cashTendered), false, '#0F172A'],
+        ['Change Returned', Number(s.changeDue) || 0, false, '#047857']
+      ] : [])
     ];
     totals.forEach(([lbl, val, big, col]) => {
       const dispVal = val < 0 ? Math.abs(val) : val;
@@ -8784,9 +8976,11 @@
       const mPrefix = i.modelNumber ? `[${esc(i.modelNumber)}] ` : '';
       return `<tr><td style="text-align:left;padding:2px 0;">${mPrefix}${esc(i.name)}</td><td style="text-align:center;padding:2px 4px;">${i.qty}</td><td style="text-align:right;padding:2px 0;">${round2(Number(i.price || 0) * Number(i.qty || 1) * uScale).toFixed(2)}</td></tr>`;
     }).join('');
+    const payLabelStr = posPayLabel(s);
+    const custLabelStr = posCustomerLabel(s);
     const statusFooter = isRef
       ? `<b style="color:#dc2626;">CANCELLED &amp; REFUNDED (${dirhamHtml(Number(s.refundAmount) > 0 ? s.refundAmount : s.grossTotal, '#dc2626')})</b>`
-      : `<b>PAID (${esc(s.paymentMode || 'Cash')})</b>`;
+      : `<b>PAID (${esc(payLabelStr)})</b>`;
     const posSealHtml = isRef ? `
       <div class="luxury-paid-seal" style="right:4%;padding:6px 10px;">
         <div class="seal-en seal-en-long" style="font-size:12px;letter-spacing:0.8px;">CANCELLED &amp; REFUNDED</div>
@@ -8796,6 +8990,12 @@
     const barSvg = renderBarcodeSvg(s.receiptNo, 34);
     const qrSvg = renderQrSvg(buildPosBillQrUrl(s), 118);
     const discAmtHtml = Number(s.discountAmount) || 0;
+    const splitHtml = posSplitParts(s).map(([lbl, amt]) =>
+      `<div style="display:flex;justify-content:space-between;align-items:baseline;font-size:10px;color:#334155;"><span>Paid (${esc(lbl)}):</span><span>${dirhamHtml(amt)}</span></div>`
+    ).join('');
+    const cashHtml = (Number(s.cashTendered) || 0) > 0 ? `
+      <div style="display:flex;justify-content:space-between;align-items:baseline;font-size:10px;color:#0f172a;margin-top:2px;"><span>Cash Received:</span><span>${dirhamHtml(Number(s.cashTendered))}</span></div>
+      <div style="display:flex;justify-content:space-between;align-items:baseline;font-size:10.5px;font-weight:800;color:#047857;"><span>Change Returned:</span><span>${dirhamHtml(Number(s.changeDue) || 0, '#047857')}</span></div>` : '';
     return `
       <div class="print-doc" style="position:relative;width:74mm;max-width:100%;margin:0 auto;font-family:monospace;font-size:11px;line-height:1.4;color:#000;background:#fff;">
         ${posSealHtml}
@@ -8810,7 +9010,8 @@
         <div style="font-size:10.5px;margin-bottom:6px;">
           <div><b>Receipt:</b> ${esc(s.receiptNo)}</div>
           <div><b>Bill Date:</b> ${esc(billedStr)}</div>
-          <div><b>Cashier:</b> ${esc(s.staff || '-')} | <b>Pay:</b> ${esc(s.paymentMode || 'Cash')}</div>
+          ${custLabelStr ? `<div><b>Customer:</b> ${esc(custLabelStr)}</div>` : ''}
+          <div><b>Cashier:</b> ${esc(s.staff || '-')} | <b>Pay:</b> ${esc(payLabelStr)}</div>
         </div>
         <table style="width:100%;border-collapse:collapse;font-size:10.5px;border-bottom:1px dashed #000;margin-bottom:6px;">
           <thead><tr style="border-bottom:1px dashed #000;"><th style="text-align:left;padding:2px 0;">Item</th><th style="text-align:center;padding:2px 4px;">Qty</th><th style="text-align:right;padding:2px 0;">Total</th></tr></thead>
@@ -8822,6 +9023,8 @@
           <div style="display:flex;justify-content:space-between;align-items:baseline;"><span>Taxable Net (Excl. VAT):</span><span>${dirhamHtml(s.subtotal)}</span></div>
           <div style="display:flex;justify-content:space-between;align-items:baseline;"><span>Included UAE 5% VAT:</span><span>${dirhamHtml(s.vat)}</span></div>
           <div style="display:flex;justify-content:space-between;align-items:baseline;font-size:13px;font-weight:900;border-top:1px dashed #000;padding-top:4px;margin-top:4px;"><span>TOTAL (INCL. 5% VAT):</span><span>${dirhamHtml(s.grossTotal)}</span></div>
+          ${splitHtml}
+          ${cashHtml}
         </div>
         <div style="text-align:center;margin-top:8px;border-top:1px dashed #000;padding-top:6px;font-size:9.5px;">
           ${statusFooter}<br/>Thank you for visiting ${esc(db.shop.name)}!
@@ -9198,8 +9401,108 @@
       else toast('No extra stock available');
       renderApp();
     },
-    clearCart() { cart = []; cartDiscountType = 'AMT'; cartDiscountInput = ''; renderApp(); },
-    setCartPayMode(m) { cartPayMode = m; renderApp(); },
+    clearCart() {
+      cart = []; cartDiscountType = 'AMT'; cartDiscountInput = '';
+      cartCustomerMode = 'walkin'; cartCustomerName = ''; cartCustomerPhone = '';
+      cartSplitCashInput = ''; cartSplitCardInput = ''; cartSplitTransferInput = '';
+      cartCashTenderedInput = '';
+      renderApp();
+    },
+    setCartPayMode(m) {
+      cartPayMode = m;
+      if (m === 'Split') {
+        const rawGross = round2(cart.reduce((s, c) => s + (Number(c.price) || 0) * c.qty, 0));
+        const discAmt = computeDiscount(rawGross, cartDiscountType, cartDiscountInput);
+        const gross = Math.max(0, round2(rawGross - discAmt));
+        const curSum = (Number(cartSplitCashInput) || 0) + (Number(cartSplitCardInput) || 0) + (Number(cartSplitTransferInput) || 0);
+        if (curSum <= 0 && gross > 0) {
+          const half = round2(gross / 2);
+          cartSplitCashInput = half.toFixed(2);
+          cartSplitCardInput = round2(gross - half).toFixed(2);
+          cartSplitTransferInput = '';
+        }
+      }
+      renderApp();
+    },
+    setCartCustomerMode(m) { cartCustomerMode = (m === 'named') ? 'named' : 'walkin'; renderApp(); },
+    setCartCustomerName(v) { cartCustomerName = String(v || ''); },
+    setCartCustomerPhone(v) {
+      cartCustomerPhone = String(v || '');
+      const pk = normalizePhone(cartCustomerPhone);
+      if (pk.length >= 7) {
+        const found = buildCustomerSummaries().find(c => normalizePhone(c.mobile) === pk);
+        if (found && !cartCustomerName.trim()) {
+          cartCustomerName = found.customerName;
+          const nInp = document.getElementById('pos-cust-name');
+          if (nInp) nInp.value = found.customerName;
+        }
+      }
+    },
+    setCartSplit(part, val) {
+      const rawGross = round2(cart.reduce((s, c) => s + (Number(c.price) || 0) * c.qty, 0));
+      const discAmt = computeDiscount(rawGross, cartDiscountType, cartDiscountInput);
+      const gross = Math.max(0, round2(rawGross - discAmt));
+      if (part === 'cash') {
+        cartSplitCashInput = String(val || '');
+        const cVal = Math.max(0, Number(cartSplitCashInput) || 0);
+        const bVal = Math.max(0, Number(cartSplitTransferInput) || 0);
+        const remCard = Math.max(0, round2(gross - cVal - bVal));
+        cartSplitCardInput = remCard.toFixed(2);
+        const cardEl = document.getElementById('pos-split-card');
+        if (cardEl) cardEl.value = cartSplitCardInput;
+      } else if (part === 'card') {
+        cartSplitCardInput = String(val || '');
+        const kVal = Math.max(0, Number(cartSplitCardInput) || 0);
+        const bVal = Math.max(0, Number(cartSplitTransferInput) || 0);
+        const remCash = Math.max(0, round2(gross - kVal - bVal));
+        cartSplitCashInput = remCash.toFixed(2);
+        const cashEl = document.getElementById('pos-split-cash');
+        if (cashEl) cashEl.value = cartSplitCashInput;
+      } else {
+        cartSplitTransferInput = String(val || '');
+      }
+      const sc = Math.max(0, Number(cartSplitCashInput) || 0);
+      const sk = Math.max(0, Number(cartSplitCardInput) || 0);
+      const sb = Math.max(0, Number(cartSplitTransferInput) || 0);
+      const rem = round2(gross - (sc + sk + sb));
+      const ok = Math.abs(rem) <= 0.05;
+      const st = document.getElementById('pos-split-status');
+      const box = document.getElementById('pos-split-box');
+      if (st) {
+        st.textContent = ok ? 'Balanced ✓' : (rem > 0 ? 'Rem: ' + money(rem) : 'Over: ' + money(-rem));
+        st.style.color = ok ? 'var(--emerald)' : 'var(--crimson-text)';
+      }
+      if (box) box.style.borderColor = ok ? 'var(--emerald)' : 'var(--amber)';
+      app._refreshPosChangeCalc();
+    },
+    setCartCashTendered(v, updateInput = false) {
+      cartCashTenderedInput = String(v || '');
+      if (updateInput) {
+        const el = document.getElementById('pos-cash-recv-inp');
+        if (el) el.value = cartCashTenderedInput;
+      }
+      app._refreshPosChangeCalc();
+    },
+    _refreshPosChangeCalc() {
+      const rawGross = round2(cart.reduce((s, c) => s + (Number(c.price) || 0) * c.qty, 0));
+      const discAmt = computeDiscount(rawGross, cartDiscountType, cartDiscountInput);
+      const gross = Math.max(0, round2(rawGross - discAmt));
+      const cashDue = cartPayMode === 'Split' ? Math.max(0, Number(cartSplitCashInput) || 0) : (cartPayMode === 'Cash' ? gross : 0);
+      const recv = Math.max(0, Number(cartCashTenderedInput) || 0);
+      const chg = round2(recv - cashDue);
+      const badge = document.getElementById('pos-change-badge');
+      const lbl = document.getElementById('pos-change-lbl');
+      const val = document.getElementById('pos-change-val');
+      const box = document.getElementById('pos-cash-calc-box');
+      if (badge) {
+        badge.style.display = recv > 0 ? 'block' : 'none';
+        badge.style.background = chg >= -0.009 ? 'rgba(5,150,105,0.14)' : 'rgba(220,38,38,0.14)';
+        badge.style.color = chg >= -0.009 ? 'var(--emerald)' : 'var(--crimson-text)';
+      }
+      if (lbl) lbl.textContent = chg >= -0.009 ? 'CHANGE' : 'SHORT';
+      if (val) val.textContent = money(Math.abs(chg));
+      if (box) box.style.borderColor = recv <= 0 ? 'var(--sand)' : (chg >= -0.009 ? 'var(--emerald)' : 'var(--crimson)');
+    },
     setCartDiscountType(t) { cartDiscountType = (t === 'PCT') ? 'PCT' : 'AMT'; renderApp(); },
     setCartDiscountInput(v) {
       cartDiscountInput = String(v || '');
@@ -9666,6 +9969,38 @@
       const gross = Math.max(0, round2(rawGross - discAmt));
       const subtotal = round2(gross / 1.05);
       const vat = round2(gross - subtotal);
+
+      let cashAmt = 0, cardAmt = 0, transferAmt = 0;
+      if (cartPayMode === 'Split') {
+        cashAmt = round2(Math.max(0, Number(cartSplitCashInput) || 0));
+        cardAmt = round2(Math.max(0, Number(cartSplitCardInput) || 0));
+        transferAmt = round2(Math.max(0, Number(cartSplitTransferInput) || 0));
+        const splitSum = round2(cashAmt + cardAmt + transferAmt);
+        if (Math.abs(splitSum - gross) > 0.05) {
+          const diff = round2(gross - splitSum);
+          toast(diff > 0 ? `Split payment short by ${money(diff)}` : `Split payment exceeds bill by ${money(-diff)}`);
+          return;
+        }
+      } else if (cartPayMode === 'Card') {
+        cardAmt = gross;
+      } else if (cartPayMode === 'Bank Transfer' || cartPayMode === 'Transfer') {
+        transferAmt = gross;
+      } else {
+        cashAmt = gross;
+      }
+
+      const rawRecv = round2(Math.max(0, Number(cartCashTenderedInput) || 0));
+      const cashTendered = (cashAmt > 0 && rawRecv > 0) ? rawRecv : 0;
+      if (cashTendered > 0 && cashTendered + 0.009 < cashAmt) {
+        toast(`Cash received is less than ${money(cashAmt)}`);
+        return;
+      }
+      const changeDue = cashTendered > cashAmt ? round2(cashTendered - cashAmt) : 0;
+
+      const isNamed = cartCustomerMode === 'named';
+      const custName = isNamed ? String(cartCustomerName || '').trim() : '';
+      const custPhone = isNamed ? String(cartCustomerPhone || '').trim() : '';
+
       const receiptNo = 'POS-' + Math.floor(10000 + Math.random() * 90000);
       const sale = {
         id: 'pos_' + Date.now(),
@@ -9679,6 +10014,13 @@
         discountType: discType,
         discountValue: discAmt > 0 ? discVal : 0,
         discountAmount: discAmt,
+        customerName: custName,
+        customerPhone: custPhone,
+        cashAmount: cashAmt,
+        cardAmount: cardAmt,
+        transferAmount: transferAmt,
+        cashTendered,
+        changeDue,
         items: cart.map(c => ({ ...c }))
       };
       cart.forEach(c => {
@@ -9686,16 +10028,27 @@
         if (p) p.stock = Math.max(0, p.stock - c.qty);
       });
       db.retailSales.unshift(sale);
+      db.retailSales.sort(comparePosSalesNewestFirst);
       cart = [];
       cartDiscountType = 'AMT';
       cartDiscountInput = '';
+      cartCustomerMode = 'walkin';
+      cartCustomerName = '';
+      cartCustomerPhone = '';
+      cartSplitCashInput = '';
+      cartSplitCardInput = '';
+      cartSplitTransferInput = '';
+      cartCashTenderedInput = '';
       saveState();
       renderApp();
       postCloudPayload({
-        type: 'POS_SALE', receiptNo: sale.receiptNo, date: sale.dateIso,
+        type: 'POS_SALE', receiptNo: sale.receiptNo, date: sale.dateIso, createdAtMillis: sale.createdAtMillis,
         staff: sale.staff, paymentMode: sale.paymentMode, status: 'Paid',
         subtotal: sale.subtotal.toFixed(2), vat: sale.vat.toFixed(2), grossTotal: sale.grossTotal.toFixed(2),
         discountType: sale.discountType, discountValue: sale.discountValue.toFixed(2), discountAmount: sale.discountAmount.toFixed(2),
+        customerName: sale.customerName, customerPhone: sale.customerPhone,
+        cashAmount: sale.cashAmount.toFixed(2), cardAmount: sale.cardAmount.toFixed(2), transferAmount: sale.transferAmount.toFixed(2),
+        cashTendered: sale.cashTendered.toFixed(2), changeDue: sale.changeDue.toFixed(2),
         items: sale.items, itemsJson: JSON.stringify(sale.items || [])
       });
       app.openPosReceiptModal(sale.id);
@@ -9822,15 +10175,20 @@
         !q ||
         String(s.receiptNo || '').toLowerCase().includes(q) ||
         String(s.staff || '').toLowerCase().includes(q) ||
-        String(s.paymentMode || '').toLowerCase().includes(q)
-      );
+        String(s.paymentMode || '').toLowerCase().includes(q) ||
+        String(s.customerName || '').toLowerCase().includes(q) ||
+        String(s.customerPhone || '').toLowerCase().includes(q)
+      ).sort(comparePosSalesNewestFirst);
       return rows.map(s => {
         const isRef = s.status === 'Refunded';
+        const custLbl = posCustomerLabel(s);
         return `
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--sand);flex-wrap:wrap;">
             <div>
               <strong>${esc(s.receiptNo)}</strong> <span class="badge ${isRef ? 'badge-crimson' : 'badge-emerald'}">${esc(s.status)}</span>
-              <div class="muted" style="font-size:11px;">${formatDateTime(s.dateIso, s.createdAtMillis)} • ${esc(s.paymentMode)} • ${money(s.grossTotal)}</div>
+              <div class="muted" style="font-size:11px;">${formatDateTime(s.dateIso, s.createdAtMillis)} • ${esc(posPayShortBadge(s))} • ${money(s.grossTotal)}</div>
+              ${custLbl ? `<div style="font-size:10.5px;color:var(--gold-dark);font-weight:700;">Customer: ${esc(custLbl)}</div>` : ''}
+              ${(Number(s.cashTendered) || 0) > 0 ? `<div style="font-size:10.5px;color:var(--emerald);font-weight:700;">Cash Recv: ${money(Number(s.cashTendered))} • Change: ${money(Number(s.changeDue) || 0)}</div>` : ''}
               ${isRef && s.refundReason ? `<div style="font-size:10.5px;color:var(--crimson-text);font-weight:700;">${esc(s.refundReason)}</div>` : ''}
             </div>
             <div style="display:flex;gap:5px;flex-wrap:wrap;">
@@ -10867,15 +11225,21 @@
       toast('Calling ' + (customerName || mobile));
       window.location.href = 'tel:' + tel;
     },
-    openCustomerDirectoryModal(reset = true) {
+    openCustomerDirectoryModal(reset = true, phoneFirst = false) {
       if (isWorkshopRestricted()) { toast('Client directory unavailable in Workshop / Tailor role'); return; }
       if (reset) { window._custDirSearch = ''; window._custDirFilter = 'ALL'; }
       const q = String(window._custDirSearch || '').trim();
       const flt = window._custDirFilter || 'ALL';
       showModal(`
-        <div class="modal-head"><h3>👥 Customer Directory &amp; History</h3><button class="btn btn-sm btn-outline" onclick="app.closeModal()">✕</button></div>
+        <div class="modal-head">
+          <h3>👥 Customer Lookup &amp; Directory</h3>
+          <div style="display:flex;gap:6px;align-items:center;">
+            <button class="btn btn-sm btn-outline-blue" onclick="app.openScannerModal(false)" title="Scan QR Code or Barcode">📷 QR</button>
+            <button class="btn btn-sm btn-outline" onclick="app.closeModal()">✕</button>
+          </div>
+        </div>
         <div class="modal-body" style="gap:10px;">
-          <input id="cust-dir-search-inp" class="input" value="${esc(q)}" placeholder="Search client name, mobile, or invoice #..." oninput="app.filterCustomerDirectory(this.value)"/>
+          <input id="cust-dir-search-inp" class="input" ${phoneFirst ? 'type="tel" inputmode="tel"' : ''} value="${esc(q)}" placeholder="${phoneFirst ? 'Enter customer mobile # (e.g. 050...) or name' : 'Search client name, mobile, or invoice #...'}" oninput="app.filterCustomerDirectory(this.value)"/>
           <div class="pill-row" id="cust-dir-pills">
             ${[
               ['ALL', 'All Clients'],
@@ -10888,6 +11252,12 @@
         </div>
       `, true);
       app.renderCustomerDirectoryList();
+      if (phoneFirst) {
+        setTimeout(() => {
+          const el = document.getElementById('cust-dir-search-inp');
+          if (el) el.focus();
+        }, 60);
+      }
     },
     filterCustomerDirectory(val) {
       window._custDirSearch = val;

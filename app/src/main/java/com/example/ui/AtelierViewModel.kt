@@ -24,6 +24,7 @@ import com.example.data.OrderCancelRequest
 import com.example.data.OrderEntity
 import com.example.data.OrderStatus
 import com.example.data.PaymentModeReport
+import com.example.data.PosPaymentUtils
 import com.example.data.ProductEntity
 import com.example.data.RetailCartItem
 import com.example.data.RetailSaleEntity
@@ -191,8 +192,9 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
 
-    val customerSummaries: StateFlow<List<CustomerSummary>> = orders
-        .map { list -> buildCustomerSummaries(list) }
+    val customerSummaries: StateFlow<List<CustomerSummary>> = combine(orders, retailSales) { orderList, salesList ->
+        buildCustomerSummaries(orderList, salesList)
+    }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -241,6 +243,27 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
 
     private val _cartDiscountInput = MutableStateFlow("")
     val cartDiscountInput: StateFlow<String> = _cartDiscountInput.asStateFlow()
+
+    private val _cartCustomerMode = MutableStateFlow("walkin")
+    val cartCustomerMode: StateFlow<String> = _cartCustomerMode.asStateFlow()
+
+    private val _cartCustomerName = MutableStateFlow("")
+    val cartCustomerName: StateFlow<String> = _cartCustomerName.asStateFlow()
+
+    private val _cartCustomerPhone = MutableStateFlow("")
+    val cartCustomerPhone: StateFlow<String> = _cartCustomerPhone.asStateFlow()
+
+    private val _cartSplitCashInput = MutableStateFlow("")
+    val cartSplitCashInput: StateFlow<String> = _cartSplitCashInput.asStateFlow()
+
+    private val _cartSplitCardInput = MutableStateFlow("")
+    val cartSplitCardInput: StateFlow<String> = _cartSplitCardInput.asStateFlow()
+
+    private val _cartSplitTransferInput = MutableStateFlow("")
+    val cartSplitTransferInput: StateFlow<String> = _cartSplitTransferInput.asStateFlow()
+
+    private val _cartCashTenderedInput = MutableStateFlow("")
+    val cartCashTenderedInput: StateFlow<String> = _cartCashTenderedInput.asStateFlow()
 
     private val _receiptModalSale = MutableStateFlow<Pair<RetailSaleEntity, List<RetailCartItem>>?>(null)
     val receiptModalSale: StateFlow<Pair<RetailSaleEntity, List<RetailCartItem>>?> = _receiptModalSale.asStateFlow()
@@ -1067,15 +1090,54 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
     fun clearCart() {
         _cartItems.value = emptyList()
         _cartDiscountInput.value = ""
+        _cartCustomerMode.value = "walkin"
+        _cartCustomerName.value = ""
+        _cartCustomerPhone.value = ""
+        _cartSplitCashInput.value = ""
+        _cartSplitCardInput.value = ""
+        _cartSplitTransferInput.value = ""
+        _cartCashTenderedInput.value = ""
     }
 
     fun setCartPayMode(mode: String) {
         _cartPayMode.value = mode
+        if (mode == PosPaymentUtils.MODE_SPLIT) {
+            val rawGross = kotlin.math.round(_cartItems.value.sumOf { it.price * it.qty } * 100.0) / 100.0
+            val discVal = _cartDiscountInput.value.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
+            val discAmt = DiscountUtils.computeDiscount(rawGross, _cartDiscountType.value, discVal)
+            val gross = kotlin.math.round((rawGross - discAmt).coerceAtLeast(0.0) * 100.0) / 100.0
+            val existingSum = (_cartSplitCashInput.value.toDoubleOrNull() ?: 0.0) +
+                (_cartSplitCardInput.value.toDoubleOrNull() ?: 0.0) +
+                (_cartSplitTransferInput.value.toDoubleOrNull() ?: 0.0)
+            if (existingSum <= 0.0 && gross > 0.0) {
+                val half = kotlin.math.round((gross / 2.0) * 100.0) / 100.0
+                val rem = kotlin.math.round((gross - half) * 100.0) / 100.0
+                _cartSplitCashInput.value = String.format(Locale.US, "%.2f", half)
+                _cartSplitCardInput.value = String.format(Locale.US, "%.2f", rem)
+                _cartSplitTransferInput.value = ""
+            }
+        }
     }
 
     fun setCartDiscount(type: String? = null, input: String? = null) {
         if (type != null) _cartDiscountType.value = type
         if (input != null) _cartDiscountInput.value = input
+    }
+
+    fun setCartCustomer(mode: String? = null, name: String? = null, phone: String? = null) {
+        if (mode != null) _cartCustomerMode.value = mode
+        if (name != null) _cartCustomerName.value = name
+        if (phone != null) _cartCustomerPhone.value = phone
+    }
+
+    fun setCartSplit(cash: String? = null, card: String? = null, transfer: String? = null) {
+        if (cash != null) _cartSplitCashInput.value = cash
+        if (card != null) _cartSplitCardInput.value = card
+        if (transfer != null) _cartSplitTransferInput.value = transfer
+    }
+
+    fun setCartCashTendered(input: String) {
+        _cartCashTenderedInput.value = input
     }
 
     fun checkoutRetailCart() {
@@ -1091,29 +1153,84 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
         val gross = kotlin.math.round((rawGross - discAmt).coerceAtLeast(0.0) * 100.0) / 100.0
         val subtotal = kotlin.math.round((gross / 1.05) * 100.0) / 100.0
         val vat = kotlin.math.round((gross - subtotal) * 100.0) / 100.0
+
+        val mode = _cartPayMode.value
+        var cashAmt = 0.0
+        var cardAmt = 0.0
+        var transferAmt = 0.0
+        if (mode.equals(PosPaymentUtils.MODE_SPLIT, ignoreCase = true)) {
+            cashAmt = kotlin.math.round((_cartSplitCashInput.value.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0) * 100.0) / 100.0
+            cardAmt = kotlin.math.round((_cartSplitCardInput.value.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0) * 100.0) / 100.0
+            transferAmt = kotlin.math.round((_cartSplitTransferInput.value.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0) * 100.0) / 100.0
+            val splitSum = kotlin.math.round((cashAmt + cardAmt + transferAmt) * 100.0) / 100.0
+            if (kotlin.math.abs(splitSum - gross) > 0.05) {
+                val diff = gross - splitSum
+                emitToast(
+                    if (diff > 0) "Split payment short by ${AtelierPrintManager.formatMoney(diff)}"
+                    else "Split payment exceeds bill by ${AtelierPrintManager.formatMoney(-diff)}"
+                )
+                return
+            }
+        } else if (mode.equals(PosPaymentUtils.MODE_CARD, ignoreCase = true)) {
+            cardAmt = gross
+        } else if (mode.equals(PosPaymentUtils.MODE_TRANSFER, ignoreCase = true)) {
+            transferAmt = gross
+        } else {
+            cashAmt = gross
+        }
+
+        val tenderedRaw = _cartCashTenderedInput.value.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
+        val cashTendered = if (cashAmt > 0.0 && tenderedRaw > 0.0) {
+            kotlin.math.round(tenderedRaw * 100.0) / 100.0
+        } else {
+            0.0
+        }
+        if (cashTendered > 0.0 && cashTendered + 0.009 < cashAmt) {
+            emitToast("Cash received is less than ${AtelierPrintManager.formatMoney(cashAmt)}")
+            return
+        }
+        val changeDue = if (cashTendered > cashAmt) {
+            kotlin.math.round((cashTendered - cashAmt) * 100.0) / 100.0
+        } else {
+            0.0
+        }
+
+        val isNamed = _cartCustomerMode.value == "named"
+        val custName = if (isNamed) _cartCustomerName.value.trim() else ""
+        val custPhone = if (isNamed) _cartCustomerPhone.value.trim() else ""
+
         val sale = RetailSaleEntity(
             receiptNo = "POS-${Random.nextInt(1000, 9999)}",
             dateIso = AtelierPrintManager.currentIsoTimestamp(),
             createdAtMillis = System.currentTimeMillis(),
             staff = activeStaff.value?.name ?: "Staff",
-            paymentMode = _cartPayMode.value,
+            paymentMode = mode,
             itemsJson = repo.serializeCartItems(items),
             subtotal = subtotal,
             vat = vat,
             grossTotal = gross,
             discountType = if (discAmt > 0.0) discType else "",
             discountValue = if (discAmt > 0.0) discVal else 0.0,
-            discountAmount = discAmt
+            discountAmount = discAmt,
+            customerName = custName,
+            customerPhone = custPhone,
+            cashAmount = cashAmt,
+            cardAmount = cardAmt,
+            transferAmount = transferAmt,
+            cashTendered = cashTendered,
+            changeDue = changeDue
         )
+        clearCart()
+        _receiptModalSale.value = sale to items
+        emitToast("Sale ${sale.receiptNo} saved!")
+        val webhook = shopSettings.value.webhookUrl
         viewModelScope.launch {
-            val cloudRes = repo.recordRetailSale(sale, items, shopSettings.value.webhookUrl)
-            _cartItems.value = emptyList()
-            _cartDiscountInput.value = ""
-            _receiptModalSale.value = sale to items
-            if (cloudRes.isSuccess) {
-                emitToast("Sale ${sale.receiptNo} saved & backed up!")
-            } else {
-                emitToast("Sale ${sale.receiptNo} saved locally (cloud backup queued)")
+            val updatedProducts = repo.saveRetailSaleLocal(sale, items)
+            if (webhook.isNotBlank()) {
+                val cloudRes = repo.pushRetailSaleToCloud(sale, items, updatedProducts, webhook)
+                if (cloudRes.isFailure) {
+                    emitToast("Sale ${sale.receiptNo} saved locally (cloud backup queued)")
+                }
             }
         }
     }
@@ -1328,49 +1445,97 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    private fun buildCustomerSummaries(orderList: List<OrderEntity>): List<CustomerSummary> {
-        val grouped = linkedMapOf<String, MutableList<OrderEntity>>()
+    private fun buildCustomerSummaries(
+        orderList: List<OrderEntity>,
+        salesList: List<RetailSaleEntity> = emptyList()
+    ): List<CustomerSummary> {
+        val groupedOrders = linkedMapOf<String, MutableList<OrderEntity>>()
+        val groupedPosSales = linkedMapOf<String, MutableList<RetailSaleEntity>>()
         orderList.forEach { o ->
             val phoneKey = normalizePhoneKey(o.mobile)
             val key = if (phoneKey.isNotEmpty()) "p:$phoneKey" else "n:${o.customerName.trim().lowercase()}"
-            grouped.getOrPut(key) { mutableListOf() }.add(o)
+            groupedOrders.getOrPut(key) { mutableListOf() }.add(o)
         }
-        return grouped.entries.map { (key, list) ->
-            val sorted = list.sortedWith(DueDateUtils.orderNewestFirstComparator)
-            val activeOrders = sorted.filter { !OrderStatus.isClosedOut(it.status) }
-            val cancelledOrdersCount = sorted.count { OrderStatus.isCancelled(it.status) }
-            val refundedOrdersCount = sorted.count { OrderStatus.isClosedOut(it.status) && !OrderStatus.isCancelled(it.status) }
-            val latest = activeOrders.firstOrNull() ?: sorted.first()
-            val latestAbaya = parseOrderAbayas(latest).firstOrNull()
-            val orderCount = activeOrders.size
-            val totalSpend = activeOrders.sumOf { it.grossTotal }
-            val totalPaid = activeOrders.sumOf { it.advancePaid }
-            val totalBalance = activeOrders.sumOf { it.balanceDue }
-            CustomerSummary(
-                key = key,
-                name = latest.customerName,
-                mobile = latest.mobile,
-                normalizedDigits = latest.mobile.filter { it.isDigit() },
-                orderCount = orderCount,
-                totalSpend = totalSpend,
-                totalPaid = totalPaid,
-                totalBalanceDue = totalBalance,
-                readyCount = activeOrders.count {
-                    it.status.equals(OrderStatus.READY_FOR_DISPATCH, ignoreCase = true) ||
-                        it.status.equals("Ready Pickup", ignoreCase = true)
-                },
-                inProgressCount = activeOrders.count { it.status == OrderStatus.IN_CUTTING || it.status == OrderStatus.IN_STITCHING },
-                deliveredCount = activeOrders.count { it.status == OrderStatus.DELIVERED },
-                lastInvoiceNo = latest.invoiceNo,
-                lastOrderDateIso = latest.dateIso,
-                lastMeasurements = latestAbaya?.m ?: UaeMeasurements(),
-                lastSheilaLength = latestAbaya?.sheilaLength ?: "2.5m",
-                lastSheilaWidth = latestAbaya?.sheilaWidth ?: "24\"",
-                vipTier = computeVipTier(orderCount, totalSpend),
-                orders = sorted,
-                cancelledCount = cancelledOrdersCount,
-                refundedCount = refundedOrdersCount
-            )
+        salesList.forEach { s ->
+            val cName = s.customerName.trim()
+            val cPhone = s.customerPhone.trim()
+            if (cName.isEmpty() && cPhone.isEmpty()) return@forEach
+            val phoneKey = normalizePhoneKey(cPhone)
+            val key = if (phoneKey.isNotEmpty()) "p:$phoneKey" else "n:${cName.lowercase()}"
+            groupedPosSales.getOrPut(key) { mutableListOf() }.add(s)
+        }
+        val allKeys = (groupedOrders.keys + groupedPosSales.keys).distinct()
+        return allKeys.mapNotNull { key ->
+            val list = groupedOrders[key].orEmpty()
+            val posList = groupedPosSales[key].orEmpty().sortedByDescending { it.createdAtMillis }
+            val activePos = posList.filter { !it.status.equals("Refunded", ignoreCase = true) }
+            val posSpend = activePos.sumOf { it.grossTotal }
+            if (list.isEmpty()) {
+                val latestPos = posList.firstOrNull() ?: return@mapNotNull null
+                val posOrderCount = activePos.size
+                val totalSpend = posSpend
+                CustomerSummary(
+                    key = key,
+                    name = latestPos.customerName.ifBlank { latestPos.customerPhone },
+                    mobile = latestPos.customerPhone,
+                    normalizedDigits = latestPos.customerPhone.filter { it.isDigit() },
+                    orderCount = posOrderCount,
+                    totalSpend = totalSpend,
+                    totalPaid = totalSpend,
+                    totalBalanceDue = 0.0,
+                    readyCount = 0,
+                    inProgressCount = 0,
+                    deliveredCount = posOrderCount,
+                    lastInvoiceNo = latestPos.receiptNo,
+                    lastOrderDateIso = latestPos.dateIso,
+                    lastMeasurements = UaeMeasurements(),
+                    lastSheilaLength = "2.5m",
+                    lastSheilaWidth = "24\"",
+                    vipTier = computeVipTier(posOrderCount, totalSpend),
+                    orders = emptyList(),
+                    cancelledCount = 0,
+                    refundedCount = posList.count { it.status.equals("Refunded", ignoreCase = true) },
+                    posSales = posList
+                )
+            } else {
+                val sorted = list.sortedWith(DueDateUtils.orderNewestFirstComparator)
+                val activeOrders = sorted.filter { !OrderStatus.isClosedOut(it.status) }
+                val cancelledOrdersCount = sorted.count { OrderStatus.isCancelled(it.status) }
+                val refundedOrdersCount = sorted.count { OrderStatus.isClosedOut(it.status) && !OrderStatus.isCancelled(it.status) } +
+                    posList.count { it.status.equals("Refunded", ignoreCase = true) }
+                val latest = activeOrders.firstOrNull() ?: sorted.first()
+                val latestAbaya = parseOrderAbayas(latest).firstOrNull()
+                val orderCount = activeOrders.size + activePos.size
+                val totalSpend = activeOrders.sumOf { it.grossTotal } + posSpend
+                val totalPaid = activeOrders.sumOf { it.advancePaid } + posSpend
+                val totalBalance = activeOrders.sumOf { it.balanceDue }
+                CustomerSummary(
+                    key = key,
+                    name = latest.customerName,
+                    mobile = latest.mobile,
+                    normalizedDigits = latest.mobile.filter { it.isDigit() },
+                    orderCount = orderCount,
+                    totalSpend = totalSpend,
+                    totalPaid = totalPaid,
+                    totalBalanceDue = totalBalance,
+                    readyCount = activeOrders.count {
+                        it.status.equals(OrderStatus.READY_FOR_DISPATCH, ignoreCase = true) ||
+                            it.status.equals("Ready Pickup", ignoreCase = true)
+                    },
+                    inProgressCount = activeOrders.count { it.status == OrderStatus.IN_CUTTING || it.status == OrderStatus.IN_STITCHING },
+                    deliveredCount = activeOrders.count { it.status == OrderStatus.DELIVERED } + activePos.size,
+                    lastInvoiceNo = latest.invoiceNo,
+                    lastOrderDateIso = latest.dateIso,
+                    lastMeasurements = latestAbaya?.m ?: UaeMeasurements(),
+                    lastSheilaLength = latestAbaya?.sheilaLength ?: "2.5m",
+                    lastSheilaWidth = latestAbaya?.sheilaWidth ?: "24\"",
+                    vipTier = computeVipTier(orderCount, totalSpend),
+                    orders = sorted,
+                    cancelledCount = cancelledOrdersCount,
+                    refundedCount = refundedOrdersCount,
+                    posSales = posList
+                )
+            }
         }.sortedByDescending { it.totalSpend }
     }
 

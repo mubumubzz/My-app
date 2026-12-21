@@ -42,6 +42,7 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Print
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
@@ -683,6 +684,55 @@ fun CustomerDetailsDialog(
                         }
                     }
 
+                    if (customer.posSales.isNotEmpty()) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = kc.subtleBg,
+                            border = BorderStroke(1.dp, kc.emerald.copy(alpha = 0.45f))
+                        ) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Text(
+                                    text = "Ready-Made POS Purchases (${customer.posSales.size})",
+                                    fontWeight = FontWeight.Black,
+                                    fontSize = 12.sp,
+                                    color = kc.emerald
+                                )
+                                customer.posSales.forEach { s ->
+                                    val isRef = s.status.equals("Refunded", ignoreCase = true)
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                "${s.receiptNo} • ${com.example.data.PosPaymentUtils.shortModeBadge(s)}",
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = kc.textPrimary
+                                            )
+                                            Text(
+                                                AtelierPrintManager.formatDateTime(s.dateIso, s.createdAtMillis) +
+                                                    if (isRef) " • CANCELLED & REFUNDED" else "",
+                                                fontSize = 10.sp,
+                                                color = if (isRef) kc.crimson else kc.textMuted
+                                            )
+                                        }
+                                        Text(
+                                            AtelierPrintManager.formatMoney(s.grossTotal),
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.Black,
+                                            color = if (isRef) kc.crimson else kc.emerald
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     Text(
                         text = "All Separate Orders (${customer.orders.size}) — Models, Sizes & Drawings",
                         fontWeight = FontWeight.Black,
@@ -1015,6 +1065,8 @@ fun CustomerDetailsDialog(
 fun CustomerDirectoryPopupDialog(
     customers: List<CustomerSummary>,
     callLogs: List<CustomerCallRecord> = emptyList(),
+    startWithPhoneKeypad: Boolean = false,
+    onOpenQrScanner: (() -> Unit)? = null,
     onCallCustomer: (String, String, String) -> Unit = { _, _, _ -> },
     onSelectCustomer: (CustomerSummary) -> Unit,
     onDismiss: () -> Unit
@@ -1022,7 +1074,7 @@ fun CustomerDirectoryPopupDialog(
     val kc = LocalKifafColors.current
     var search by remember { mutableStateOf("") }
     var filterMode by remember { mutableStateOf(CustomerFilterMode.ALL) }
-    var phoneKeypadMode by remember { mutableStateOf(false) }
+    var phoneKeypadMode by remember(startWithPhoneKeypad) { mutableStateOf(startWithPhoneKeypad) }
 
     val filtered = remember(customers, search, filterMode) {
         val q = search.trim().lowercase()
@@ -1084,6 +1136,18 @@ fun CustomerDirectoryPopupDialog(
                                 "Tap any customer to view all separate orders, measurements & drawings",
                                 color = GoldLight,
                                 fontSize = 10.5.sp
+                            )
+                        }
+                    }
+                    if (onOpenQrScanner != null) {
+                        IconButton(
+                            onClick = onOpenQrScanner,
+                            modifier = Modifier.testTag("customer_lookup_qr_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.QrCodeScanner,
+                                contentDescription = "Scan QR Code or Barcode",
+                                tint = BurnishedGold
                             )
                         }
                     }

@@ -19,7 +19,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ExpenseEntity::class,
         DeletedBillEntity::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -98,6 +98,18 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `retail_sales` ADD COLUMN `customerName` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `retail_sales` ADD COLUMN `customerPhone` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `retail_sales` ADD COLUMN `cashAmount` REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE `retail_sales` ADD COLUMN `cardAmount` REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE `retail_sales` ADD COLUMN `transferAmount` REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE `retail_sales` ADD COLUMN `cashTendered` REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE `retail_sales` ADD COLUMN `changeDue` REAL NOT NULL DEFAULT 0.0")
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -105,7 +117,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "kifaf_couture_atelier.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
                     .build()
                     .also { INSTANCE = it }
             }

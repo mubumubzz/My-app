@@ -189,6 +189,55 @@ object DiscountUtils {
     }
 }
 
+object PosPaymentUtils {
+    const val MODE_CASH = "Cash"
+    const val MODE_CARD = "Card"
+    const val MODE_TRANSFER = "Transfer"
+    const val MODE_SPLIT = "Split"
+
+    fun isSplit(sale: RetailSaleEntity): Boolean {
+        if (sale.paymentMode.equals(MODE_SPLIT, ignoreCase = true)) return true
+        val activeParts = listOf(sale.cashAmount, sale.cardAmount, sale.transferAmount).count { it > 0.009 }
+        return activeParts >= 2
+    }
+
+    fun breakdownParts(sale: RetailSaleEntity): List<Pair<String, Double>> {
+        if (!isSplit(sale)) return emptyList()
+        return buildList {
+            if (sale.cashAmount > 0.009) add(MODE_CASH to sale.cashAmount)
+            if (sale.cardAmount > 0.009) add(MODE_CARD to sale.cardAmount)
+            if (sale.transferAmount > 0.009) add(MODE_TRANSFER to sale.transferAmount)
+        }
+    }
+
+    fun breakdownLabel(sale: RetailSaleEntity): String {
+        val parts = breakdownParts(sale)
+        if (parts.isEmpty()) return sale.paymentMode
+        return parts.joinToString(" + ") { (label, amt) ->
+            "$label ${java.lang.String.format(java.util.Locale.US, "%.2f", amt)}"
+        }
+    }
+
+    fun shortModeBadge(sale: RetailSaleEntity): String {
+        val parts = breakdownParts(sale)
+        if (parts.isEmpty()) return sale.paymentMode
+        return "Split: " + parts.joinToString(" / ") { (label, amt) ->
+            "$label ${DiscountUtils.formatValue(amt)}"
+        }
+    }
+
+    fun customerDisplayLabel(sale: RetailSaleEntity): String {
+        val n = sale.customerName.trim()
+        val p = sale.customerPhone.trim()
+        return when {
+            n.isNotEmpty() && p.isNotEmpty() -> "$n ($p)"
+            n.isNotEmpty() -> n
+            p.isNotEmpty() -> p
+            else -> ""
+        }
+    }
+}
+
 data class CustomerCallRecord(
     val id: String,
     val customerName: String,
@@ -278,7 +327,8 @@ data class CustomerSummary(
     val vipTier: CustomerVipTier,
     val orders: List<OrderEntity>,
     val cancelledCount: Int = 0,
-    val refundedCount: Int = 0
+    val refundedCount: Int = 0,
+    val posSales: List<RetailSaleEntity> = emptyList()
 )
 
 enum class AtelierWorkspace(val label: String) {

@@ -505,6 +505,7 @@ class AtelierRepository(
             "type" to "POS_SALE",
             "receiptNo" to sale.receiptNo,
             "date" to sale.dateIso,
+            "createdAtMillis" to sale.createdAtMillis,
             "staff" to sale.staff,
             "paymentMode" to sale.paymentMode,
             "subtotal" to String.format(Locale.US, "%.2f", sale.subtotal),
@@ -517,16 +518,22 @@ class AtelierRepository(
             "discountType" to sale.discountType,
             "discountValue" to String.format(Locale.US, "%.2f", sale.discountValue),
             "discountAmount" to String.format(Locale.US, "%.2f", sale.discountAmount),
+            "customerName" to sale.customerName,
+            "customerPhone" to sale.customerPhone,
+            "cashAmount" to String.format(Locale.US, "%.2f", sale.cashAmount),
+            "cardAmount" to String.format(Locale.US, "%.2f", sale.cardAmount),
+            "transferAmount" to String.format(Locale.US, "%.2f", sale.transferAmount),
+            "cashTendered" to String.format(Locale.US, "%.2f", sale.cashTendered),
+            "changeDue" to String.format(Locale.US, "%.2f", sale.changeDue),
             "items" to itemsArr,
             "itemsJson" to sale.itemsJson
         )
     }
 
-    suspend fun recordRetailSale(
+    suspend fun saveRetailSaleLocal(
         sale: RetailSaleEntity,
-        cartItems: List<RetailCartItem>,
-        webhookUrl: String
-    ): Result<Unit> = withContext(Dispatchers.IO) {
+        cartItems: List<RetailCartItem>
+    ): List<Pair<ProductEntity, Long>> = withContext(Dispatchers.IO) {
         dao.upsertRetailSale(sale)
         val products = dao.getProductsOnce()
         val updatedProducts = mutableListOf<Pair<ProductEntity, Long>>()
@@ -537,11 +544,30 @@ class AtelierRepository(
             val ts = CloudEntityMetaStore.markUpdated(context, "PRODUCT", nextProd.id)
             updatedProducts.add(nextProd to ts)
         }
+        updatedProducts
+    }
+
+    suspend fun pushRetailSaleToCloud(
+        sale: RetailSaleEntity,
+        cartItems: List<RetailCartItem>,
+        updatedProducts: List<Pair<ProductEntity, Long>>,
+        webhookUrl: String
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        if (webhookUrl.isBlank()) return@withContext Result.failure(IllegalStateException("Webhook URL not set"))
         val saleRes = cloudSync.pushPayloadDetailed(webhookUrl, buildPosSalePayload(sale, cartItems))
         updatedProducts.forEach { (p, ts) ->
             cloudSync.pushPayloadDetailed(webhookUrl, buildProductPayload(p, ts))
         }
         saleRes
+    }
+
+    suspend fun recordRetailSale(
+        sale: RetailSaleEntity,
+        cartItems: List<RetailCartItem>,
+        webhookUrl: String
+    ): Result<Unit> {
+        val updatedProducts = saveRetailSaleLocal(sale, cartItems)
+        return pushRetailSaleToCloud(sale, cartItems, updatedProducts, webhookUrl)
     }
 
     suspend fun refundRetailSale(
@@ -1338,7 +1364,8 @@ class AtelierRepository(
                     val newSale = RetailSaleEntity(
                         receiptNo = cs.receiptNo,
                         dateIso = cs.dateIso.ifEmpty { "2026-01-01T00:00:00" },
-                        createdAtMillis = parseIsoMillis(cs.dateIso).takeIf { it > 0L } ?: System.currentTimeMillis(),
+                        createdAtMillis = cs.createdAtMillis.takeIf { it > 0L }
+                            ?: parseIsoMillis(cs.dateIso),
                         staff = cs.staff,
                         paymentMode = cs.paymentMode,
                         itemsJson = serializeCartItems(cs.items),
@@ -1351,7 +1378,14 @@ class AtelierRepository(
                         refundedDateIso = cs.refundedDateIso,
                         discountType = cs.discountType,
                         discountValue = cs.discountValue,
-                        discountAmount = cs.discountAmount
+                        discountAmount = cs.discountAmount,
+                        customerName = cs.customerName,
+                        customerPhone = cs.customerPhone,
+                        cashAmount = cs.cashAmount,
+                        cardAmount = cs.cardAmount,
+                        transferAmount = cs.transferAmount,
+                        cashTendered = cs.cashTendered,
+                        changeDue = cs.changeDue
                     )
                     existingSales[key] = newSale
                     salesToUpsert.add(newSale)
@@ -1958,14 +1992,29 @@ class AtelierRepository(
                 if (parsed != null) return parsed
             }
         }
+        val tzPatterns = listOf(
+            "yyyy-MM-dd'T'HH:mm:ss.SSSXXX",
+            "yyyy-MM-dd'T'HH:mm:ssXXX",
+            "yyyy-MM-dd HH:mm:ssXXX"
+        )
+        for (pattern in tzPatterns) {
+            val parsed = runCatching {
+                SimpleDateFormat(pattern, Locale.US).apply { isLenient = false }.parse(raw)?.time
+            }.getOrNull()
+            if (parsed != null) return parsed
+        }
         val localPatterns = listOf(
             "yyyy-MM-dd'T'HH:mm:ss.SSS",
             "yyyy-MM-dd'T'HH:mm:ss",
             "yyyy-MM-dd HH:mm:ss",
-            "yyyy-MM-dd"
+            "yyyy/MM/dd HH:mm:ss",
+            "dd/MM/yyyy HH:mm:ss",
+            "yyyy-MM-dd",
+            "yyyy/MM/dd",
+            "dd/MM/yyyy"
         )
         for (pattern in localPatterns) {
-            val clean = if (pattern == "yyyy-MM-dd") raw.take(10) else raw.take(pattern.replace("'", "").length)
+            val clean = if (pattern.length <= 10) raw.take(10) else raw.take(pattern.replace("'", "").length)
             val parsed = runCatching {
                 SimpleDateFormat(pattern, Locale.US).apply { isLenient = false }.parse(clean)?.time
             }.getOrNull()

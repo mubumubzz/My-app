@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Dialpad
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -339,6 +340,9 @@ fun FloatingCurvedBottomNavBar(
     isGlassStyle: Boolean,
     isDarkTheme: Boolean,
     onQrClick: () -> Unit,
+    centerIcon: ImageVector = Icons.Default.Dialpad,
+    centerContentDescription: String = "Customer Number Lookup",
+    centerTestTag: String = "bottom_nav_customer_lookup_btn",
     modifier: Modifier = Modifier
 ) {
     val barHeight = 66.dp
@@ -573,14 +577,14 @@ fun FloatingCurvedBottomNavBar(
                     shape = CircleShape
                 )
                 .clickable(onClick = onQrClick)
-                .testTag("bottom_nav_qr_scan_btn"),
+                .testTag(centerTestTag),
             contentAlignment = Alignment.Center
         ) {
             Icon(
-                imageVector = Icons.Default.QrCodeScanner,
-                contentDescription = "Scan QR Code or Barcode",
+                imageVector = centerIcon,
+                contentDescription = centerContentDescription,
                 tint = if (isGlassStyle) PureWhite else NavyObsidian,
-                modifier = Modifier.size(28.dp)
+                modifier = Modifier.size(27.dp)
             )
         }
     }

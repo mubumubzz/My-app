@@ -41,6 +41,7 @@ import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.Dialpad
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Lock
@@ -50,6 +51,7 @@ import androidx.compose.material.icons.filled.PhoneInTalk
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PointOfSale
 import androidx.compose.material.icons.filled.QrCode2
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.ShoppingBag
@@ -191,6 +193,13 @@ fun KifafAtelierApp(vm: AtelierViewModel, isDarkTheme: Boolean, isGlassStyle: Bo
     val cartPayMode by vm.cartPayMode.collectAsStateWithLifecycle()
     val cartDiscountType by vm.cartDiscountType.collectAsStateWithLifecycle()
     val cartDiscountInput by vm.cartDiscountInput.collectAsStateWithLifecycle()
+    val cartCustomerMode by vm.cartCustomerMode.collectAsStateWithLifecycle()
+    val cartCustomerName by vm.cartCustomerName.collectAsStateWithLifecycle()
+    val cartCustomerPhone by vm.cartCustomerPhone.collectAsStateWithLifecycle()
+    val cartSplitCashInput by vm.cartSplitCashInput.collectAsStateWithLifecycle()
+    val cartSplitCardInput by vm.cartSplitCardInput.collectAsStateWithLifecycle()
+    val cartSplitTransferInput by vm.cartSplitTransferInput.collectAsStateWithLifecycle()
+    val cartCashTenderedInput by vm.cartCashTenderedInput.collectAsStateWithLifecycle()
     val receiptModalSale by vm.receiptModalSale.collectAsStateWithLifecycle()
 
     val bespokeDraft by vm.bespokeDraft.collectAsStateWithLifecycle()
@@ -304,6 +313,7 @@ fun KifafAtelierApp(vm: AtelierViewModel, isDarkTheme: Boolean, isGlassStyle: Bo
     }
 
     var showCustomerDirectoryPopup by remember { mutableStateOf(false) }
+    var customerLookupPhoneFirst by remember { mutableStateOf(false) }
     var selectedGlobalCustomerKey by remember { mutableStateOf<String?>(null) }
     var showGlobalCashDrawerDialog by remember { mutableStateOf(false) }
     var showLogoutCashDialog by remember { mutableStateOf(false) }
@@ -350,7 +360,10 @@ fun KifafAtelierApp(vm: AtelierViewModel, isDarkTheme: Boolean, isGlassStyle: Bo
                     openCashAmount = openCashSession?.openingCash,
                     unreadIntercomCount = unreadIntercomCount,
                     onToggleTheme = vm::toggleTheme,
-                    onOpenClients = { showCustomerDirectoryPopup = true },
+                    onOpenClients = {
+                        customerLookupPhoneFirst = false
+                        showCustomerDirectoryPopup = true
+                    },
                     onOpenIntercom = vm::openIntercom,
                     onOpenCashDrawer = { showGlobalCashDrawerDialog = true },
                     onOpenAddModel = { vm.openProductEditor(null) },
@@ -421,7 +434,17 @@ fun KifafAtelierApp(vm: AtelierViewModel, isDarkTheme: Boolean, isGlassStyle: Bo
                         rightItems = splitRight,
                         isGlassStyle = isGlassStyle,
                         isDarkTheme = isDarkTheme,
-                        onQrClick = { showGlobalQrScanner = true }
+                        centerIcon = if (isWorkshopRestricted) Icons.Default.QrCodeScanner else Icons.Default.Dialpad,
+                        centerContentDescription = if (isWorkshopRestricted) "Scan QR Code or Barcode" else "Enter Customer Number",
+                        centerTestTag = if (isWorkshopRestricted) "bottom_nav_qr_scan_btn" else "bottom_nav_customer_lookup_btn",
+                        onQrClick = {
+                            if (isWorkshopRestricted) {
+                                showGlobalQrScanner = true
+                            } else {
+                                customerLookupPhoneFirst = true
+                                showCustomerDirectoryPopup = true
+                            }
+                        }
                     )
                 }
             }
@@ -556,6 +579,14 @@ fun KifafAtelierApp(vm: AtelierViewModel, isDarkTheme: Boolean, isGlassStyle: Bo
                             cartPayMode = cartPayMode,
                             cartDiscountType = cartDiscountType,
                             cartDiscountInput = cartDiscountInput,
+                            cartCustomerMode = cartCustomerMode,
+                            cartCustomerName = cartCustomerName,
+                            cartCustomerPhone = cartCustomerPhone,
+                            cartSplitCashInput = cartSplitCashInput,
+                            cartSplitCardInput = cartSplitCardInput,
+                            cartSplitTransferInput = cartSplitTransferInput,
+                            cartCashTenderedInput = cartCashTenderedInput,
+                            knownCustomers = customerSummaries,
                             canManageBills = isAdmin,
                             parseSaleItems = vm::parseSaleItems,
                             onSearchChange = vm::updatePosSearch,
@@ -566,6 +597,9 @@ fun KifafAtelierApp(vm: AtelierViewModel, isDarkTheme: Boolean, isGlassStyle: Bo
                             onClearCart = vm::clearCart,
                             onPayModeChange = vm::setCartPayMode,
                             onDiscountChange = vm::setCartDiscount,
+                            onCustomerChange = vm::setCartCustomer,
+                            onSplitChange = vm::setCartSplit,
+                            onCashTenderedChange = vm::setCartCashTendered,
                             onCheckout = vm::checkoutRetailCart,
                             onOpenAddModel = if (isAdmin) { { vm.openProductEditor(null, defaultCategoryId = "cat_readymade") } } else null,
                             onOpenBarcodeForProduct = { id -> vm.openBarcodePrinter(id) },
@@ -878,6 +912,11 @@ fun KifafAtelierApp(vm: AtelierViewModel, isDarkTheme: Boolean, isGlassStyle: Bo
         CustomerDirectoryPopupDialog(
             customers = customerSummaries,
             callLogs = customerCallLogs,
+            startWithPhoneKeypad = customerLookupPhoneFirst,
+            onOpenQrScanner = {
+                showCustomerDirectoryPopup = false
+                showGlobalQrScanner = true
+            },
             onCallCustomer = vm::recordCustomerCall,
             onSelectCustomer = { c ->
                 selectedGlobalCustomerKey = c.key

@@ -54,6 +54,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -145,6 +146,14 @@ fun PosRegisterScreen(
     cartPayMode: String,
     cartDiscountType: String = com.example.data.DiscountUtils.TYPE_AMT,
     cartDiscountInput: String = "",
+    cartCustomerMode: String = "walkin",
+    cartCustomerName: String = "",
+    cartCustomerPhone: String = "",
+    cartSplitCashInput: String = "",
+    cartSplitCardInput: String = "",
+    cartSplitTransferInput: String = "",
+    cartCashTenderedInput: String = "",
+    knownCustomers: List<com.example.data.CustomerSummary> = emptyList(),
     canManageBills: Boolean,
     parseSaleItems: (RetailSaleEntity) -> List<RetailCartItem>,
     onSearchChange: (String) -> Unit,
@@ -155,6 +164,9 @@ fun PosRegisterScreen(
     onClearCart: () -> Unit,
     onPayModeChange: (String) -> Unit,
     onDiscountChange: (String?, String?) -> Unit = { _, _ -> },
+    onCustomerChange: (String?, String?, String?) -> Unit = { _, _, _ -> },
+    onSplitChange: (String?, String?, String?) -> Unit = { _, _, _ -> },
+    onCashTenderedChange: (String) -> Unit = {},
     onCheckout: () -> Unit,
     onOpenAddModel: (() -> Unit)?,
     onOpenBarcodeForProduct: (String) -> Unit,
@@ -424,10 +436,21 @@ fun PosRegisterScreen(
                         cartPayMode = cartPayMode,
                         cartDiscountType = cartDiscountType,
                         cartDiscountInput = cartDiscountInput,
+                        cartCustomerMode = cartCustomerMode,
+                        cartCustomerName = cartCustomerName,
+                        cartCustomerPhone = cartCustomerPhone,
+                        cartSplitCashInput = cartSplitCashInput,
+                        cartSplitCardInput = cartSplitCardInput,
+                        cartSplitTransferInput = cartSplitTransferInput,
+                        cartCashTenderedInput = cartCashTenderedInput,
+                        knownCustomers = knownCustomers,
                         onChangeQty = onChangeCartQty,
                         onClear = onClearCart,
                         onPayModeChange = onPayModeChange,
                         onDiscountChange = onDiscountChange,
+                        onCustomerChange = onCustomerChange,
+                        onSplitChange = onSplitChange,
+                        onCashTenderedChange = onCashTenderedChange,
                         onCheckout = onCheckout
                     )
                 }
@@ -497,16 +520,27 @@ fun PosRegisterScreen(
             shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
             tonalElevation = 0.dp
         ) {
-            Box(modifier = Modifier.heightIn(min = 340.dp, max = 560.dp)) {
+            Box(modifier = Modifier.heightIn(min = 380.dp, max = 660.dp)) {
                 RetailCartPanel(
                     cartItems = cartItems,
                     cartPayMode = cartPayMode,
                     cartDiscountType = cartDiscountType,
                     cartDiscountInput = cartDiscountInput,
+                    cartCustomerMode = cartCustomerMode,
+                    cartCustomerName = cartCustomerName,
+                    cartCustomerPhone = cartCustomerPhone,
+                    cartSplitCashInput = cartSplitCashInput,
+                    cartSplitCardInput = cartSplitCardInput,
+                    cartSplitTransferInput = cartSplitTransferInput,
+                    cartCashTenderedInput = cartCashTenderedInput,
+                    knownCustomers = knownCustomers,
                     onChangeQty = onChangeCartQty,
                     onClear = onClearCart,
                     onPayModeChange = onPayModeChange,
                     onDiscountChange = onDiscountChange,
+                    onCustomerChange = onCustomerChange,
+                    onSplitChange = onSplitChange,
+                    onCashTenderedChange = onCashTenderedChange,
                     onCheckout = {
                         showCartSheet = false
                         onCheckout()
@@ -771,16 +805,28 @@ private fun ProductTileCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RetailCartPanel(
     cartItems: List<RetailCartItem>,
     cartPayMode: String,
     cartDiscountType: String,
     cartDiscountInput: String,
+    cartCustomerMode: String,
+    cartCustomerName: String,
+    cartCustomerPhone: String,
+    cartSplitCashInput: String,
+    cartSplitCardInput: String,
+    cartSplitTransferInput: String,
+    cartCashTenderedInput: String,
+    knownCustomers: List<com.example.data.CustomerSummary>,
     onChangeQty: (String, Int) -> Unit,
     onClear: () -> Unit,
     onPayModeChange: (String) -> Unit,
     onDiscountChange: (String?, String?) -> Unit,
+    onCustomerChange: (String?, String?, String?) -> Unit,
+    onSplitChange: (String?, String?, String?) -> Unit,
+    onCashTenderedChange: (String) -> Unit,
     onCheckout: () -> Unit
 ) {
     val kc = LocalKifafColors.current
@@ -790,40 +836,128 @@ private fun RetailCartPanel(
     val gross = kotlin.math.round((rawGross - discAmt).coerceAtLeast(0.0) * 100.0) / 100.0
     val subtotal = kotlin.math.round((gross / 1.05) * 100.0) / 100.0
     val vat = kotlin.math.round((gross - subtotal) * 100.0) / 100.0
+    val isSplitMode = cartPayMode.equals(com.example.data.PosPaymentUtils.MODE_SPLIT, ignoreCase = true)
+    val splitCashVal = kotlin.math.round((cartSplitCashInput.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0) * 100.0) / 100.0
+    val splitCardVal = kotlin.math.round((cartSplitCardInput.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0) * 100.0) / 100.0
+    val splitTransferVal = kotlin.math.round((cartSplitTransferInput.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0) * 100.0) / 100.0
+    val splitSum = kotlin.math.round((splitCashVal + splitCardVal + splitTransferVal) * 100.0) / 100.0
+    val splitRemaining = kotlin.math.round((gross - splitSum) * 100.0) / 100.0
+    val cashDue = when {
+        isSplitMode -> splitCashVal
+        cartPayMode.equals(com.example.data.PosPaymentUtils.MODE_CASH, ignoreCase = true) -> gross
+        else -> 0.0
+    }
+    val cashTenderedVal = kotlin.math.round((cartCashTenderedInput.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0) * 100.0) / 100.0
+    val changeDue = kotlin.math.round((cashTenderedVal - cashDue) * 100.0) / 100.0
+    val isNamedCustomer = cartCustomerMode == "named"
+    val customerSuggestions = remember(cartCustomerPhone, cartCustomerName, knownCustomers, isNamedCustomer) {
+        if (!isNamedCustomer) emptyList()
+        else {
+            val pq = cartCustomerPhone.filter { it.isDigit() }
+            val nq = cartCustomerName.trim().lowercase()
+            if (pq.length < 3 && nq.length < 2) emptyList()
+            else knownCustomers.filter { c ->
+                (pq.length >= 3 && c.normalizedDigits.contains(pq)) ||
+                    (nq.length >= 2 && c.name.lowercase().contains(nq))
+            }.take(3)
+        }
+    }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(14.dp)
+            .padding(horizontal = 14.dp, vertical = 10.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text("Retail POS Cart", fontWeight = FontWeight.Black, fontSize = 15.sp, color = kc.textPrimary)
+            Text("Retail POS Cart (${cartItems.sumOf { it.qty }})", fontWeight = FontWeight.Black, fontSize = 15.sp, color = kc.textPrimary)
             TextButton(onClick = onClear) {
                 Text("Clear", color = kc.textMuted, fontWeight = FontWeight.Bold)
             }
         }
         HorizontalDivider(color = kc.sandBorder)
-        Spacer(modifier = Modifier.height(8.dp))
 
-        if (cartItems.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-                contentAlignment = Alignment.Center
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            // 1. Optional Customer Toggle (Walk-in vs Customer Name & Mobile)
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = kc.subtleBg,
+                border = BorderStroke(1.dp, kc.sandBorder)
             ) {
-                Text("Tap any item to add to cart", color = kc.textMuted, fontSize = 12.5.sp)
+                Column(modifier = Modifier.fillMaxWidth().padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("walkin" to "Walk-in (No Name)", "named" to "Customer Bill").forEach { (mKey, mLbl) ->
+                            val active = cartCustomerMode == mKey
+                            OutlinedButton(
+                                onClick = { onCustomerChange(mKey, null, null) },
+                                modifier = Modifier.weight(1f).height(38.dp).testTag("pos_customer_mode_$mKey"),
+                                shape = RoundedCornerShape(8.dp),
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    containerColor = if (active) NavyObsidian else kc.cardBg,
+                                    contentColor = if (active) GoldLight else kc.textPrimary
+                                ),
+                                border = BorderStroke(1.dp, if (active) BurnishedGold else kc.slateBorder),
+                                contentPadding = PaddingValues(horizontal = 6.dp)
+                            ) {
+                                Text(mLbl, fontSize = 10.5.sp, fontWeight = FontWeight.Black, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                    if (isNamedCustomer) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            OutlinedTextField(
+                                value = cartCustomerPhone,
+                                onValueChange = { onCustomerChange(null, null, it) },
+                                label = { Text("Mobile #", fontSize = 10.5.sp) },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                                modifier = Modifier.weight(1f).testTag("pos_customer_phone_input")
+                            )
+                            OutlinedTextField(
+                                value = cartCustomerName,
+                                onValueChange = { onCustomerChange(null, it, null) },
+                                label = { Text("Customer Name", fontSize = 10.5.sp) },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f).testTag("pos_customer_name_input")
+                            )
+                        }
+                        if (customerSuggestions.isNotEmpty()) {
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                customerSuggestions.forEach { cs ->
+                                    FilterChip(
+                                        selected = false,
+                                        onClick = { onCustomerChange("named", cs.name, cs.mobile) },
+                                        label = { Text("${cs.name} • ${cs.mobile}", fontSize = 10.sp, maxLines = 1) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
-        } else {
-            LazyColumn(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                items(cartItems, key = { it.productId }) { item ->
+
+            // 2. Cart Items
+            if (cartItems.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 24.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("Tap any item to add to cart", color = kc.textMuted, fontSize = 12.5.sp)
+                }
+            } else {
+                cartItems.forEach { item ->
                     Surface(
                         shape = RoundedCornerShape(10.dp),
                         color = kc.subtleBg,
@@ -865,7 +999,7 @@ private fun RetailCartPanel(
             }
         }
 
-        HorizontalDivider(color = kc.sandBorder, modifier = Modifier.padding(vertical = 8.dp))
+        HorizontalDivider(color = kc.sandBorder, modifier = Modifier.padding(vertical = 6.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -939,25 +1073,168 @@ private fun RetailCartPanel(
             Text(AtelierPrintManager.formatMoney(subtotal), fontSize = 11.5.sp, color = kc.textMuted)
         }
 
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(8.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
-            listOf("Cash", "Card", "Transfer").forEach { mode ->
+            listOf("Cash", "Card", "Transfer", "Split").forEach { mode ->
                 val selected = mode == cartPayMode
                 OutlinedButton(
                     onClick = { onPayModeChange(mode) },
-                    modifier = Modifier.weight(1f).height(40.dp),
+                    modifier = Modifier.weight(1f).height(38.dp).testTag("pos_pay_mode_${mode.lowercase()}"),
                     shape = RoundedCornerShape(9.dp),
                     colors = ButtonDefaults.outlinedButtonColors(
                         containerColor = if (selected) AtelierBlue else kc.cardBg,
                         contentColor = if (selected) PureWhite else kc.textPrimary
                     ),
                     border = BorderStroke(1.dp, if (selected) AtelierBlue else kc.slateBorder),
-                    contentPadding = PaddingValues(horizontal = 4.dp)
+                    contentPadding = PaddingValues(horizontal = 2.dp)
                 ) {
-                    Text(mode, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                    Text(mode, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                }
+            }
+        }
+
+        // Split Payment Breakdown Inputs
+        if (isSplitMode) {
+            Spacer(modifier = Modifier.height(6.dp))
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = kc.subtleBg,
+                border = BorderStroke(1.dp, if (kotlin.math.abs(splitRemaining) <= 0.05) kc.emerald else kc.amber)
+            ) {
+                Column(modifier = Modifier.fillMaxWidth().padding(8.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("Split Payment (Cash + Card + Bank)", fontSize = 10.5.sp, fontWeight = FontWeight.Black, color = kc.textPrimary)
+                        Text(
+                            if (kotlin.math.abs(splitRemaining) <= 0.05) "Balanced ✓"
+                            else if (splitRemaining > 0) "Rem: ${String.format(Locale.US, "%.2f", splitRemaining)}"
+                            else "Over: ${String.format(Locale.US, "%.2f", -splitRemaining)}",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Black,
+                            color = if (kotlin.math.abs(splitRemaining) <= 0.05) kc.emerald else kc.crimson
+                        )
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        OutlinedTextField(
+                            value = cartSplitCashInput,
+                            onValueChange = { raw ->
+                                val clean = raw.filter { it.isDigit() || it == '.' }
+                                val cVal = clean.toDoubleOrNull() ?: 0.0
+                                val rem = kotlin.math.round((gross - cVal - splitTransferVal).coerceAtLeast(0.0) * 100.0) / 100.0
+                                onSplitChange(clean, if (gross > 0.0) String.format(Locale.US, "%.2f", rem) else null, null)
+                            },
+                            label = { Text("Cash", fontSize = 10.sp) },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            modifier = Modifier.weight(1f).testTag("pos_split_cash_input")
+                        )
+                        OutlinedTextField(
+                            value = cartSplitCardInput,
+                            onValueChange = { raw ->
+                                val clean = raw.filter { it.isDigit() || it == '.' }
+                                val cardV = clean.toDoubleOrNull() ?: 0.0
+                                val rem = kotlin.math.round((gross - cardV - splitTransferVal).coerceAtLeast(0.0) * 100.0) / 100.0
+                                onSplitChange(if (gross > 0.0) String.format(Locale.US, "%.2f", rem) else null, clean, null)
+                            },
+                            label = { Text("Card", fontSize = 10.sp) },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            modifier = Modifier.weight(1f).testTag("pos_split_card_input")
+                        )
+                        OutlinedTextField(
+                            value = cartSplitTransferInput,
+                            onValueChange = { raw ->
+                                val clean = raw.filter { it.isDigit() || it == '.' }
+                                onSplitChange(null, null, clean)
+                            },
+                            label = { Text("Bank", fontSize = 10.sp) },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            modifier = Modifier.weight(1f).testTag("pos_split_transfer_input")
+                        )
+                    }
+                }
+            }
+        }
+
+        // Cash Tendered & Change Return Calculator (shown for Cash or Split with Cash > 0)
+        if (cashDue > 0.0) {
+            Spacer(modifier = Modifier.height(6.dp))
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = kc.subtleBg,
+                border = BorderStroke(
+                    1.dp,
+                    when {
+                        cashTenderedVal <= 0.0 -> kc.sandBorder
+                        changeDue >= -0.009 -> kc.emerald
+                        else -> kc.crimson
+                    }
+                )
+            ) {
+                Column(modifier = Modifier.fillMaxWidth().padding(8.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedTextField(
+                            value = cartCashTenderedInput,
+                            onValueChange = { raw -> onCashTenderedChange(raw.filter { it.isDigit() || it == '.' }) },
+                            label = { Text("Cash Received (Due ${String.format(Locale.US, "%.2f", cashDue)})", fontSize = 10.sp) },
+                            placeholder = { Text("e.g. 500", fontSize = 11.sp) },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            modifier = Modifier.weight(1f).testTag("pos_cash_received_input")
+                        )
+                        if (cashTenderedVal > 0.0) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (changeDue >= -0.009) kc.emeraldSoft else kc.crimsonSoft
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                    horizontalAlignment = Alignment.End
+                                ) {
+                                    Text(
+                                        if (changeDue >= -0.009) "CHANGE" else "SHORT",
+                                        fontSize = 8.5.sp,
+                                        fontWeight = FontWeight.Black,
+                                        color = if (changeDue >= -0.009) kc.emerald else kc.crimson
+                                    )
+                                    Text(
+                                        "${String.format(Locale.US, "%.2f", kotlin.math.abs(changeDue))}",
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Black,
+                                        color = if (changeDue >= -0.009) kc.emerald else kc.crimson
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        listOf("Exact" to cashDue, "50" to 50.0, "100" to 100.0, "200" to 200.0, "500" to 500.0, "1000" to 1000.0).forEach { (lbl, amt) ->
+                            val chipVal = if (lbl == "Exact") String.format(Locale.US, "%.2f", amt) else lbl
+                            Surface(
+                                shape = RoundedCornerShape(7.dp),
+                                color = kc.cardBg,
+                                border = BorderStroke(1.dp, kc.slateBorder),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clickable { onCashTenderedChange(chipVal) }
+                                    .testTag("pos_quick_cash_$lbl")
+                            ) {
+                                Text(
+                                    if (lbl == "Exact") "Exact" else "$lbl AED",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = kc.textPrimary,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -1056,7 +1333,14 @@ fun PosReceiptDialog(
                     HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
                     Text("Receipt: ${sale.receiptNo}", fontFamily = FontFamily.Monospace, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     Text("Bill Date: ${AtelierPrintManager.formatDateTime(sale.dateIso, sale.createdAtMillis)}", fontFamily = FontFamily.Monospace, fontSize = 11.sp)
-                    Text("Cashier: ${sale.staff}  |  Pay: ${sale.paymentMode}", fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+                    val custDisplay = com.example.data.PosPaymentUtils.customerDisplayLabel(sale)
+                    if (custDisplay.isNotEmpty()) {
+                        Text("Customer: $custDisplay", fontFamily = FontFamily.Monospace, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                    val payDisplay = if (com.example.data.PosPaymentUtils.isSplit(sale)) {
+                        com.example.data.PosPaymentUtils.breakdownLabel(sale)
+                    } else sale.paymentMode
+                    Text("Cashier: ${sale.staff}  |  Pay: $payDisplay", fontFamily = FontFamily.Monospace, fontSize = 11.sp)
                     HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
 
                     items.forEach { it ->
@@ -1096,6 +1380,26 @@ fun PosReceiptDialog(
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text("TOTAL (INCL. VAT):", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Black, fontSize = 14.sp)
                         UaeDirhamAmountText(amount = sale.grossTotal, color = NavyObsidian, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Black, fontSize = 14.sp)
+                    }
+                    if (com.example.data.PosPaymentUtils.isSplit(sale)) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        com.example.data.PosPaymentUtils.breakdownParts(sale).forEach { (lbl, amt) ->
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("Paid ($lbl):", fontFamily = FontFamily.Monospace, fontSize = 10.5.sp, color = MutedSlate)
+                                UaeDirhamAmountText(amount = amt, color = NavyObsidian, fontFamily = FontFamily.Monospace, fontSize = 10.5.sp)
+                            }
+                        }
+                    }
+                    if (sale.cashTendered > 0.0) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Cash Received:", fontFamily = FontFamily.Monospace, fontSize = 10.5.sp, color = MutedSlate)
+                            UaeDirhamAmountText(amount = sale.cashTendered, color = NavyObsidian, fontFamily = FontFamily.Monospace, fontSize = 10.5.sp)
+                        }
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Change Returned:", fontFamily = FontFamily.Monospace, fontSize = 11.sp, fontWeight = FontWeight.Black, color = EmeraldSuccess)
+                            UaeDirhamAmountText(amount = sale.changeDue, color = EmeraldSuccess, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Black, fontSize = 11.sp)
+                        }
                     }
                     if (isSaleRefunded) {
                         Spacer(modifier = Modifier.height(8.dp))
@@ -1314,15 +1618,64 @@ fun PosBillsHistoryDialog(
 
     val filteredSales = remember(retailSales, query) {
         val q = query.trim().lowercase()
-        retailSales.filter { sale ->
-            if (q.isEmpty()) return@filter true
-            val itemsText = parseSaleItems(sale).joinToString(" ") { "${it.modelNumber} ${it.name}" }.lowercase()
-            sale.receiptNo.lowercase().contains(q) ||
-                sale.staff.lowercase().contains(q) ||
-                sale.paymentMode.lowercase().contains(q) ||
-                sale.status.lowercase().contains(q) ||
-                itemsText.contains(q)
+        val utcTz = java.util.TimeZone.getTimeZone("UTC")
+        fun parseSaleIso(iso: String?): Long {
+            val raw = iso?.trim().orEmpty()
+            if (raw.isEmpty()) return 0L
+            if (raw.endsWith("Z", ignoreCase = true) || raw.endsWith("+00:00")) {
+                val cleanUtc = raw.removeSuffix("Z").removeSuffix("z").removeSuffix("+00:00")
+                for (p in listOf("yyyy-MM-dd'T'HH:mm:ss.SSS", "yyyy-MM-dd'T'HH:mm:ss")) {
+                    val t = runCatching {
+                        java.text.SimpleDateFormat(p, java.util.Locale.US).apply {
+                            timeZone = utcTz
+                            isLenient = false
+                        }.parse(cleanUtc.take(p.replace("'", "").length))?.time
+                    }.getOrNull()
+                    if (t != null) return t
+                }
+            }
+            for (p in listOf("yyyy-MM-dd'T'HH:mm:ss.SSSXXX", "yyyy-MM-dd'T'HH:mm:ssXXX", "yyyy-MM-dd HH:mm:ssXXX")) {
+                val t = runCatching {
+                    java.text.SimpleDateFormat(p, java.util.Locale.US).apply { isLenient = false }.parse(raw)?.time
+                }.getOrNull()
+                if (t != null) return t
+            }
+            for (p in listOf("yyyy-MM-dd'T'HH:mm:ss.SSS", "yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd HH:mm:ss", "yyyy/MM/dd HH:mm:ss", "dd/MM/yyyy HH:mm:ss", "yyyy-MM-dd")) {
+                val clean = if (p == "yyyy-MM-dd") raw.take(10) else raw.take(p.replace("'", "").length)
+                val t = runCatching {
+                    java.text.SimpleDateFormat(p, java.util.Locale.US).apply { isLenient = false }.parse(clean)?.time
+                }.getOrNull()
+                if (t != null) return t
+            }
+            return 0L
         }
+        fun sortEpoch(sale: RetailSaleEntity): Long {
+            val isoMs = parseSaleIso(sale.dateIso)
+            val createdMs = sale.createdAtMillis
+            return when {
+                isoMs > 0L && createdMs > 0L && kotlin.math.abs(isoMs - createdMs) < 60_000L -> createdMs
+                isoMs > 0L -> isoMs
+                else -> createdMs
+            }
+        }
+        retailSales
+            .filter { sale ->
+                if (q.isEmpty()) return@filter true
+                val itemsText = parseSaleItems(sale).joinToString(" ") { "${it.modelNumber} ${it.name}" }.lowercase()
+                sale.receiptNo.lowercase().contains(q) ||
+                    sale.staff.lowercase().contains(q) ||
+                    sale.paymentMode.lowercase().contains(q) ||
+                    sale.customerName.lowercase().contains(q) ||
+                    sale.customerPhone.lowercase().contains(q) ||
+                    sale.status.lowercase().contains(q) ||
+                    itemsText.contains(q)
+            }
+            .sortedWith(
+                compareByDescending<RetailSaleEntity> { sortEpoch(it) }
+                    .thenByDescending { it.createdAtMillis }
+                    .thenByDescending { it.dateIso }
+                    .thenByDescending { it.receiptNo }
+            )
     }
 
     Dialog(onDismissRequest = onDismiss) {
@@ -1453,10 +1806,27 @@ fun PosBillsHistoryDialog(
                                                     color = kc.textPrimary
                                                 )
                                                 Text(
-                                                    "${AtelierPrintManager.formatDateTime(sale.dateIso, sale.createdAtMillis)} • ${sale.paymentMode} • ${sale.staff}",
+                                                    "${AtelierPrintManager.formatDateTime(sale.dateIso, sale.createdAtMillis)} • ${com.example.data.PosPaymentUtils.shortModeBadge(sale)} • ${sale.staff}",
                                                     fontSize = 10.5.sp,
                                                     color = kc.textMuted
                                                 )
+                                                val saleCust = com.example.data.PosPaymentUtils.customerDisplayLabel(sale)
+                                                if (saleCust.isNotEmpty()) {
+                                                    Text(
+                                                        "Customer: $saleCust",
+                                                        fontSize = 10.5.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = kc.goldText
+                                                    )
+                                                }
+                                                if (sale.cashTendered > 0.0) {
+                                                    Text(
+                                                        "Cash Recv: ${AtelierPrintManager.formatMoney(sale.cashTendered)} • Change: ${AtelierPrintManager.formatMoney(sale.changeDue)}",
+                                                        fontSize = 10.sp,
+                                                        color = kc.emerald,
+                                                        fontWeight = FontWeight.SemiBold
+                                                    )
+                                                }
                                             }
                                             Surface(
                                                 shape = RoundedCornerShape(999.dp),

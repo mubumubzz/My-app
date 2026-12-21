@@ -315,6 +315,13 @@ object FullBackupManager {
                                 put("discountType", s.discountType)
                                 put("discountValue", s.discountValue)
                                 put("discountAmount", s.discountAmount)
+                                put("customerName", s.customerName)
+                                put("customerPhone", s.customerPhone)
+                                put("cashAmount", s.cashAmount)
+                                put("cardAmount", s.cardAmount)
+                                put("transferAmount", s.transferAmount)
+                                put("cashTendered", s.cashTendered)
+                                put("changeDue", s.changeDue)
                                 put(
                                     "items",
                                     JSONArray().apply {
@@ -701,7 +708,14 @@ object FullBackupManager {
                             refundedDateIso = o.optString("refundedDateIso").takeIf { it.isNotBlank() },
                             discountType = o.optString("discountType"),
                             discountValue = o.optDouble("discountValue", 0.0).let { if (it.isNaN()) 0.0 else it },
-                            discountAmount = o.optDouble("discountAmount", 0.0).let { if (it.isNaN()) 0.0 else it }
+                            discountAmount = o.optDouble("discountAmount", 0.0).let { if (it.isNaN()) 0.0 else it },
+                            customerName = o.optString("customerName"),
+                            customerPhone = o.optString("customerPhone"),
+                            cashAmount = o.optDouble("cashAmount", 0.0).let { if (it.isNaN()) 0.0 else it },
+                            cardAmount = o.optDouble("cardAmount", 0.0).let { if (it.isNaN()) 0.0 else it },
+                            transferAmount = o.optDouble("transferAmount", 0.0).let { if (it.isNaN()) 0.0 else it },
+                            cashTendered = o.optDouble("cashTendered", 0.0).let { if (it.isNaN()) 0.0 else it },
+                            changeDue = o.optDouble("changeDue", 0.0).let { if (it.isNaN()) 0.0 else it }
                         )
                     )
                 }

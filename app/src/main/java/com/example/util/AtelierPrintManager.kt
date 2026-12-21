@@ -19,6 +19,7 @@ import com.example.data.ExpenseEntity
 import com.example.data.OrderEntity
 import com.example.data.OrderStatus
 import com.example.data.PaymentModeReport
+import com.example.data.PosPaymentUtils
 import com.example.data.ProductEntity
 import com.example.data.RetailCartItem
 import com.example.data.RetailSaleEntity
@@ -369,11 +370,30 @@ object AtelierPrintManager {
                 "<td style=\"text-align:right;\">${String.format(Locale.US, "%.2f", item.price * item.qty * itemMult)}</td></tr>"
         }
         val isSaleRefunded = sale.status.equals("Refunded", ignoreCase = true)
+        val payLabelHtml = if (PosPaymentUtils.isSplit(sale)) {
+            escapeHtml(PosPaymentUtils.breakdownLabel(sale))
+        } else {
+            escapeHtml(sale.paymentMode)
+        }
         val statusFooter = if (isSaleRefunded) {
             "<b style=\"color:#dc2626;\">CANCELLED &amp; REFUNDED (${UaeDirhamSymbol.htmlMoney(sale.refundAmount.takeIf { it > 0 } ?: sale.grossTotal, "0.88em", "#dc2626")})</b>"
         } else {
-            "<b>PAID (${escapeHtml(sale.paymentMode)})</b>"
+            "<b>PAID ($payLabelHtml)</b>"
         }
+        val customerLineHtml = PosPaymentUtils.customerDisplayLabel(sale).takeIf { it.isNotEmpty() }
+            ?.let { "<div><b>Customer:</b> ${escapeHtml(it)}</div>" }
+            .orEmpty()
+        val splitDetailHtml = if (PosPaymentUtils.isSplit(sale)) {
+            PosPaymentUtils.breakdownParts(sale).joinToString("") { (label, amt) ->
+                "<div style=\"display:flex; justify-content:space-between; align-items:baseline; font-size:10px; color:#334155;\"><span>Paid ($label):</span><span>${UaeDirhamSymbol.htmlMoney(amt)}</span></div>"
+            }
+        } else ""
+        val cashChangeHtml = if (sale.cashTendered > 0.0) {
+            """
+            <div style="display:flex; justify-content:space-between; align-items:baseline; font-size:10px; color:#0f172a; margin-top:2px;"><span>Cash Received:</span><span>${UaeDirhamSymbol.htmlMoney(sale.cashTendered)}</span></div>
+            <div style="display:flex; justify-content:space-between; align-items:baseline; font-size:10.5px; font-weight:800; color:#047857;"><span>Change Returned:</span><span>${UaeDirhamSymbol.htmlMoney(sale.changeDue, "0.88em", "#047857")}</span></div>
+            """.trimIndent()
+        } else ""
         val posSealHtml = if (isSaleRefunded) {
             """
                 <div class="luxury-paid-seal" style="right:4%; padding:6px 10px;">
@@ -405,7 +425,8 @@ object AtelierPrintManager {
                   <div style="font-size:10.5px; margin-bottom:6px;">
                     <div><b>Receipt:</b> ${escapeHtml(sale.receiptNo)}</div>
                     <div><b>Bill Date:</b> ${escapeHtml(formatDateTime(sale.dateIso, sale.createdAtMillis))}</div>
-                    <div><b>Cashier:</b> ${escapeHtml(sale.staff)} | <b>Pay:</b> ${escapeHtml(sale.paymentMode)}</div>
+                    $customerLineHtml
+                    <div><b>Cashier:</b> ${escapeHtml(sale.staff)} | <b>Pay:</b> $payLabelHtml</div>
                   </div>
                   <table style="width:100%; border-collapse:collapse; font-size:10.5px; border-bottom:1px dashed #000; margin-bottom:6px;">
                     <thead><tr style="border-bottom:1px dashed #000;"><th style="text-align:left;">Item</th><th style="text-align:center;">Qty</th><th style="text-align:right;">Total</th></tr></thead>
@@ -419,6 +440,8 @@ object AtelierPrintManager {
                     <div style="display:flex; justify-content:space-between; align-items:baseline;"><span>Taxable Net (Excl. VAT):</span><span>${UaeDirhamSymbol.htmlMoney(sale.subtotal)}</span></div>
                     <div style="display:flex; justify-content:space-between; align-items:baseline;"><span>Included UAE 5% VAT:</span><span>${UaeDirhamSymbol.htmlMoney(sale.vat)}</span></div>
                     <div style="display:flex; justify-content:space-between; align-items:baseline; font-size:13px; font-weight:900; border-top:1px dashed #000; padding-top:4px; margin-top:4px;"><span>TOTAL (INCL. 5% VAT):</span><span>${UaeDirhamSymbol.htmlMoney(sale.grossTotal)}</span></div>
+                    $splitDetailHtml
+                    $cashChangeHtml
                   </div>
                   <div style="text-align:center; margin-top:8px; border-top:1px dashed #000; padding-top:6px; font-size:9.5px;">
                     $statusFooter<br>Thank you for visiting ${escapeHtml(shop.name)}!

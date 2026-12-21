@@ -125,7 +125,14 @@ data class RetailSaleEntity(
     val refundedDateIso: String? = null,
     val discountType: String = "",
     val discountValue: Double = 0.0,
-    val discountAmount: Double = 0.0
+    val discountAmount: Double = 0.0,
+    val customerName: String = "",
+    val customerPhone: String = "",
+    val cashAmount: Double = 0.0,
+    val cardAmount: Double = 0.0,
+    val transferAmount: Double = 0.0,
+    val cashTendered: Double = 0.0,
+    val changeDue: Double = 0.0
 )
 
 @Entity(tableName = "expenses")

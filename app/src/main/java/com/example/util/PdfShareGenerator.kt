@@ -1188,10 +1188,18 @@ object PdfShareGenerator {
         )
         val c = cursor.canvas
         val infoPaint = textPaint(11f, Color.parseColor("#0F172A"))
+        val custLine = com.example.data.PosPaymentUtils.customerDisplayLabel(sale).takeIf { it.isNotEmpty() }
+            ?.let { "\nCustomer: $it" }
+            .orEmpty()
+        val payInfoLabel = if (com.example.data.PosPaymentUtils.isSplit(sale)) {
+            com.example.data.PosPaymentUtils.breakdownLabel(sale)
+        } else {
+            sale.paymentMode
+        }
         cursor.y += drawMultilineText(
             c,
             "Receipt: ${sale.receiptNo}   |   Bill Date: ${AtelierPrintManager.formatDateTime(sale.dateIso, sale.createdAtMillis)}\n" +
-                "Cashier: ${sale.staff}   |   Payment: ${sale.paymentMode}",
+                "Cashier: ${sale.staff}   |   Payment: $payInfoLabel$custLine",
             MARGIN,
             cursor.y,
             CONTENT_W.toInt(),
@@ -1251,7 +1259,24 @@ object PdfShareGenerator {
             rcRightEdge,
             cursor.y,
             textPaint(14f, Color.parseColor(if (isSaleRefunded) "#DC2626" else "#047857"), bold = true)
-        ) + 14f
+        ) + 6f
+        if (com.example.data.PosPaymentUtils.isSplit(sale)) {
+            com.example.data.PosPaymentUtils.breakdownParts(sale).forEach { (lbl, amt) ->
+                cursor.y += drawDirhamRightAligned(rc, "Paid ($lbl): ", amt, rcRightEdge, cursor.y, posSubPaint) + 2f
+            }
+        }
+        if (sale.cashTendered > 0.0) {
+            cursor.y += drawDirhamRightAligned(rc, "Cash Received: ", sale.cashTendered, rcRightEdge, cursor.y, posSubPaint) + 2f
+            cursor.y += drawDirhamRightAligned(
+                rc,
+                "Change Returned: ",
+                sale.changeDue,
+                rcRightEdge,
+                cursor.y,
+                textPaint(11.5f, Color.parseColor("#047857"), bold = true)
+            ) + 2f
+        }
+        cursor.y += 8f
         if (isSaleRefunded) {
             drawPaidSeal(
                 rc,

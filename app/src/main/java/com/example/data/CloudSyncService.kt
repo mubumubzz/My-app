@@ -94,6 +94,7 @@ data class CloudPullSnapshot(
 data class CloudRetailSaleDto(
     val receiptNo: String,
     val dateIso: String,
+    val createdAtMillis: Long = 0L,
     val staff: String,
     val paymentMode: String,
     val subtotal: Double,
@@ -106,6 +107,13 @@ data class CloudRetailSaleDto(
     val discountType: String = "",
     val discountValue: Double = 0.0,
     val discountAmount: Double = 0.0,
+    val customerName: String = "",
+    val customerPhone: String = "",
+    val cashAmount: Double = 0.0,
+    val cardAmount: Double = 0.0,
+    val transferAmount: Double = 0.0,
+    val cashTendered: Double = 0.0,
+    val changeDue: Double = 0.0,
     val items: List<RetailCartItem>
 )
 
@@ -670,11 +678,15 @@ class CloudSyncService {
                             val vat = optDoubleSafe(obj, "vat", existingSale?.vat ?: (sub * 0.05))
                             val gross = optDoubleSafe(obj, "grossTotal", existingSale?.grossTotal ?: (sub + vat))
                             val saleStatus = obj.optString("status", existingSale?.status ?: "Paid").ifEmpty { "Paid" }
+                            val parsedSaleMillis = obj.optLong("createdAtMillis", 0L).let {
+                                if (it > 0L) it else (obj.optString("createdAtMillis").toDoubleOrNull()?.toLong() ?: 0L)
+                            }.takeIf { it > 0L } ?: (existingSale?.createdAtMillis ?: 0L)
                             byReceipt[key] = CloudRetailSaleDto(
                                 receiptNo = rec,
                                 dateIso = obj.optString("date")
                                     .ifEmpty { obj.optString("createdAt") }
                                     .ifEmpty { existingSale?.dateIso.orEmpty() },
+                                createdAtMillis = parsedSaleMillis,
                                 staff = obj.optString("staff").ifEmpty { existingSale?.staff ?: "Staff" },
                                 paymentMode = obj.optString("paymentMode").ifEmpty { existingSale?.paymentMode ?: "Cash" },
                                 subtotal = sub,
@@ -687,6 +699,13 @@ class CloudSyncService {
                                 discountType = obj.optString("discountType").ifEmpty { existingSale?.discountType.orEmpty() },
                                 discountValue = optDoubleSafe(obj, "discountValue", existingSale?.discountValue ?: 0.0),
                                 discountAmount = optDoubleSafe(obj, "discountAmount", existingSale?.discountAmount ?: 0.0),
+                                customerName = obj.optString("customerName").ifEmpty { existingSale?.customerName.orEmpty() },
+                                customerPhone = obj.optString("customerPhone").ifEmpty { existingSale?.customerPhone.orEmpty() },
+                                cashAmount = optDoubleSafe(obj, "cashAmount", existingSale?.cashAmount ?: 0.0),
+                                cardAmount = optDoubleSafe(obj, "cardAmount", existingSale?.cardAmount ?: 0.0),
+                                transferAmount = optDoubleSafe(obj, "transferAmount", existingSale?.transferAmount ?: 0.0),
+                                cashTendered = optDoubleSafe(obj, "cashTendered", existingSale?.cashTendered ?: 0.0),
+                                changeDue = optDoubleSafe(obj, "changeDue", existingSale?.changeDue ?: 0.0),
                                 items = parsedItems
                             )
                             continue

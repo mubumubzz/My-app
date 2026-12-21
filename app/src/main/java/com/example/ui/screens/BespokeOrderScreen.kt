@@ -186,6 +186,7 @@ fun BespokeOrderScreen(
     onApplyPastCustomer: (CustomerProfile) -> Unit,
     onApplyPastPiece: (BespokeAbayaItem, Boolean) -> Unit,
     onUpdateMeta: (customerName: String?, mobile: String?, staffName: String?, deliveryDate: String?, advancePaid: String?, advancePaymentMode: String?) -> Unit,
+    onUpdateDiscount: (type: String?, input: String?) -> Unit = { _, _ -> },
     onUpdateAbaya: (Int, (BespokeAbayaItem) -> BespokeAbayaItem) -> Unit,
     onApplyModel: (Int, ProductEntity) -> Unit,
     onUploadRefPhoto: (Int, Uri) -> Unit,
@@ -213,7 +214,10 @@ fun BespokeOrderScreen(
     var showCustomerHistoryModal by remember { mutableStateOf(false) }
     val lookupMatches = remember(lookupTerm) { searchPastCustomers(lookupTerm) }
 
-    val grossTotal = kotlin.math.round(draft.abayas.sumOf { it.item.price } * 100.0) / 100.0
+    val rawGrossTotal = kotlin.math.round(draft.abayas.sumOf { it.item.price } * 100.0) / 100.0
+    val discVal = draft.discountInput.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
+    val discAmt = com.example.data.DiscountUtils.computeDiscount(rawGrossTotal, draft.discountType, discVal)
+    val grossTotal = kotlin.math.round((rawGrossTotal - discAmt).coerceAtLeast(0.0) * 100.0) / 100.0
     val netTotal = kotlin.math.round((grossTotal / 1.05) * 100.0) / 100.0
     val vatTotal = kotlin.math.round((grossTotal - netTotal) * 100.0) / 100.0
     val advance = draft.advancePaidInput.toDoubleOrNull() ?: 0.0
@@ -597,6 +601,54 @@ fun BespokeOrderScreen(
                 modifier = Modifier.padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    listOf(
+                        com.example.data.DiscountUtils.TYPE_AMT to "AED",
+                        com.example.data.DiscountUtils.TYPE_PCT to "%"
+                    ).forEach { (dType, dLbl) ->
+                        val active = draft.discountType.equals(dType, ignoreCase = true)
+                        OutlinedButton(
+                            onClick = { onUpdateDiscount(dType, null) },
+                            modifier = Modifier.height(48.dp).testTag("bespoke_discount_type_${dType.lowercase()}"),
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = if (active) BurnishedGold else kc.cardBg,
+                                contentColor = if (active) NavyObsidian else kc.textPrimary
+                            ),
+                            border = BorderStroke(1.dp, if (active) GoldDark else kc.slateBorder),
+                            contentPadding = PaddingValues(horizontal = 12.dp)
+                        ) {
+                            Text(dLbl, fontSize = 12.sp, fontWeight = FontWeight.Black)
+                        }
+                    }
+                    OutlinedTextField(
+                        value = draft.discountInput,
+                        onValueChange = { raw ->
+                            val filtered = raw.filter { it.isDigit() || it == '.' }
+                            onUpdateDiscount(null, filtered)
+                        },
+                        label = {
+                            Text(
+                                if (draft.discountType == com.example.data.DiscountUtils.TYPE_PCT) "Discount (%)" else "Discount (AED)"
+                            )
+                        },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f).testTag("bespoke_discount_input")
+                    )
+                    if (discAmt > 0.0) {
+                        SummaryStatBox(
+                            label = com.example.data.DiscountUtils.label(draft.discountType, discVal),
+                            value = "-${AtelierPrintManager.formatMoney(discAmt)}",
+                            valueColor = kc.crimson,
+                            modifier = Modifier.weight(0.95f)
+                        )
+                    }
+                }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     SummaryStatBox("Total (Incl. VAT)", AtelierPrintManager.formatMoney(grossTotal), kc.blue, Modifier.weight(1f))
                     SummaryStatBox("5% UAE VAT (Incl.)", AtelierPrintManager.formatMoney(vatTotal), kc.goldText, Modifier.weight(1f))

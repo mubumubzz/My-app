@@ -1257,6 +1257,28 @@
   let posCatId = 'all';
   let cart = [];
   let cartPayMode = 'Cash';
+  let cartDiscountType = 'AMT'; // 'AMT' | 'PCT'
+  let cartDiscountInput = '';
+
+  function computeDiscount(rawSubtotal, discType, discVal) {
+    const raw = Math.max(0, Number(rawSubtotal) || 0);
+    const v = Math.max(0, Number(discVal) || 0);
+    if (raw <= 0 || v <= 0) return 0;
+    const isPct = String(discType || '').toUpperCase() === 'PCT';
+    const d = isPct ? (raw * Math.min(100, v) / 100) : v;
+    return round2(Math.min(raw, Math.max(0, d)));
+  }
+
+  function formatDiscountValue(v) {
+    const n = Number(v) || 0;
+    return Math.abs(n - Math.round(n)) < 0.005 ? String(Math.round(n)) : n.toFixed(2);
+  }
+
+  function discountLabel(discType, discVal) {
+    const isPct = String(discType || '').toUpperCase() === 'PCT';
+    const v = Number(discVal) || 0;
+    return (isPct && v > 0) ? `Discount (${formatDiscountValue(v)}%)` : 'Discount';
+  }
 
   let bespokeDraft = createFreshDraft();
   let ordersSubTab = 'orders'; // 'orders' | 'clients'
@@ -3204,7 +3226,7 @@
     const isPos = String(qrData.t || '').toUpperCase() === 'POS';
     const items = Array.isArray(qrData.it) ? qrData.it : [];
     const logoSrc = db.shop.logoDataUri || DEFAULT_BILL_LOGO_DATA_URI;
-    const logoTag = logoSrc ? `<img src="${logoSrc}" style="max-height:98px;max-width:240px;object-fit:contain;margin-bottom:6px;" alt="Logo"/><br/>` : '';
+    const logoTag = logoSrc ? `<img src="${logoSrc}" style="max-height:134px;max-width:280px;object-fit:contain;margin-bottom:6px;" alt="Logo"/><br/>` : '';
     const qrStatusLow = String(qrData.ss || '').toLowerCase();
     const isQrRef = qrStatusLow.includes('refund');
     const isQrCan = !isQrRef && qrStatusLow.includes('cancel');
@@ -3220,11 +3242,11 @@
         ${qrSealHtml}
         <div style="text-align:center;border-bottom:2px solid #000;padding-bottom:8px;margin-bottom:10px;">
           ${logoTag}
-          <strong style="font-size:17px;">${esc(qrData.sh || db.shop.name || 'AL KAFFAF CLOAKS')}</strong><br/>
+          <strong style="font-size:21px;">${esc(qrData.sh || db.shop.name || 'AL KAFFAF CLOAKS')}</strong><br/>
           ${qrData.ph ? `<span style="font-size:10.5px;color:#333;">Tel: ${esc(qrData.ph)}</span>` : ''}
           ${qrData.trn ? `<span style="font-size:10.5px;color:#333;"> | TRN: ${esc(qrData.trn)}</span>` : ''}<br/>
           ${shopOnlineLine() ? `<span style="font-size:9.5px;color:#475569;">${esc(shopOnlineLine())}</span><br/>` : ''}
-          <div style="font-size:11.5px;font-weight:900;margin-top:4px;background:#000;color:#fff;display:inline-block;padding:2px 10px;border-radius:4px;">${isPos ? 'SIMPLIFIED TAX INVOICE' : 'CUSTOMER COPY — UAE 5% TAX INVOICE'} #${esc(qrData.no)}</div>
+          <div style="font-size:12px;font-weight:900;margin-top:4px;background:#000;color:#fff;display:inline-block;padding:2px 12px;border-radius:4px;">TAX INVOICE #${esc(qrData.no)}</div>
         </div>
         <div style="font-size:12px;margin-bottom:8px;line-height:1.5;">
           ${qrData.dt ? `<div><strong>Bill Date:</strong> ${esc(qrData.dt)}</div>` : ''}
@@ -3835,6 +3857,8 @@
       customerName: '',
       mobile: '',
       advancePaid: 200,
+      discountType: 'AMT',
+      discountInput: '',
       paymentMode: 'Cash',
       abayas: [createBlankAbaya(0)]
     };
@@ -4202,6 +4226,9 @@
             subtotal: sub,
             vat,
             grossTotal: gross,
+            discountType: obj.discountType || existing?.discountType || '',
+            discountValue: Number(obj.discountValue ?? existing?.discountValue ?? 0) || 0,
+            discountAmount: Number(obj.discountAmount ?? existing?.discountAmount ?? 0) || 0,
             refundAmount: Number(obj.refundAmount) || existing?.refundAmount || 0,
             refundReason: obj.refundReason || existing?.refundReason || '',
             refundedDateIso: obj.refundedDate || existing?.refundedDateIso || '',
@@ -4376,6 +4403,9 @@
           status: mergedStatus,
           netTotal: net, vat, grossTotal: gross,
           advancePaid: adv, balanceDue: bal,
+          discountType: obj.discountType || existing?.discountType || '',
+          discountValue: Number(obj.discountValue ?? existing?.discountValue ?? 0) || 0,
+          discountAmount: Number(obj.discountAmount ?? existing?.discountAmount ?? 0) || 0,
           paymentMode: obj.deliveredPaymentMethod || obj.paymentMode || existing?.paymentMode || 'Cash',
           advancePaymentMode: obj.advancePaymentMode || existing?.advancePaymentMode || obj.paymentMode || 'Cash',
           finalSettlementPaid: Number(obj.finalSettlementPaid ?? existing?.finalSettlementPaid ?? 0) || 0,
@@ -4683,6 +4713,9 @@
       netTotal: Number(o.netTotal || 0).toFixed(2),
       vat: Number(o.vat || 0).toFixed(2),
       grossTotal: Number(o.grossTotal || 0).toFixed(2),
+      discountType: o.discountType || '',
+      discountValue: Number(o.discountValue || 0).toFixed(2),
+      discountAmount: Number(o.discountAmount || 0).toFixed(2),
       advancePaid: Number(o.advancePaid || 0).toFixed(2),
       balanceDue: Number(o.balanceDue || 0).toFixed(2),
       paymentMode: o.paymentMode,
@@ -5024,7 +5057,9 @@
       return catOk && qOk;
     });
 
-    const gross = round2(cart.reduce((s, c) => s + (Number(c.price) || 0) * c.qty, 0));
+    const rawGross = round2(cart.reduce((s, c) => s + (Number(c.price) || 0) * c.qty, 0));
+    const discAmt = computeDiscount(rawGross, cartDiscountType, cartDiscountInput);
+    const gross = Math.max(0, round2(rawGross - discAmt));
     const net = round2(gross / 1.05);
     const vat = round2(gross - net);
 
@@ -5096,11 +5131,19 @@
             `).join('') || `<div class="muted" style="text-align:center;padding:28px 10px;">Tap an item or scan barcode to add to bill.</div>`}
           </div>
 
-          <div style="border-top:1px solid var(--sand);padding-top:10px;display:flex;flex-direction:column;gap:5px;">
-            <div style="display:flex;justify-content:space-between;"><span class="muted">Taxable Net (Excl. VAT)</span><strong>${money(net)}</strong></div>
-            <div style="display:flex;justify-content:space-between;"><span class="muted">Included UAE 5% VAT</span><strong>${money(vat)}</strong></div>
+          <div style="border-top:1px solid var(--sand);padding-top:10px;display:flex;flex-direction:column;gap:6px;">
+            <div style="font-size:11px;font-weight:800;color:var(--muted);">DISCOUNT</div>
+            <div style="display:flex;gap:6px;align-items:center;">
+              <button type="button" class="pill gold ${cartDiscountType !== 'PCT' ? 'active' : ''}" onclick="app.setCartDiscountType('AMT')">AED</button>
+              <button type="button" class="pill gold ${cartDiscountType === 'PCT' ? 'active' : ''}" onclick="app.setCartDiscountType('PCT')">%</button>
+              <input id="pos-discount-inp" type="number" min="0" step="0.01" class="input" style="flex:1;min-width:80px;height:36px;" placeholder="${cartDiscountType === 'PCT' ? 'e.g. 10%' : 'e.g. 20'}" value="${esc(cartDiscountInput)}" oninput="app.setCartDiscountInput(this.value)" />
+            </div>
+            <div id="pos-sub-row" style="display:${discAmt > 0 ? 'flex' : 'none'};justify-content:space-between;"><span class="muted">Subtotal</span><strong id="pos-sub-lbl">${money(rawGross)}</strong></div>
+            <div id="pos-disc-row" style="display:${discAmt > 0 ? 'flex' : 'none'};justify-content:space-between;color:var(--crimson-text);"><span id="pos-disc-name">${esc(discountLabel(cartDiscountType, cartDiscountInput))}</span><strong id="pos-disc-lbl">-${money(discAmt)}</strong></div>
+            <div style="display:flex;justify-content:space-between;"><span class="muted">Taxable Net (Excl. VAT)</span><strong id="pos-net-lbl">${money(net)}</strong></div>
+            <div style="display:flex;justify-content:space-between;"><span class="muted">Included UAE 5% VAT</span><strong id="pos-vat-lbl">${money(vat)}</strong></div>
             <div style="display:flex;justify-content:space-between;font-size:16px;padding-top:4px;border-top:1px dashed var(--sand);">
-              <strong>Total (Incl. 5% VAT)</strong><strong style="color:var(--gold-dark);">${money(gross)}</strong>
+              <strong>Total (Incl. 5% VAT)</strong><strong id="pos-gross-lbl" style="color:var(--gold-dark);">${money(gross)}</strong>
             </div>
           </div>
 
@@ -5139,7 +5182,9 @@
   // ==================== 2. BESPOKE TAILORING ====================
   function renderBespoke(container) {
     Object.keys(activePadCommitters).forEach(k => delete activePadCommitters[k]);
-    const gross = round2(bespokeDraft.abayas.reduce((s, a) => s + (Number(a.price) || 0), 0));
+    const rawGross = round2(bespokeDraft.abayas.reduce((s, a) => s + (Number(a.price) || 0), 0));
+    const discAmt = computeDiscount(rawGross, bespokeDraft.discountType || 'AMT', bespokeDraft.discountInput || '');
+    const gross = Math.max(0, round2(rawGross - discAmt));
     const net = round2(gross / 1.05);
     const vat = round2(gross - net);
     const adv = Number(bespokeDraft.advancePaid) || 0;
@@ -5488,6 +5533,12 @@
         </div>
 
         <div class="card gold-border" style="display:flex;flex-direction:column;gap:10px;">
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px 10px;background:var(--ivory);border-radius:10px;border:1px solid var(--sand);">
+            <span style="font-size:11.5px;font-weight:900;color:var(--muted);">DISCOUNT</span>
+            <button type="button" class="pill gold ${(bespokeDraft.discountType || 'AMT') !== 'PCT' ? 'active' : ''}" onclick="app.setDraftDiscountType('AMT')">AED</button>
+            <button type="button" class="pill gold ${bespokeDraft.discountType === 'PCT' ? 'active' : ''}" onclick="app.setDraftDiscountType('PCT')">%</button>
+            <input id="bespoke-discount-inp" type="number" min="0" step="0.01" class="input" style="max-width:160px;height:38px;" placeholder="${bespokeDraft.discountType === 'PCT' ? 'e.g. 10%' : 'e.g. 20'}" value="${esc(bespokeDraft.discountInput || '')}" oninput="app.updateDraftDiscount(this.value)" />
+          </div>
           <div class="grid-3">
             <div class="field"><label>Advance Paid (AED)</label><input type="number" class="input" value="${bespokeDraft.advancePaid}" oninput="app.updateDraftAdvance(this.value)"/></div>
             <div class="field"><label>Advance Payment Mode</label>
@@ -5496,6 +5547,8 @@
               </select>
             </div>
             <div style="background:var(--ivory);padding:10px;border-radius:10px;border:1px solid var(--sand);display:flex;flex-direction:column;gap:2px;">
+              <div id="bespoke-sub-row" style="display:${discAmt > 0 ? 'block' : 'none'};font-size:11.5px;color:var(--muted);font-weight:700;">Subtotal: <span id="bespoke-sub-lbl">${money(rawGross)}</span></div>
+              <div id="bespoke-disc-row" style="display:${discAmt > 0 ? 'block' : 'none'};font-size:11.5px;color:var(--crimson-text);font-weight:800;"><span id="bespoke-disc-name">${esc(discountLabel(bespokeDraft.discountType, bespokeDraft.discountInput))}</span>: -<span id="bespoke-disc-lbl">${money(discAmt)}</span></div>
               <div style="font-size:15px;font-weight:900;color:var(--gold-text);">Total (Incl. 5% VAT): <span id="bespoke-gross-lbl">${money(gross)}</span></div>
               <div style="font-size:11.5px;color:var(--text-sub);font-weight:700;">Included 5% UAE VAT: <span id="bespoke-vat-lbl">${money(vat)}</span></div>
               <div style="font-size:11.5px;color:var(--text-sub);font-weight:700;">Taxable Net (Excl. VAT): <span id="bespoke-net-lbl">${money(net)}</span></div>
@@ -6967,7 +7020,7 @@
     ctx.fillStyle = '#C5A059';
     ctx.fillRect(M, M - 16, CW, 6);
 
-    const lx = M, ly = M + 2, ls = 112;
+    const lx = M, ly = M + 2, ls = 142;
     drawPdfRoundRect(ctx, lx, ly, ls, ls, 10, '#FFFFFF', '#C5A059', 1.8);
     if (logoImg) {
       ctx.save();
@@ -6984,20 +7037,20 @@
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
     ctx.fillStyle = '#0F172A';
-    ctx.font = 'bold 28px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
+    ctx.font = 'bold 34px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
     ctx.fillText(String(db.shop.name || 'AL KAFFAF CLOAKS'), tx, ly + 2);
 
     ctx.fillStyle = '#8A6721';
-    ctx.font = 'bold 22px Tahoma, Arial, sans-serif';
-    ctx.fillText(String(db.shop.nameAr || 'الكفاف للعباءات'), tx, ly + 35);
+    ctx.font = 'bold 25px Tahoma, Arial, sans-serif';
+    ctx.fillText(String(db.shop.nameAr || 'الكفاف للعباءات'), tx, ly + 42);
 
     ctx.fillStyle = '#475569';
     ctx.font = '15px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
-    ctx.fillText(`${db.shop.address || ''} • Tel: ${db.shop.phone || ''}`, tx, ly + 66);
-    ctx.fillText(`UAE VAT TRN: ${db.shop.trn || '-'}`, tx, ly + 86);
+    ctx.fillText(`${db.shop.address || ''} • Tel: ${db.shop.phone || ''}`, tx, ly + 78);
+    ctx.fillText(`UAE VAT TRN: ${db.shop.trn || '-'}`, tx, ly + 98);
     if (shopOnlineLine()) {
       ctx.font = 'bold 13px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
-      ctx.fillText(shopOnlineLine(), tx, ly + 104);
+      ctx.fillText(shopOnlineLine(), tx, ly + 118);
     }
 
     ctx.textAlign = 'right';
@@ -7018,7 +7071,7 @@
       ctx.fillText(badgeText, M + CW - bw / 2, ly + 71);
     }
 
-    const ruleY = ly + 114;
+    const ruleY = ly + 152;
     ctx.strokeStyle = '#0F172A';
     ctx.lineWidth = 2.5;
     ctx.beginPath();
@@ -7106,7 +7159,7 @@
       let y = page.M;
       const ctx = page.ctx;
       if (logoImg) {
-        const ls = 178;
+        const ls = 230;
         const sc = Math.min(ls / (logoImg.width || 1), ls / (logoImg.height || 1));
         const dw = (logoImg.width || ls) * sc, dh = (logoImg.height || ls) * sc;
         ctx.drawImage(logoImg, page.W / 2 - dw / 2, y, dw, dh);
@@ -7115,9 +7168,9 @@
       ctx.textAlign = 'center';
       ctx.textBaseline = 'top';
       ctx.fillStyle = '#000000';
-      ctx.font = 'bold 28px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
+      ctx.font = 'bold 34px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
       ctx.fillText(`${db.shop.name || 'AL KAFFAF CLOAKS'} — ${db.shop.nameAr || 'الكفاف للعباءات'}`, page.W / 2, y);
-      y += 38;
+      y += 44;
       ctx.fillStyle = '#333333';
       ctx.font = '15px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
       ctx.fillText(`${db.shop.address || ''} | Tel: ${db.shop.phone || ''} | TRN: ${db.shop.trn || '-'}`, page.W / 2, y);
@@ -7129,7 +7182,7 @@
       } else {
         y += 4;
       }
-      const badgeTxt = 'CUSTOMER COPY — UAE 5% TAX INVOICE';
+      const badgeTxt = 'TAX INVOICE';
       ctx.font = 'bold 16px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
       const bw = ctx.measureText(badgeTxt).width + 32;
       drawPdfRoundRect(ctx, page.W / 2 - bw / 2, y, bw, 32, 6, '#000000', null, 0);
@@ -7196,21 +7249,26 @@
         y = await drawPdfShopHeader(page.ctx, page.W, page.M, logoImg, 'TAX INVOICE (SUMMARY)', `Invoice #${o.invoiceNo}`);
       }
       y += 22;
+      const ordDiscAmt = Number(o.discountAmount) || 0;
       const totRows = [
-        ['Order Total (Incl. 5% VAT): ', o.grossTotal, false, '#000000', ''],
-        ['Included 5% UAE VAT: ', o.vat, false, '#000000', ''],
-        ['Taxable Net (Excl. VAT): ', o.netTotal, false, '#000000', ''],
-        ['Total Payable: ', o.grossTotal, true, '#000000', ''],
-        ['Advance Paid: ', o.advancePaid, false, '#000000', ''],
-        ['Balance Due: ', (isRef || isPaidOrder) ? 0 : o.balanceDue, true, isPaidOrder ? '#047857' : '#DC2626', isCan ? ' (CANCELLED)' : (isRef ? ' (CANCELLED & REFUNDED)' : (isPaidOrder ? ' (FULLY PAID)' : ''))]
+        ...(ordDiscAmt > 0 ? [
+          ['Subtotal: ', (Number(o.grossTotal) || 0) + ordDiscAmt, false, '#334155', '', false],
+          [discountLabel(o.discountType, o.discountValue) + ': -', ordDiscAmt, false, '#DC2626', '', false]
+        ] : []),
+        ['Order Total (Incl. 5% VAT): ', o.grossTotal, false, '#000000', '', false],
+        ['Included 5% UAE VAT: ', o.vat, false, '#000000', '', false],
+        ['Taxable Net (Excl. VAT): ', o.netTotal, false, '#000000', '', false],
+        ['Total Payable: ', o.grossTotal, true, '#000000', '', true],
+        ['Advance Paid: ', o.advancePaid, false, '#000000', '', false],
+        ['Balance Due: ', (isRef || isPaidOrder) ? 0 : o.balanceDue, true, isPaidOrder ? '#047857' : '#DC2626', isCan ? ' (CANCELLED)' : (isRef ? ' (CANCELLED & REFUNDED)' : (isPaidOrder ? ' (FULLY PAID)' : '')), false]
       ];
-      totRows.forEach(([lbl, val, big, col, sfx], idx) => {
-        if (idx === 3) {
+      totRows.forEach(([lbl, val, big, col, sfx, drawLine]) => {
+        if (drawLine) {
           page.ctx.strokeStyle = '#000000'; page.ctx.lineWidth = 1.5;
           page.ctx.beginPath(); page.ctx.moveTo(page.M + page.CW - 440, y - 4); page.ctx.lineTo(page.M + page.CW, y - 4); page.ctx.stroke();
           y += 4;
         }
-        drawDirhamRightOnCanvas(page.ctx, lbl, val, page.M + page.CW, y, big ? 21 : 17, big, col, sfx);
+        drawDirhamRightOnCanvas(page.ctx, lbl, val, page.M + page.CW, y, big ? 21 : 17, big || col === '#DC2626', col, sfx);
         y += big ? 34 : 26;
       });
       page.ctx.textAlign = 'left';
@@ -7459,10 +7517,10 @@
     const cardW = 740, cardX = (page.W - cardW) / 2;
     let y = 70;
 
-    drawPdfRoundRect(ctx, cardX, y, cardW, 1520, 14, '#FFFFFF', '#0F172A', 2);
+    drawPdfRoundRect(ctx, cardX, y, cardW, 1580, 14, '#FFFFFF', '#0F172A', 2);
     y += 28;
     if (logoImg) {
-      const ls = 122;
+      const ls = 178;
       const sc = Math.min(ls / (logoImg.width || 1), ls / (logoImg.height || 1));
       const dw = (logoImg.width || ls) * sc, dh = (logoImg.height || ls) * sc;
       ctx.drawImage(logoImg, page.W / 2 - dw / 2, y + (ls - dh) / 2, dw, dh);
@@ -7472,14 +7530,14 @@
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
     ctx.fillStyle = '#0F172A';
-    ctx.font = 'bold 28px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
+    ctx.font = 'bold 34px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
     ctx.fillText(String(db.shop.name || 'AL KAFFAF CLOAKS'), page.W / 2, y);
-    y += 34;
+    y += 40;
 
     ctx.fillStyle = '#8A6721';
-    ctx.font = 'bold 22px Tahoma, Arial, sans-serif';
+    ctx.font = 'bold 25px Tahoma, Arial, sans-serif';
     ctx.fillText(String(db.shop.nameAr || 'الكفاف للعباءات'), page.W / 2, y);
-    y += 34;
+    y += 38;
 
     ctx.fillStyle = '#475569';
     ctx.font = '15px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
@@ -7497,7 +7555,7 @@
 
     ctx.fillStyle = isRef ? '#DC2626' : '#0F172A';
     ctx.font = 'bold 20px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
-    ctx.fillText(isRef ? 'TAX RECEIPT [CANCELLED & REFUNDED]' : 'POS TAX RECEIPT', page.W / 2, y);
+    ctx.fillText(isRef ? 'TAX INVOICE [CANCELLED & REFUNDED]' : 'TAX INVOICE', page.W / 2, y);
     y += 30;
     ctx.fillStyle = '#334155';
     ctx.font = '15px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
@@ -7542,17 +7600,24 @@
     ctx.setLineDash([]);
     y += 22;
 
+    const posDiscAmt = Number(s.discountAmount) || 0;
     const totals = [
-      ['Taxable Net (Excl. VAT)', s.subtotal, false],
-      ['Included UAE 5% VAT', s.vat, false],
-      ['TOTAL (INCL. 5% VAT)', s.grossTotal, true]
+      ...(posDiscAmt > 0 ? [
+        ['Subtotal', (Number(s.grossTotal) || 0) + posDiscAmt, false, '#334155'],
+        [discountLabel(s.discountType, s.discountValue), -posDiscAmt, false, '#DC2626']
+      ] : []),
+      ['Taxable Net (Excl. VAT)', s.subtotal, false, '#0F172A'],
+      ['Included UAE 5% VAT', s.vat, false, '#0F172A'],
+      ['TOTAL (INCL. 5% VAT)', s.grossTotal, true, '#0F172A']
     ];
-    totals.forEach(([lbl, val, big]) => {
-      ctx.font = (big ? 'bold 22px ' : '17px ') + '-apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
-      ctx.fillStyle = '#0F172A';
+    totals.forEach(([lbl, val, big, col]) => {
+      const dispVal = val < 0 ? Math.abs(val) : val;
+      const pfx = val < 0 ? '-' : '';
+      ctx.font = (big ? 'bold 22px ' : (col === '#DC2626' ? 'bold 17px ' : '17px ')) + '-apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
+      ctx.fillStyle = col;
       ctx.textAlign = 'left';
       ctx.fillText(lbl, cardX + 34, y);
-      drawDirhamRightOnCanvas(ctx, '', val, cardX + cardW - 34, y, big ? 22 : 17, big, '#0F172A');
+      drawDirhamRightOnCanvas(ctx, pfx, dispVal, cardX + cardW - 34, y, big ? 22 : 17, big || col === '#DC2626', col);
       y += big ? 40 : 28;
     });
 
@@ -8260,7 +8325,7 @@
     const isRef = s.status === 'Refunded';
     const billedStr = formatDateTime(s.dateIso, s.createdAtMillis);
     const logoSrc = db.shop.logoDataUri || DEFAULT_BILL_LOGO_DATA_URI;
-    const logoTag = logoSrc ? `<img src="${logoSrc}" style="max-height:96px;max-width:90%;object-fit:contain;margin-bottom:6px;" alt="Logo"/><br/>` : '';
+    const logoTag = logoSrc ? `<img src="${logoSrc}" style="max-height:132px;max-width:96%;object-fit:contain;margin-bottom:6px;" alt="Logo"/><br/>` : '';
     const items = Array.isArray(s.items) ? s.items : [];
     const rawSum = items.reduce((acc, i) => acc + (Number(i.price || 0) * Number(i.qty || 1)), 0);
     const uScale = (rawSum > 0 && Math.abs((Number(s.grossTotal) || 0) - rawSum) <= 0.1) ? 1.0 : ((rawSum > 0 && Math.abs((Number(s.subtotal) || 0) - rawSum) <= 0.25) ? 1.05 : 1.0);
@@ -8279,16 +8344,17 @@
       </div>` : '';
     const barSvg = renderBarcodeSvg(s.receiptNo, 34);
     const qrSvg = renderQrSvg(buildPosBillQrUrl(s), 118);
+    const discAmtHtml = Number(s.discountAmount) || 0;
     return `
       <div class="print-doc" style="position:relative;width:74mm;max-width:100%;margin:0 auto;font-family:monospace;font-size:11px;line-height:1.4;color:#000;background:#fff;">
         ${posSealHtml}
         <div style="text-align:center;border-bottom:1px dashed #000;padding-bottom:6px;margin-bottom:6px;">
           ${logoTag}
-          <div style="font-size:14px;font-weight:900;">${esc(db.shop.name)}</div>
-          <div style="font-size:11px;font-weight:700;">${esc(db.shop.nameAr)}</div>
+          <div style="font-size:18px;font-weight:900;">${esc(db.shop.name)}</div>
+          <div style="font-size:13.5px;font-weight:700;">${esc(db.shop.nameAr)}</div>
           <div style="font-size:9.5px;">${esc(db.shop.address)} | TRN: ${esc(db.shop.trn)}</div>
           ${shopOnlineLine() ? `<div style="font-size:9px;color:#334155;margin-top:2px;">${esc(shopOnlineLine())}</div>` : ''}
-          <div style="font-size:10px;font-weight:900;margin-top:3px;">SIMPLIFIED TAX INVOICE</div>
+          <div style="font-size:10.5px;font-weight:900;margin-top:3px;">TAX INVOICE</div>
         </div>
         <div style="font-size:10.5px;margin-bottom:6px;">
           <div><b>Receipt:</b> ${esc(s.receiptNo)}</div>
@@ -8300,6 +8366,8 @@
           <tbody>${rows}</tbody>
         </table>
         <div style="font-size:10.5px;">
+          ${discAmtHtml > 0 ? `<div style="display:flex;justify-content:space-between;align-items:baseline;"><span>Subtotal:</span><span>${dirhamHtml((Number(s.grossTotal) || 0) + discAmtHtml)}</span></div>
+          <div style="display:flex;justify-content:space-between;align-items:baseline;color:#dc2626;font-weight:700;"><span>${esc(discountLabel(s.discountType, s.discountValue))}:</span><span>-${dirhamHtml(discAmtHtml, '#dc2626')}</span></div>` : ''}
           <div style="display:flex;justify-content:space-between;align-items:baseline;"><span>Taxable Net (Excl. VAT):</span><span>${dirhamHtml(s.subtotal)}</span></div>
           <div style="display:flex;justify-content:space-between;align-items:baseline;"><span>Included UAE 5% VAT:</span><span>${dirhamHtml(s.vat)}</span></div>
           <div style="display:flex;justify-content:space-between;align-items:baseline;font-size:13px;font-weight:900;border-top:1px dashed #000;padding-top:4px;margin-top:4px;"><span>TOTAL (INCL. 5% VAT):</span><span>${dirhamHtml(s.grossTotal)}</span></div>
@@ -8323,7 +8391,7 @@
     const showKot = tab === 'all' || tab === 'kot';
     const showDelivery = tab === 'all' || tab === 'delivery';
     const logoSrc = db.shop.logoDataUri || DEFAULT_BILL_LOGO_DATA_URI;
-    const logoTag = logoSrc ? `<img src="${logoSrc}" style="max-height:112px;max-width:240px;object-fit:contain;margin-bottom:6px;" alt="Logo"/><br/>` : '';
+    const logoTag = logoSrc ? `<img src="${logoSrc}" style="max-height:152px;max-width:300px;object-fit:contain;margin-bottom:6px;" alt="Logo"/><br/>` : '';
     const billedStr = formatDateTime(o.dateIso, o.createdAtMillis);
     const sealHtml = buildPaidSealHtml(o);
     let out = '';
@@ -8347,14 +8415,15 @@
       const balLabel = isRef
         ? `${dirhamHtml('0.00', '#dc2626')} (${isCan ? 'CANCELLED' : 'CANCELLED &amp; REFUNDED'})`
         : (isPaid ? `${dirhamHtml('0.00', '#047857')} (FULLY PAID)` : dirhamHtml(o.balanceDue, '#dc2626'));
+      const custDiscAmt = Number(o.discountAmount) || 0;
       out += `<div class="print-doc ${showKot || showDelivery ? 'print-page-break' : ''}" style="position:relative;padding:6px;">
         ${sealHtml}
         <div style="text-align:center;border-bottom:2px solid #000;padding-bottom:8px;margin-bottom:10px;">
           ${logoTag}
-          <h2 style="font-size:17px;font-weight:900;margin:0;">${esc(db.shop.name)} — ${esc(db.shop.nameAr)}</h2>
+          <h2 style="font-size:22px;font-weight:900;margin:0;">${esc(db.shop.name)} — ${esc(db.shop.nameAr)}</h2>
           <div style="font-size:10px;color:#333;">${esc(db.shop.address)} | Tel: ${esc(db.shop.phone)} | TRN: ${esc(db.shop.trn)}</div>
           ${shopOnlineLine() ? `<div style="font-size:9.5px;color:#475569;margin-top:2px;">${esc(shopOnlineLine())}</div>` : ''}
-          <div style="font-size:12px;font-weight:900;margin-top:4px;background:#000;color:#fff;display:inline-block;padding:2px 10px;border-radius:4px;">CUSTOMER COPY — UAE 5% TAX INVOICE</div>
+          <div style="font-size:12px;font-weight:900;margin-top:4px;background:#000;color:#fff;display:inline-block;padding:2px 12px;border-radius:4px;">TAX INVOICE</div>
         </div>
         <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:10px;gap:10px;">
           <div><b>Customer:</b> ${esc(o.customerName)}<br/><b>Mobile:</b> ${esc(o.mobile)}<br/><b>Stylist:</b> ${esc(o.staff)}</div>
@@ -8365,6 +8434,8 @@
           <tbody>${rows}</tbody>
         </table>
         <div style="text-align:right;font-size:12px;line-height:1.7;">
+          ${custDiscAmt > 0 ? `<div>Subtotal: <b>${dirhamHtml((Number(o.grossTotal) || 0) + custDiscAmt)}</b></div>
+          <div style="color:#dc2626;font-weight:700;">${esc(discountLabel(o.discountType, o.discountValue))}: <b>-${dirhamHtml(custDiscAmt, '#dc2626')}</b></div>` : ''}
           <div>Order Total (Incl. 5% VAT): <b>${dirhamHtml(o.grossTotal)}</b></div>
           <div>Included 5% UAE VAT: <b>${dirhamHtml(o.vat)}</b></div>
           <div>Taxable Net (Excl. VAT): <b>${dirhamHtml(o.netTotal)}</b></div>
@@ -8456,7 +8527,7 @@
         ${sealHtml}
         <div style="text-align:center;border-bottom:2px solid #000;padding-bottom:8px;margin-bottom:10px;">
           ${logoTag}
-          <h2 style="font-size:16px;font-weight:900;margin:0;">${esc(db.shop.name)} — DELIVERY TIME SLIP</h2>
+          <h2 style="font-size:20px;font-weight:900;margin:0;">${esc(db.shop.name)} — DELIVERY TIME SLIP</h2>
           <div style="font-size:11px;color:#333;">إيصال التسليم وتحصيل المتبقي</div>
           ${shopOnlineLine() ? `<div style="font-size:9.5px;color:#475569;margin-top:2px;">${esc(shopOnlineLine())}</div>` : ''}
         </div>
@@ -8676,8 +8747,33 @@
       else toast('No extra stock available');
       renderApp();
     },
-    clearCart() { cart = []; renderApp(); },
+    clearCart() { cart = []; cartDiscountType = 'AMT'; cartDiscountInput = ''; renderApp(); },
     setCartPayMode(m) { cartPayMode = m; renderApp(); },
+    setCartDiscountType(t) { cartDiscountType = (t === 'PCT') ? 'PCT' : 'AMT'; renderApp(); },
+    setCartDiscountInput(v) {
+      cartDiscountInput = String(v || '');
+      const rawGross = round2(cart.reduce((s, c) => s + (Number(c.price) || 0) * c.qty, 0));
+      const discAmt = computeDiscount(rawGross, cartDiscountType, cartDiscountInput);
+      const gross = Math.max(0, round2(rawGross - discAmt));
+      const net = round2(gross / 1.05);
+      const vat = round2(gross - net);
+      const subRow = document.getElementById('pos-sub-row');
+      const discRow = document.getElementById('pos-disc-row');
+      const subLbl = document.getElementById('pos-sub-lbl');
+      const discName = document.getElementById('pos-disc-name');
+      const discLbl = document.getElementById('pos-disc-lbl');
+      const netLbl = document.getElementById('pos-net-lbl');
+      const vatLbl = document.getElementById('pos-vat-lbl');
+      const grossLbl = document.getElementById('pos-gross-lbl');
+      if (subRow) subRow.style.display = discAmt > 0 ? 'flex' : 'none';
+      if (discRow) discRow.style.display = discAmt > 0 ? 'flex' : 'none';
+      if (subLbl) subLbl.textContent = money(rawGross);
+      if (discName) discName.textContent = discountLabel(cartDiscountType, cartDiscountInput);
+      if (discLbl) discLbl.textContent = '-' + money(discAmt);
+      if (netLbl) netLbl.textContent = money(net);
+      if (vatLbl) vatLbl.textContent = money(vat);
+      if (grossLbl) grossLbl.textContent = money(gross);
+    },
     scanBarcodeCode(code, fromSearch = false, fromScannerModal = false) {
       window._billModalJustOpened = false;
       const rawTrim = String(code || '').trim().replace(/^\*+|\*+$/g, '').trim();
@@ -9112,7 +9208,11 @@
     },
     checkoutPos() {
       if (!cart.length) return;
-      const gross = round2(cart.reduce((s, c) => s + (Number(c.price) || 0) * c.qty, 0));
+      const rawGross = round2(cart.reduce((s, c) => s + (Number(c.price) || 0) * c.qty, 0));
+      const discVal = Number(cartDiscountInput) || 0;
+      const discAmt = computeDiscount(rawGross, cartDiscountType, discVal);
+      const discType = discAmt > 0 ? cartDiscountType : '';
+      const gross = Math.max(0, round2(rawGross - discAmt));
       const subtotal = round2(gross / 1.05);
       const vat = round2(gross - subtotal);
       const receiptNo = 'POS-' + Math.floor(10000 + Math.random() * 90000);
@@ -9125,6 +9225,9 @@
         paymentMode: cartPayMode,
         status: 'Paid',
         subtotal, vat, grossTotal: gross,
+        discountType: discType,
+        discountValue: discAmt > 0 ? discVal : 0,
+        discountAmount: discAmt,
         items: cart.map(c => ({ ...c }))
       };
       cart.forEach(c => {
@@ -9133,12 +9236,15 @@
       });
       db.retailSales.unshift(sale);
       cart = [];
+      cartDiscountType = 'AMT';
+      cartDiscountInput = '';
       saveState();
       renderApp();
       postCloudPayload({
         type: 'POS_SALE', receiptNo: sale.receiptNo, date: sale.dateIso,
         staff: sale.staff, paymentMode: sale.paymentMode, status: 'Paid',
         subtotal: sale.subtotal.toFixed(2), vat: sale.vat.toFixed(2), grossTotal: sale.grossTotal.toFixed(2),
+        discountType: sale.discountType, discountValue: sale.discountValue.toFixed(2), discountAmount: sale.discountAmount.toFixed(2),
         items: sale.items, itemsJson: JSON.stringify(sale.items || [])
       });
       app.openPosReceiptModal(sale.id);
@@ -9527,16 +9633,36 @@
 
     // BESPOKE
     updateDraftField(k, v) { bespokeDraft[k] = v; },
+    setDraftDiscountType(t) {
+      bespokeDraft.discountType = (t === 'PCT') ? 'PCT' : 'AMT';
+      renderApp();
+    },
+    updateDraftDiscount(v) {
+      bespokeDraft.discountInput = String(v || '');
+      app.updateDraftAdvance(bespokeDraft.advancePaid);
+    },
     updateDraftAdvance(v) {
       bespokeDraft.advancePaid = Number(v) || 0;
-      const gross = round2(bespokeDraft.abayas.reduce((s, a) => s + (Number(a.price) || 0), 0));
+      const rawGross = round2(bespokeDraft.abayas.reduce((s, a) => s + (Number(a.price) || 0), 0));
+      const discAmt = computeDiscount(rawGross, bespokeDraft.discountType || 'AMT', bespokeDraft.discountInput || '');
+      const gross = Math.max(0, round2(rawGross - discAmt));
       const net = round2(gross / 1.05);
       const vat = round2(gross - net);
       const bal = Math.max(0, round2(gross - bespokeDraft.advancePaid));
+      const subRow = document.getElementById('bespoke-sub-row');
+      const discRow = document.getElementById('bespoke-disc-row');
+      const subLbl = document.getElementById('bespoke-sub-lbl');
+      const discName = document.getElementById('bespoke-disc-name');
+      const discLbl = document.getElementById('bespoke-disc-lbl');
       const grossLbl = document.getElementById('bespoke-gross-lbl');
       const vatLbl = document.getElementById('bespoke-vat-lbl');
       const netLbl = document.getElementById('bespoke-net-lbl');
       const lbl = document.getElementById('bespoke-bal-lbl');
+      if (subRow) subRow.style.display = discAmt > 0 ? 'block' : 'none';
+      if (discRow) discRow.style.display = discAmt > 0 ? 'block' : 'none';
+      if (subLbl) subLbl.textContent = money(rawGross);
+      if (discName) discName.textContent = discountLabel(bespokeDraft.discountType, bespokeDraft.discountInput);
+      if (discLbl) discLbl.textContent = money(discAmt);
       if (grossLbl) grossLbl.textContent = money(gross);
       if (vatLbl) vatLbl.textContent = money(vat);
       if (netLbl) netLbl.textContent = money(net);
@@ -9844,7 +9970,11 @@
         return;
       }
       const seqInv = bespokeDraft.invoiceNo.trim() || formatFfInvoiceNo(resolveNextOrderNumber());
-      const gross = round2(bespokeDraft.abayas.reduce((s, a) => s + (Number(a.price) || 0), 0));
+      const rawGross = round2(bespokeDraft.abayas.reduce((s, a) => s + (Number(a.price) || 0), 0));
+      const discVal = Number(bespokeDraft.discountInput) || 0;
+      const discType = bespokeDraft.discountType === 'PCT' ? 'PCT' : 'AMT';
+      const discAmt = computeDiscount(rawGross, discType, discVal);
+      const gross = Math.max(0, round2(rawGross - discAmt));
       const net = round2(gross / 1.05);
       const vat = round2(gross - net);
       const adv = Number(bespokeDraft.advancePaid) || 0;
@@ -9859,6 +9989,9 @@
         staff: bespokeDraft.staff,
         status: 'In Cutting',
         netTotal: net, vat, grossTotal: gross,
+        discountType: discAmt > 0 ? discType : '',
+        discountValue: discAmt > 0 ? discVal : 0,
+        discountAmount: discAmt,
         advancePaid: adv,
         balanceDue: Math.max(0, round2(gross - adv)),
         paymentMode: bespokeDraft.paymentMode,
@@ -11357,6 +11490,7 @@
         type: 'POS_SALE', receiptNo: s.receiptNo, date: s.dateIso,
         staff: s.staff, paymentMode: s.paymentMode, status: s.status,
         subtotal: Number(s.subtotal || 0).toFixed(2), vat: Number(s.vat || 0).toFixed(2), grossTotal: Number(s.grossTotal || 0).toFixed(2),
+        discountType: s.discountType || '', discountValue: Number(s.discountValue || 0).toFixed(2), discountAmount: Number(s.discountAmount || 0).toFixed(2),
         items: s.items, itemsJson: JSON.stringify(s.items || [])
       });
       for (const e of db.expenses) await postCloudPayload({

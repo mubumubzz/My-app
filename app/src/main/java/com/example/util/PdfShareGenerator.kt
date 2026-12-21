@@ -22,6 +22,7 @@ import android.widget.Toast
 import androidx.core.content.FileProvider
 import com.example.R
 import com.example.data.BespokeAbayaItem
+import com.example.data.DiscountUtils
 import com.example.data.ExpenseEntity
 import com.example.data.OrderEntity
 import com.example.data.OrderStatus
@@ -504,9 +505,9 @@ object PdfShareGenerator {
     ) {
         val c = cursor.canvas
         if (logo != null) {
-            val maxH = 104f
+            val maxH = 144f
             val ratio = (logo.width.toFloat() / logo.height.toFloat().coerceAtLeast(1f)).coerceIn(0.35f, 3.0f)
-            val drawW = (maxH * ratio).coerceAtMost(200f)
+            val drawW = (maxH * ratio).coerceAtMost(260f)
             val drawH = drawW / ratio
             val left = (PAGE_W - drawW) / 2f
             c.drawBitmap(logo, null, RectF(left, cursor.y, left + drawW, cursor.y + drawH), Paint(Paint.FILTER_BITMAP_FLAG))
@@ -519,7 +520,7 @@ object PdfShareGenerator {
             MARGIN,
             cursor.y,
             CONTENT_W.toInt(),
-            textPaint(15.5f, Color.parseColor("#0F172A"), bold = true),
+            textPaint(19.5f, Color.parseColor("#0F172A"), bold = true),
             Layout.Alignment.ALIGN_CENTER
         ) + 2f
         val sub = "${shop.address} | Tel: ${shop.phone} | TRN: ${shop.trn}"
@@ -579,7 +580,7 @@ object PdfShareGenerator {
         abayas: List<BespokeAbayaItem>
     ) {
         cursor.startNewPage()
-        drawShopHeader(cursor, logo, shop, "CUSTOMER COPY — UAE 5% TAX INVOICE")
+        drawShopHeader(cursor, logo, shop, "TAX INVOICE")
         val isRefunded = OrderStatus.isClosedOut(order.status)
         val isPaid = !isRefunded && (order.balanceDue <= 0.0 || order.status == OrderStatus.DELIVERED)
 
@@ -626,7 +627,7 @@ object PdfShareGenerator {
             val desc = "[${ab.modelNumber}] Abaya #${idx + 1} — $clothSummary"
             val rowH = maxOf(22f, measureTextHeight(desc, 336, cellPaint) + 10f)
             cursor.ensureSpace(rowH + 60f) {
-                drawShopHeader(cursor, logo, shop, "CUSTOMER COPY — #${order.invoiceNo} (CONT.)")
+                drawShopHeader(cursor, logo, shop, "TAX INVOICE — #${order.invoiceNo} (CONT.)")
             }
             val pageC = cursor.canvas
             pageC.drawRect(MARGIN, cursor.y, PAGE_W - MARGIN, cursor.y + rowH, borderPaint)
@@ -650,6 +651,11 @@ object PdfShareGenerator {
         val rightEdge = PAGE_W - MARGIN
         val rightColX = MARGIN + CONTENT_W * 0.45f
         val normalTot = textPaint(11f, Color.parseColor("#334155"))
+        if (order.discountAmount > 0.0) {
+            val discPaint = textPaint(11f, Color.parseColor("#DC2626"), bold = true)
+            cursor.y += drawDirhamRightAligned(totCanvas, "Subtotal: ", order.grossTotal + order.discountAmount, rightEdge, cursor.y, normalTot) + 3f
+            cursor.y += drawDirhamRightAligned(totCanvas, "${DiscountUtils.label(order.discountType, order.discountValue)}: -", order.discountAmount, rightEdge, cursor.y, discPaint) + 3f
+        }
         cursor.y += drawDirhamRightAligned(totCanvas, "Order Total (Incl. 5% VAT): ", order.grossTotal, rightEdge, cursor.y, normalTot) + 3f
         cursor.y += drawDirhamRightAligned(totCanvas, "Included 5% UAE VAT: ", order.vat, rightEdge, cursor.y, normalTot) + 3f
         cursor.y += drawDirhamRightAligned(totCanvas, "Taxable Net (Excl. VAT): ", order.netTotal, rightEdge, cursor.y, normalTot) + 7f
@@ -1178,7 +1184,7 @@ object PdfShareGenerator {
             cursor,
             logo,
             shop,
-            if (isHeaderRefunded) "SIMPLIFIED TAX INVOICE [CANCELLED & REFUNDED]" else "SIMPLIFIED TAX INVOICE"
+            if (isHeaderRefunded) "TAX INVOICE [CANCELLED & REFUNDED]" else "TAX INVOICE"
         )
         val c = cursor.canvas
         val infoPaint = textPaint(11f, Color.parseColor("#0F172A"))
@@ -1215,7 +1221,7 @@ object PdfShareGenerator {
             val title = "$modelPrefix${it.name}"
             val rowH = maxOf(22f, measureTextHeight(title, 336, rowPaint) + 10f)
             cursor.ensureSpace(rowH + 80f) {
-                drawShopHeader(cursor, logo, shop, "SIMPLIFIED TAX INVOICE (CONT.)")
+                drawShopHeader(cursor, logo, shop, "TAX INVOICE (CONT.)")
             }
             val rc = cursor.canvas
             rc.drawRect(MARGIN, cursor.y, PAGE_W - MARGIN, cursor.y + rowH, borderPaint)
@@ -1230,6 +1236,11 @@ object PdfShareGenerator {
         val rc = cursor.canvas
         val rcRightEdge = PAGE_W - MARGIN
         val posSubPaint = textPaint(11f, Color.parseColor("#334155"))
+        if (sale.discountAmount > 0.0) {
+            val posDiscPaint = textPaint(11f, Color.parseColor("#DC2626"), bold = true)
+            cursor.y += drawDirhamRightAligned(rc, "Subtotal: ", sale.grossTotal + sale.discountAmount, rcRightEdge, cursor.y, posSubPaint) + 3f
+            cursor.y += drawDirhamRightAligned(rc, "${DiscountUtils.label(sale.discountType, sale.discountValue)}: -", sale.discountAmount, rcRightEdge, cursor.y, posDiscPaint) + 3f
+        }
         cursor.y += drawDirhamRightAligned(rc, "Taxable Net (Excl. VAT): ", sale.subtotal, rcRightEdge, cursor.y, posSubPaint) + 3f
         cursor.y += drawDirhamRightAligned(rc, "Included UAE 5% VAT: ", sale.vat, rcRightEdge, cursor.y, posSubPaint) + 7f
         val isSaleRefunded = sale.status.equals("Refunded", ignoreCase = true)

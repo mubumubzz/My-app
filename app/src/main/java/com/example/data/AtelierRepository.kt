@@ -514,6 +514,9 @@ class AtelierRepository(
             "refundAmount" to String.format(Locale.US, "%.2f", sale.refundAmount),
             "refundReason" to (sale.refundReason ?: ""),
             "refundedDate" to (sale.refundedDateIso ?: ""),
+            "discountType" to sale.discountType,
+            "discountValue" to String.format(Locale.US, "%.2f", sale.discountValue),
+            "discountAmount" to String.format(Locale.US, "%.2f", sale.discountAmount),
             "items" to itemsArr,
             "itemsJson" to sale.itemsJson
         )
@@ -758,6 +761,9 @@ class AtelierRepository(
             "refundAmount" to String.format(Locale.US, "%.2f", order.refundAmount),
             "refundReason" to (order.refundReason ?: ""),
             "refundedDate" to (order.refundedDateIso ?: ""),
+            "discountType" to order.discountType,
+            "discountValue" to String.format(Locale.US, "%.2f", order.discountValue),
+            "discountAmount" to String.format(Locale.US, "%.2f", order.discountAmount),
             "models" to abayas.joinToString(", ") { it.modelNumber },
             "pieces" to abayas.size,
             "abayasData" to abayasArray.toString()
@@ -1263,7 +1269,10 @@ class AtelierRepository(
                         abayasJson = serializeAbayas(items),
                         refundAmount = c.refundAmount,
                         refundReason = c.refundReason,
-                        refundedDateIso = c.refundedDateIso
+                        refundedDateIso = c.refundedDateIso,
+                        discountType = c.discountType,
+                        discountValue = c.discountValue,
+                        discountAmount = c.discountAmount
                     )
                     existingOrders[key] = newOrder
                     ordersToUpsert.add(newOrder)
@@ -1298,6 +1307,9 @@ class AtelierRepository(
                         refundAmount = if (ex.refundAmount > 0.0) ex.refundAmount else c.refundAmount,
                         refundReason = ex.refundReason ?: c.refundReason,
                         refundedDateIso = ex.refundedDateIso ?: c.refundedDateIso,
+                        discountType = ex.discountType.ifBlank { c.discountType },
+                        discountValue = if (ex.discountAmount > 0.0) ex.discountValue else c.discountValue,
+                        discountAmount = if (ex.discountAmount > 0.0) ex.discountAmount else c.discountAmount,
                         abayasJson = mergedAbayasJson
                     )
                     if (mergedOrder != ex) {
@@ -1336,7 +1348,10 @@ class AtelierRepository(
                         status = cs.status,
                         refundAmount = cs.refundAmount,
                         refundReason = cs.refundReason,
-                        refundedDateIso = cs.refundedDateIso
+                        refundedDateIso = cs.refundedDateIso,
+                        discountType = cs.discountType,
+                        discountValue = cs.discountValue,
+                        discountAmount = cs.discountAmount
                     )
                     existingSales[key] = newSale
                     salesToUpsert.add(newSale)

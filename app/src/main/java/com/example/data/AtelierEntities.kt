@@ -102,7 +102,10 @@ data class OrderEntity(
     val abayasJson: String = "[]",
     val refundAmount: Double = 0.0,
     val refundReason: String? = null,
-    val refundedDateIso: String? = null
+    val refundedDateIso: String? = null,
+    val discountType: String = "",
+    val discountValue: Double = 0.0,
+    val discountAmount: Double = 0.0
 )
 
 @Entity(tableName = "retail_sales")
@@ -119,7 +122,10 @@ data class RetailSaleEntity(
     val status: String = "Paid",
     val refundAmount: Double = 0.0,
     val refundReason: String? = null,
-    val refundedDateIso: String? = null
+    val refundedDateIso: String? = null,
+    val discountType: String = "",
+    val discountValue: Double = 0.0,
+    val discountAmount: Double = 0.0
 )
 
 @Entity(tableName = "expenses")

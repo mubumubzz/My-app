@@ -88,6 +88,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -141,6 +142,8 @@ fun PosRegisterScreen(
     selectedCategoryId: String,
     cartItems: List<RetailCartItem>,
     cartPayMode: String,
+    cartDiscountType: String = com.example.data.DiscountUtils.TYPE_AMT,
+    cartDiscountInput: String = "",
     canManageBills: Boolean,
     parseSaleItems: (RetailSaleEntity) -> List<RetailCartItem>,
     onSearchChange: (String) -> Unit,
@@ -150,6 +153,7 @@ fun PosRegisterScreen(
     onChangeCartQty: (String, Int) -> Unit,
     onClearCart: () -> Unit,
     onPayModeChange: (String) -> Unit,
+    onDiscountChange: (String?, String?) -> Unit = { _, _ -> },
     onCheckout: () -> Unit,
     onOpenAddModel: (() -> Unit)?,
     onOpenBarcodeForProduct: (String) -> Unit,
@@ -185,7 +189,13 @@ fun PosRegisterScreen(
     var showAddCategoryDialog by remember { mutableStateOf(false) }
     var newCategoryName by remember { mutableStateOf("") }
     val cartCount = cartItems.sumOf { it.qty }
-    val cartGross = kotlin.math.round(cartItems.sumOf { it.price * it.qty } * 100.0) / 100.0
+    val cartRawGross = kotlin.math.round(cartItems.sumOf { it.price * it.qty } * 100.0) / 100.0
+    val cartDiscAmt = com.example.data.DiscountUtils.computeDiscount(
+        cartRawGross,
+        cartDiscountType,
+        cartDiscountInput.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
+    )
+    val cartGross = kotlin.math.round((cartRawGross - cartDiscAmt).coerceAtLeast(0.0) * 100.0) / 100.0
 
     Box(modifier = Modifier.fillMaxSize()) {
         Row(
@@ -411,9 +421,12 @@ fun PosRegisterScreen(
                     RetailCartPanel(
                         cartItems = cartItems,
                         cartPayMode = cartPayMode,
+                        cartDiscountType = cartDiscountType,
+                        cartDiscountInput = cartDiscountInput,
                         onChangeQty = onChangeCartQty,
                         onClear = onClearCart,
                         onPayModeChange = onPayModeChange,
+                        onDiscountChange = onDiscountChange,
                         onCheckout = onCheckout
                     )
                 }
@@ -480,9 +493,12 @@ fun PosRegisterScreen(
                 RetailCartPanel(
                     cartItems = cartItems,
                     cartPayMode = cartPayMode,
+                    cartDiscountType = cartDiscountType,
+                    cartDiscountInput = cartDiscountInput,
                     onChangeQty = onChangeCartQty,
                     onClear = onClearCart,
                     onPayModeChange = onPayModeChange,
+                    onDiscountChange = onDiscountChange,
                     onCheckout = {
                         showCartSheet = false
                         onCheckout()
@@ -746,13 +762,19 @@ private fun ProductTileCard(
 private fun RetailCartPanel(
     cartItems: List<RetailCartItem>,
     cartPayMode: String,
+    cartDiscountType: String,
+    cartDiscountInput: String,
     onChangeQty: (String, Int) -> Unit,
     onClear: () -> Unit,
     onPayModeChange: (String) -> Unit,
+    onDiscountChange: (String?, String?) -> Unit,
     onCheckout: () -> Unit
 ) {
     val kc = LocalKifafColors.current
-    val gross = kotlin.math.round(cartItems.sumOf { it.price * it.qty } * 100.0) / 100.0
+    val rawGross = kotlin.math.round(cartItems.sumOf { it.price * it.qty } * 100.0) / 100.0
+    val discVal = cartDiscountInput.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
+    val discAmt = com.example.data.DiscountUtils.computeDiscount(rawGross, cartDiscountType, discVal)
+    val gross = kotlin.math.round((rawGross - discAmt).coerceAtLeast(0.0) * 100.0) / 100.0
     val subtotal = kotlin.math.round((gross / 1.05) * 100.0) / 100.0
     val vat = kotlin.math.round((gross - subtotal) * 100.0) / 100.0
 
@@ -831,6 +853,64 @@ private fun RetailCartPanel(
         }
 
         HorizontalDivider(color = kc.sandBorder, modifier = Modifier.padding(vertical = 8.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            listOf(
+                com.example.data.DiscountUtils.TYPE_AMT to "AED",
+                com.example.data.DiscountUtils.TYPE_PCT to "%"
+            ).forEach { (dType, dLbl) ->
+                val active = cartDiscountType.equals(dType, ignoreCase = true)
+                OutlinedButton(
+                    onClick = { onDiscountChange(dType, null) },
+                    modifier = Modifier.height(40.dp).testTag("pos_discount_type_${dType.lowercase()}"),
+                    shape = RoundedCornerShape(9.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = if (active) BurnishedGold else kc.cardBg,
+                        contentColor = if (active) NavyObsidian else kc.textPrimary
+                    ),
+                    border = BorderStroke(1.dp, if (active) GoldDark else kc.slateBorder),
+                    contentPadding = PaddingValues(horizontal = 10.dp)
+                ) {
+                    Text(dLbl, fontSize = 11.5.sp, fontWeight = FontWeight.Black)
+                }
+            }
+            OutlinedTextField(
+                value = cartDiscountInput,
+                onValueChange = { raw ->
+                    val filtered = raw.filter { it.isDigit() || it == '.' }
+                    onDiscountChange(null, filtered)
+                },
+                label = {
+                    Text(
+                        if (cartDiscountType == com.example.data.DiscountUtils.TYPE_PCT) "Discount %" else "Discount AED",
+                        fontSize = 11.sp
+                    )
+                },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                modifier = Modifier.weight(1f).testTag("pos_discount_input")
+            )
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        if (discAmt > 0.0) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Subtotal", fontSize = 11.5.sp, color = kc.textMuted)
+                Text(AtelierPrintManager.formatMoney(rawGross), fontSize = 11.5.sp, color = kc.textMuted)
+            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(
+                    com.example.data.DiscountUtils.label(cartDiscountType, discVal),
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = kc.crimson
+                )
+                Text("-${AtelierPrintManager.formatMoney(discAmt)}", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = kc.crimson)
+            }
+            Spacer(modifier = Modifier.height(2.dp))
+        }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text("Total (Incl. 5% VAT)", fontSize = 15.sp, fontWeight = FontWeight.Black, color = kc.textPrimary)
             Text(AtelierPrintManager.formatMoney(gross), fontSize = 15.sp, fontWeight = FontWeight.Black, color = kc.goldText)
@@ -938,26 +1018,26 @@ fun PosReceiptDialog(
                                 model = receiptLogoFile,
                                 contentDescription = shop.name,
                                 contentScale = ContentScale.Fit,
-                                modifier = Modifier.height(86.dp).widthIn(max = 180.dp)
+                                modifier = Modifier.height(118.dp).widthIn(max = 230.dp)
                             )
                         } else {
                             Image(
                                 painter = painterResource(id = R.drawable.al_kaffaf_bill_logo),
                                 contentDescription = shop.name,
                                 contentScale = ContentScale.Fit,
-                                modifier = Modifier.height(86.dp).widthIn(max = 180.dp)
+                                modifier = Modifier.height(118.dp).widthIn(max = 230.dp)
                             )
                         }
                         Spacer(modifier = Modifier.height(6.dp))
-                        Text(shop.name, fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Black, fontSize = 15.sp)
-                        Text(shop.nameAr, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        Text(shop.name, fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Black, fontSize = 18.sp)
+                        Text(shop.nameAr, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                         Text("${shop.address} | TRN: ${shop.trn}", fontSize = 10.sp, textAlign = TextAlign.Center, color = MutedSlate)
                         val onlineLine = shop.onlineLine()
                         if (onlineLine.isNotEmpty()) {
                             Text(onlineLine, fontSize = 9.5.sp, textAlign = TextAlign.Center, color = MutedSlate)
                         }
                         Spacer(modifier = Modifier.height(4.dp))
-                        Text("SIMPLIFIED TAX INVOICE", fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Black, fontSize = 11.sp)
+                        Text("TAX INVOICE", fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Black, fontSize = 12.sp)
                     }
                     HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
                     Text("Receipt: ${sale.receiptNo}", fontFamily = FontFamily.Monospace, fontSize = 11.sp, fontWeight = FontWeight.Bold)
@@ -974,6 +1054,22 @@ fun PosReceiptDialog(
                     }
 
                     HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                    if (sale.discountAmount > 0.0) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text("Subtotal:", fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+                            UaeDirhamAmountText(amount = sale.grossTotal + sale.discountAmount, color = NavyObsidian, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+                        }
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                com.example.data.DiscountUtils.label(sale.discountType, sale.discountValue) + ":",
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = CrimsonError
+                            )
+                            UaeDirhamAmountText(amount = sale.discountAmount, prefix = "-", color = CrimsonError, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                        }
+                    }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text("Taxable Net (Excl. VAT):", fontFamily = FontFamily.Monospace, fontSize = 11.sp)
                         UaeDirhamAmountText(amount = sale.subtotal, color = NavyObsidian, fontFamily = FontFamily.Monospace, fontSize = 11.sp)

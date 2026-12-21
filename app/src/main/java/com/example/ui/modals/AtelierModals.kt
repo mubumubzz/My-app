@@ -91,6 +91,7 @@ import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.BespokeAbayaItem
 import com.example.data.CategoryEntity
+import com.example.data.DiscountUtils
 import com.example.data.OrderEntity
 import com.example.data.OrderStatus
 import com.example.data.ProductEntity
@@ -270,21 +271,21 @@ fun DocPrintCenterDialog(
                                         model = previewLogoFile,
                                         contentDescription = shop.name,
                                         contentScale = ContentScale.Fit,
-                                        modifier = Modifier.height(98.dp).widthIn(max = 220.dp)
+                                        modifier = Modifier.height(132.dp).widthIn(max = 280.dp)
                                     )
                                 } else {
                                     Image(
                                         painter = painterResource(id = R.drawable.al_kaffaf_bill_logo),
                                         contentDescription = shop.name,
                                         contentScale = ContentScale.Fit,
-                                        modifier = Modifier.height(98.dp).widthIn(max = 220.dp)
+                                        modifier = Modifier.height(132.dp).widthIn(max = 280.dp)
                                     )
                                 }
                             }
                             Text(
                                 "${shop.name} — ${shop.nameAr}",
                                 fontWeight = FontWeight.Black,
-                                fontSize = 15.sp,
+                                fontSize = 19.sp,
                                 textAlign = TextAlign.Center,
                                 modifier = Modifier.fillMaxWidth()
                             )
@@ -305,6 +306,18 @@ fun DocPrintCenterDialog(
                                     textAlign = TextAlign.Center,
                                     modifier = Modifier.fillMaxWidth()
                                 )
+                            }
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                Surface(color = NavyObsidian, shape = RoundedCornerShape(4.dp)) {
+                                    Text(
+                                        "TAX INVOICE",
+                                        color = PureWhite,
+                                        fontWeight = FontWeight.Black,
+                                        fontSize = 11.sp,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)
+                                    )
+                                }
                             }
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
@@ -342,6 +355,21 @@ fun DocPrintCenterDialog(
                                 }
                             }
                             HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
+                            if (order.discountAmount > 0.0) {
+                                UaeDirhamAmountText(
+                                    amount = order.grossTotal + order.discountAmount,
+                                    prefix = "Subtotal: ",
+                                    color = MutedSlate,
+                                    fontSize = 11.5.sp
+                                )
+                                UaeDirhamAmountText(
+                                    amount = order.discountAmount,
+                                    prefix = "${DiscountUtils.label(order.discountType, order.discountValue)}: -",
+                                    color = CrimsonError,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 11.5.sp
+                                )
+                            }
                             UaeDirhamAmountText(
                                 amount = order.grossTotal,
                                 prefix = "Order Total (Incl. 5% VAT): ",
@@ -582,10 +610,31 @@ fun DocPrintCenterDialog(
                             stampDate = sealDate,
                             stampFallbackMillis = sealFallbackMillis
                         ) {
+                            val delLogoFile = shop.logoPath.takeIf { it.isNotBlank() }?.let { File(it) }?.takeIf { it.exists() }
+                            Box(
+                                modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (delLogoFile != null) {
+                                    AsyncImage(
+                                        model = delLogoFile,
+                                        contentDescription = shop.name,
+                                        contentScale = ContentScale.Fit,
+                                        modifier = Modifier.height(112.dp).widthIn(max = 250.dp)
+                                    )
+                                } else {
+                                    Image(
+                                        painter = painterResource(id = R.drawable.al_kaffaf_bill_logo),
+                                        contentDescription = shop.name,
+                                        contentScale = ContentScale.Fit,
+                                        modifier = Modifier.height(112.dp).widthIn(max = 250.dp)
+                                    )
+                                }
+                            }
                             Text(
                                 "${shop.name} — DELIVERY TIME SLIP",
                                 fontWeight = FontWeight.Black,
-                                fontSize = 14.sp,
+                                fontSize = 18.sp,
                                 textAlign = TextAlign.Center,
                                 modifier = Modifier.fillMaxWidth()
                             )
@@ -1935,25 +1984,36 @@ fun ScannedQrBillPdfDialog(
                                 model = customLogoFile,
                                 contentDescription = shop.name,
                                 contentScale = ContentScale.Fit,
-                                modifier = Modifier.height(94.dp).widthIn(max = 220.dp)
+                                modifier = Modifier.height(126.dp).widthIn(max = 270.dp)
                             )
                         } else {
                             Image(
                                 painter = painterResource(id = R.drawable.al_kaffaf_bill_logo),
                                 contentDescription = shop.name,
                                 contentScale = ContentScale.Fit,
-                                modifier = Modifier.height(94.dp).widthIn(max = 220.dp)
+                                modifier = Modifier.height(126.dp).widthIn(max = 270.dp)
                             )
                         }
                     }
                     Text(
                         bill.shopName.ifBlank { shop.name.ifBlank { "AL KAFFAF CLOAKS" } },
                         fontWeight = FontWeight.Black,
-                        fontSize = 16.sp,
+                        fontSize = 19.sp,
                         color = NavyObsidian,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.fillMaxWidth()
                     )
+                    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        Surface(color = NavyObsidian, shape = RoundedCornerShape(4.dp)) {
+                            Text(
+                                "TAX INVOICE",
+                                color = PureWhite,
+                                fontWeight = FontWeight.Black,
+                                fontSize = 11.sp,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
                     HorizontalDivider()
                     Text("Bill No: ${bill.billNo}", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = NavyObsidian)
                     if (bill.dateTimeDisplay.isNotBlank()) {

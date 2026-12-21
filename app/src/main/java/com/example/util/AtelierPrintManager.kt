@@ -14,6 +14,7 @@ import android.webkit.WebViewClient
 import android.widget.Toast
 import com.example.data.BespokeAbayaItem
 import com.example.data.CashSessionRecord
+import com.example.data.DiscountUtils
 import com.example.data.ExpenseEntity
 import com.example.data.OrderEntity
 import com.example.data.OrderStatus
@@ -357,7 +358,7 @@ object AtelierPrintManager {
     ) {
         val logoTag = SketchAndImageUtils.shopLogoToDataUri(context, shop.logoPath)
             .takeIf { it.isNotEmpty() }
-            ?.let { "<img src=\"$it\" style=\"max-height:96px; max-width:90%; object-fit:contain; margin-bottom:6px;\"><br>" }
+            ?.let { "<img src=\"$it\" style=\"max-height:132px; max-width:96%; object-fit:contain; margin-bottom:6px;\"><br>" }
             ?: ""
         val rawSum = items.sumOf { it.price * it.qty }
         val itemMult = if (rawSum > 0.0 && kotlin.math.abs(sale.grossTotal - rawSum) <= 0.1) 1.0 else 1.05
@@ -395,11 +396,11 @@ object AtelierPrintManager {
                   $posSealHtml
                   <div style="text-align:center; border-bottom:1px dashed #000; padding-bottom:6px; margin-bottom:6px;">
                     $logoTag
-                    <div style="font-size:14px; font-weight:900;">${escapeHtml(shop.name)}</div>
-                    <div style="font-size:11px; font-weight:700;">${escapeHtml(shop.nameAr)}</div>
+                    <div style="font-size:18px; font-weight:900;">${escapeHtml(shop.name)}</div>
+                    <div style="font-size:13.5px; font-weight:700;">${escapeHtml(shop.nameAr)}</div>
                     <div style="font-size:9.5px;">${escapeHtml(shop.address)} | TRN: ${escapeHtml(shop.trn)}</div>
                     ${shop.onlineLine().takeIf { it.isNotEmpty() }?.let { "<div style=\"font-size:9px; color:#334155; margin-top:2px;\">${escapeHtml(it)}</div>" }.orEmpty()}
-                    <div style="font-size:10px; font-weight:900; margin-top:3px;">SIMPLIFIED TAX INVOICE</div>
+                    <div style="font-size:10.5px; font-weight:900; margin-top:3px;">TAX INVOICE</div>
                   </div>
                   <div style="font-size:10.5px; margin-bottom:6px;">
                     <div><b>Receipt:</b> ${escapeHtml(sale.receiptNo)}</div>
@@ -411,6 +412,10 @@ object AtelierPrintManager {
                     <tbody>$rows</tbody>
                   </table>
                   <div style="font-size:10.5px;">
+                    ${if (sale.discountAmount > 0.0) """
+                    <div style="display:flex; justify-content:space-between; align-items:baseline;"><span>Subtotal:</span><span>${UaeDirhamSymbol.htmlMoney(sale.grossTotal + sale.discountAmount)}</span></div>
+                    <div style="display:flex; justify-content:space-between; align-items:baseline; color:#dc2626; font-weight:700;"><span>${escapeHtml(DiscountUtils.label(sale.discountType, sale.discountValue))}:</span><span>-${UaeDirhamSymbol.htmlMoney(sale.discountAmount, "0.88em", "#dc2626")}</span></div>
+                    """.trimIndent() else ""}
                     <div style="display:flex; justify-content:space-between; align-items:baseline;"><span>Taxable Net (Excl. VAT):</span><span>${UaeDirhamSymbol.htmlMoney(sale.subtotal)}</span></div>
                     <div style="display:flex; justify-content:space-between; align-items:baseline;"><span>Included UAE 5% VAT:</span><span>${UaeDirhamSymbol.htmlMoney(sale.vat)}</span></div>
                     <div style="display:flex; justify-content:space-between; align-items:baseline; font-size:13px; font-weight:900; border-top:1px dashed #000; padding-top:4px; margin-top:4px;"><span>TOTAL (INCL. 5% VAT):</span><span>${UaeDirhamSymbol.htmlMoney(sale.grossTotal)}</span></div>
@@ -560,7 +565,7 @@ object AtelierPrintManager {
         val isPaid = !isRefunded && (order.balanceDue <= 0.0 || order.status == OrderStatus.DELIVERED)
         val logoTag = SketchAndImageUtils.shopLogoToDataUri(context, shop.logoPath)
             .takeIf { it.isNotEmpty() }
-            ?.let { "<img src=\"$it\" style=\"max-height:112px; max-width:240px; object-fit:contain; margin-bottom:6px;\"><br>" }
+            ?.let { "<img src=\"$it\" style=\"max-height:152px; max-width:300px; object-fit:contain; margin-bottom:6px;\"><br>" }
             ?: ""
         val rows = abayas.mapIndexed { idx, ab ->
             val clothParts = buildList {
@@ -584,10 +589,10 @@ object AtelierPrintManager {
               ${buildPaidSeal(order)}
               <div style="text-align:center; border-bottom:2px solid #000; padding-bottom:8px; margin-bottom:10px;">
                 $logoTag
-                <h2 style="font-size:17px; font-weight:900; margin:0;">${escapeHtml(shop.name)} — ${escapeHtml(shop.nameAr)}</h2>
+                <h2 style="font-size:22px; font-weight:900; margin:0;">${escapeHtml(shop.name)} — ${escapeHtml(shop.nameAr)}</h2>
                 <div style="font-size:10px; color:#333;">${escapeHtml(shop.address)} | Tel: ${escapeHtml(shop.phone)} | TRN: ${escapeHtml(shop.trn)}</div>
                 ${shop.onlineLine().takeIf { it.isNotEmpty() }?.let { "<div style=\"font-size:9.5px; color:#475569; margin-top:2px;\">${escapeHtml(it)}</div>" }.orEmpty()}
-                <div style="font-size:12px; font-weight:900; margin-top:4px; background:#000; color:#fff; display:inline-block; padding:2px 10px; border-radius:4px;">CUSTOMER COPY — UAE 5% TAX INVOICE</div>
+                <div style="font-size:12px; font-weight:900; margin-top:4px; background:#000; color:#fff; display:inline-block; padding:2px 12px; border-radius:4px;">TAX INVOICE</div>
               </div>
               <div style="display:flex; justify-content:space-between; font-size:12px; margin-bottom:10px;">
                 <div><b>Customer:</b> ${escapeHtml(order.customerName)}<br><b>Mobile:</b> ${escapeHtml(order.mobile)}<br><b>Stylist:</b> ${escapeHtml(order.staff)}</div>
@@ -598,6 +603,10 @@ object AtelierPrintManager {
                 <tbody>$rows</tbody>
               </table>
               <div style="text-align:right; font-size:12px; line-height:1.7;">
+                ${if (order.discountAmount > 0.0) """
+                <div>Subtotal: <b>${UaeDirhamSymbol.htmlMoney(order.grossTotal + order.discountAmount)}</b></div>
+                <div style="color:#dc2626; font-weight:700;">${escapeHtml(DiscountUtils.label(order.discountType, order.discountValue))}: <b>-${UaeDirhamSymbol.htmlMoney(order.discountAmount, "0.88em", "#dc2626")}</b></div>
+                """.trimIndent() else ""}
                 <div>Order Total (Incl. 5% VAT): <b>${UaeDirhamSymbol.htmlMoney(order.grossTotal)}</b></div>
                 <div>Included 5% UAE VAT: <b>${UaeDirhamSymbol.htmlMoney(order.vat)}</b></div>
                 <div>Taxable Net (Excl. VAT): <b>${UaeDirhamSymbol.htmlMoney(order.netTotal)}</b></div>
@@ -733,7 +742,7 @@ object AtelierPrintManager {
         val isPaid = !isRefunded && (order.balanceDue <= 0.0 || order.status == OrderStatus.DELIVERED)
         val logoTag = SketchAndImageUtils.shopLogoToDataUri(context, shop.logoPath)
             .takeIf { it.isNotEmpty() }
-            ?.let { "<img src=\"$it\" style=\"max-height:98px; max-width:220px; object-fit:contain; margin-bottom:6px;\"><br>" }
+            ?.let { "<img src=\"$it\" style=\"max-height:136px; max-width:280px; object-fit:contain; margin-bottom:6px;\"><br>" }
             ?: ""
         val invBarcodeSvg = Code39Barcode.generateSvg(order.invoiceNo, 32)
         val billQrSvg = QrCodeGenerator.generateSvg(
@@ -745,7 +754,7 @@ object AtelierPrintManager {
               ${buildPaidSeal(order)}
               <div style="text-align:center; border-bottom:2px solid #000; padding-bottom:8px; margin-bottom:10px;">
                 $logoTag
-                <h2 style="font-size:16px; font-weight:900; margin:0;">${escapeHtml(shop.name)} — DELIVERY TIME SLIP</h2>
+                <h2 style="font-size:20px; font-weight:900; margin:0;">${escapeHtml(shop.name)} — DELIVERY TIME SLIP</h2>
                 <div style="font-size:11px; color:#333;">إيصال التسليم وتحصيل المتبقي</div>
                 ${shop.onlineLine().takeIf { it.isNotEmpty() }?.let { "<div style=\"font-size:9.5px; color:#475569; margin-top:2px;\">${escapeHtml(it)}</div>" }.orEmpty()}
               </div>
@@ -1195,10 +1204,9 @@ object AtelierPrintManager {
     ) {
         val logoTag = SketchAndImageUtils.shopLogoToDataUri(context, shop.logoPath)
             .takeIf { it.isNotEmpty() }
-            ?.let { "<img src=\"$it\" style=\"max-height:98px; max-width:240px; object-fit:contain; margin-bottom:6px;\"><br>" }
+            ?.let { "<img src=\"$it\" style=\"max-height:136px; max-width:280px; object-fit:contain; margin-bottom:6px;\"><br>" }
             ?: ""
-        val isPos = bill.billType.equals("POS", ignoreCase = true)
-        val badge = if (isPos) "SIMPLIFIED TAX INVOICE" else "CUSTOMER COPY — UAE 5% TAX INVOICE"
+        val badge = "TAX INVOICE"
         val itemsHtml = bill.itemsSummary.lines()
             .filter { it.isNotBlank() }
             .joinToString("") { line -> "<div style=\"padding:3px 0; border-bottom:1px solid #e2e8f0;\">${escapeHtml(line)}</div>" }
@@ -1236,7 +1244,7 @@ object AtelierPrintManager {
                   $qrSealHtml
                   <div style="text-align:center; border-bottom:2px solid #000; padding-bottom:8px; margin-bottom:10px;">
                     $logoTag
-                    <h2 style="font-size:17px; font-weight:900; margin:0;">${escapeHtml(bill.shopName.ifBlank { shop.name })}</h2>
+                    <h2 style="font-size:21px; font-weight:900; margin:0;">${escapeHtml(bill.shopName.ifBlank { shop.name })}</h2>
                     <div style="font-size:11px; font-weight:900; margin-top:4px; background:#000; color:#fff; display:inline-block; padding:2px 10px; border-radius:4px;">$badge #${escapeHtml(bill.billNo)}</div>
                   </div>
                   <div style="font-size:12px; line-height:1.6; margin-bottom:10px;">

@@ -181,6 +181,8 @@ fun KifafAtelierApp(vm: AtelierViewModel, isDarkTheme: Boolean) {
     val selectedCat by vm.selectedCategoryId.collectAsStateWithLifecycle()
     val cartItems by vm.cartItems.collectAsStateWithLifecycle()
     val cartPayMode by vm.cartPayMode.collectAsStateWithLifecycle()
+    val cartDiscountType by vm.cartDiscountType.collectAsStateWithLifecycle()
+    val cartDiscountInput by vm.cartDiscountInput.collectAsStateWithLifecycle()
     val receiptModalSale by vm.receiptModalSale.collectAsStateWithLifecycle()
 
     val bespokeDraft by vm.bespokeDraft.collectAsStateWithLifecycle()
@@ -497,6 +499,8 @@ fun KifafAtelierApp(vm: AtelierViewModel, isDarkTheme: Boolean) {
                             selectedCategoryId = selectedCat,
                             cartItems = cartItems,
                             cartPayMode = cartPayMode,
+                            cartDiscountType = cartDiscountType,
+                            cartDiscountInput = cartDiscountInput,
                             canManageBills = isAdmin,
                             parseSaleItems = vm::parseSaleItems,
                             onSearchChange = vm::updatePosSearch,
@@ -506,6 +510,7 @@ fun KifafAtelierApp(vm: AtelierViewModel, isDarkTheme: Boolean) {
                             onChangeCartQty = vm::changeCartQty,
                             onClearCart = vm::clearCart,
                             onPayModeChange = vm::setCartPayMode,
+                            onDiscountChange = vm::setCartDiscount,
                             onCheckout = vm::checkoutRetailCart,
                             onOpenAddModel = if (isAdmin) { { vm.openProductEditor(null, defaultCategoryId = "cat_readymade") } } else null,
                             onOpenBarcodeForProduct = { id -> vm.openBarcodePrinter(id) },
@@ -541,6 +546,7 @@ fun KifafAtelierApp(vm: AtelierViewModel, isDarkTheme: Boolean) {
                             onApplyPastCustomer = vm::applyPastCustomer,
                             onApplyPastPiece = vm::applyPastPieceToCurrentDraft,
                             onUpdateMeta = vm::updateBespokeMeta,
+                            onUpdateDiscount = vm::updateBespokeDiscount,
                             onUpdateAbaya = vm::updateAbayaItem,
                             onApplyModel = vm::applyModelToAbaya,
                             onUploadRefPhoto = vm::uploadAbayaRefPhoto,

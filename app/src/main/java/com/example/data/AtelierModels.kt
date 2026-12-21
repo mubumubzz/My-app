@@ -160,6 +160,35 @@ data class RetailCartItem(
     val qty: Int
 )
 
+object DiscountUtils {
+    const val TYPE_PCT = "PCT"
+    const val TYPE_AMT = "AMT"
+
+    fun computeDiscount(rawSubtotal: Double, discountType: String, discountValue: Double): Double {
+        if (rawSubtotal <= 0.0 || discountValue <= 0.0 || discountValue.isNaN()) return 0.0
+        val raw = when (discountType.trim().uppercase()) {
+            TYPE_PCT -> rawSubtotal * (discountValue.coerceIn(0.0, 100.0) / 100.0)
+            TYPE_AMT -> discountValue.coerceIn(0.0, rawSubtotal)
+            else -> 0.0
+        }
+        return kotlin.math.round(raw.coerceIn(0.0, rawSubtotal) * 100.0) / 100.0
+    }
+
+    fun formatValue(value: Double): String {
+        val rounded = kotlin.math.round(value * 100.0) / 100.0
+        return if (rounded % 1.0 == 0.0) rounded.toLong().toString()
+        else java.lang.String.format(java.util.Locale.US, "%.2f", rounded).trimEnd('0').trimEnd('.')
+    }
+
+    fun label(discountType: String, discountValue: Double): String {
+        return if (discountType.equals(TYPE_PCT, ignoreCase = true) && discountValue > 0.0) {
+            "Discount (${formatValue(discountValue)}%)"
+        } else {
+            "Discount"
+        }
+    }
+}
+
 data class CustomerCallRecord(
     val id: String,
     val customerName: String,

@@ -214,6 +214,9 @@ object FullBackupManager {
                                 put("refundAmount", o.refundAmount)
                                 put("refundReason", o.refundReason ?: "")
                                 put("refundedDateIso", o.refundedDateIso ?: "")
+                                put("discountType", o.discountType)
+                                put("discountValue", o.discountValue)
+                                put("discountAmount", o.discountAmount)
                                 put(
                                     "abayas",
                                     JSONArray().apply {
@@ -309,6 +312,9 @@ object FullBackupManager {
                                 put("refundAmount", s.refundAmount)
                                 put("refundReason", s.refundReason ?: "")
                                 put("refundedDateIso", s.refundedDateIso ?: "")
+                                put("discountType", s.discountType)
+                                put("discountValue", s.discountValue)
+                                put("discountAmount", s.discountAmount)
                                 put(
                                     "items",
                                     JSONArray().apply {
@@ -645,7 +651,10 @@ object FullBackupManager {
                             abayasJson = repo.serializeAbayas(abayaList),
                             refundAmount = o.optDouble("refundAmount", 0.0).let { if (it.isNaN()) 0.0 else it },
                             refundReason = refundReason,
-                            refundedDateIso = refundedIso
+                            refundedDateIso = refundedIso,
+                            discountType = o.optString("discountType"),
+                            discountValue = o.optDouble("discountValue", 0.0).let { if (it.isNaN()) 0.0 else it },
+                            discountAmount = o.optDouble("discountAmount", 0.0).let { if (it.isNaN()) 0.0 else it }
                         )
                     )
                 }
@@ -689,7 +698,10 @@ object FullBackupManager {
                             status = o.optString("status").ifBlank { "Paid" },
                             refundAmount = o.optDouble("refundAmount", 0.0).let { if (it.isNaN()) 0.0 else it },
                             refundReason = o.optString("refundReason").takeIf { it.isNotBlank() },
-                            refundedDateIso = o.optString("refundedDateIso").takeIf { it.isNotBlank() }
+                            refundedDateIso = o.optString("refundedDateIso").takeIf { it.isNotBlank() },
+                            discountType = o.optString("discountType"),
+                            discountValue = o.optDouble("discountValue", 0.0).let { if (it.isNaN()) 0.0 else it },
+                            discountAmount = o.optDouble("discountAmount", 0.0).let { if (it.isNaN()) 0.0 else it }
                         )
                     )
                 }

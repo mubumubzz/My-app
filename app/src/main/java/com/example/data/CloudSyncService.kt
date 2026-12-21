@@ -103,6 +103,9 @@ data class CloudRetailSaleDto(
     val refundAmount: Double,
     val refundReason: String?,
     val refundedDateIso: String?,
+    val discountType: String = "",
+    val discountValue: Double = 0.0,
+    val discountAmount: Double = 0.0,
     val items: List<RetailCartItem>
 )
 
@@ -181,6 +184,9 @@ data class CloudOrderDto(
     val refundedDateIso: String? = null,
     val modelsSummary: String = "",
     val createdAtMillis: Long = 0L,
+    val discountType: String = "",
+    val discountValue: Double = 0.0,
+    val discountAmount: Double = 0.0,
     val abayas: List<CloudAbayaDto> = emptyList()
 )
 
@@ -678,6 +684,9 @@ class CloudSyncService {
                                 refundAmount = optDoubleSafe(obj, "refundAmount", existingSale?.refundAmount ?: 0.0),
                                 refundReason = obj.optString("refundReason").ifEmpty { existingSale?.refundReason },
                                 refundedDateIso = obj.optString("refundedDate").ifEmpty { existingSale?.refundedDateIso },
+                                discountType = obj.optString("discountType").ifEmpty { existingSale?.discountType.orEmpty() },
+                                discountValue = optDoubleSafe(obj, "discountValue", existingSale?.discountValue ?: 0.0),
+                                discountAmount = optDoubleSafe(obj, "discountAmount", existingSale?.discountAmount ?: 0.0),
                                 items = parsedItems
                             )
                             continue
@@ -800,6 +809,9 @@ class CloudSyncService {
                             refundedDateIso = obj.optString("refundedDate").ifEmpty { existing?.refundedDateIso },
                             modelsSummary = modelsSummary,
                             createdAtMillis = resolvedCreatedMillis,
+                            discountType = obj.optString("discountType").ifEmpty { existing?.discountType.orEmpty() },
+                            discountValue = optDoubleSafe(obj, "discountValue", existing?.discountValue ?: 0.0),
+                            discountAmount = optDoubleSafe(obj, "discountAmount", existing?.discountAmount ?: 0.0),
                             abayas = parsedAbayas
                         )
                     }

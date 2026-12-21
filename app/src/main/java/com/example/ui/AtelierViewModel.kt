@@ -18,6 +18,7 @@ import com.example.data.CustomerPhoneValidator
 import com.example.data.CustomerProfile
 import com.example.data.CustomerSummary
 import com.example.data.CustomerVipTier
+import com.example.data.DiscountUtils
 import com.example.data.ExpenseEntity
 import com.example.data.OrderCancelRequest
 import com.example.data.OrderEntity
@@ -93,6 +94,8 @@ data class BespokeDraftState(
     val deliveryDate: String = AtelierPrintManager.defaultDueDateIso(10),
     val advancePaidInput: String = "0",
     val advancePaymentMode: String = "Cash",
+    val discountType: String = DiscountUtils.TYPE_AMT,
+    val discountInput: String = "",
     val abayas: List<AbayaCardDraft> = listOf(AbayaCardDraft())
 )
 
@@ -232,6 +235,12 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
 
     private val _cartPayMode = MutableStateFlow("Cash")
     val cartPayMode: StateFlow<String> = _cartPayMode.asStateFlow()
+
+    private val _cartDiscountType = MutableStateFlow(DiscountUtils.TYPE_AMT)
+    val cartDiscountType: StateFlow<String> = _cartDiscountType.asStateFlow()
+
+    private val _cartDiscountInput = MutableStateFlow("")
+    val cartDiscountInput: StateFlow<String> = _cartDiscountInput.asStateFlow()
 
     private val _receiptModalSale = MutableStateFlow<Pair<RetailSaleEntity, List<RetailCartItem>>?>(null)
     val receiptModalSale: StateFlow<Pair<RetailSaleEntity, List<RetailCartItem>>?> = _receiptModalSale.asStateFlow()
@@ -1020,10 +1029,16 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
 
     fun clearCart() {
         _cartItems.value = emptyList()
+        _cartDiscountInput.value = ""
     }
 
     fun setCartPayMode(mode: String) {
         _cartPayMode.value = mode
+    }
+
+    fun setCartDiscount(type: String? = null, input: String? = null) {
+        if (type != null) _cartDiscountType.value = type
+        if (input != null) _cartDiscountInput.value = input
     }
 
     fun checkoutRetailCart() {
@@ -1032,7 +1047,11 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
             emitToast("Add an item to cart first")
             return
         }
-        val gross = kotlin.math.round(items.sumOf { it.price * it.qty } * 100.0) / 100.0
+        val rawGross = kotlin.math.round(items.sumOf { it.price * it.qty } * 100.0) / 100.0
+        val discVal = _cartDiscountInput.value.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
+        val discType = if (discVal > 0.0) _cartDiscountType.value else ""
+        val discAmt = DiscountUtils.computeDiscount(rawGross, discType, discVal)
+        val gross = kotlin.math.round((rawGross - discAmt).coerceAtLeast(0.0) * 100.0) / 100.0
         val subtotal = kotlin.math.round((gross / 1.05) * 100.0) / 100.0
         val vat = kotlin.math.round((gross - subtotal) * 100.0) / 100.0
         val sale = RetailSaleEntity(
@@ -1044,11 +1063,15 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
             itemsJson = repo.serializeCartItems(items),
             subtotal = subtotal,
             vat = vat,
-            grossTotal = gross
+            grossTotal = gross,
+            discountType = if (discAmt > 0.0) discType else "",
+            discountValue = if (discAmt > 0.0) discVal else 0.0,
+            discountAmount = discAmt
         )
         viewModelScope.launch {
             val cloudRes = repo.recordRetailSale(sale, items, shopSettings.value.webhookUrl)
             _cartItems.value = emptyList()
+            _cartDiscountInput.value = ""
             _receiptModalSale.value = sale to items
             if (cloudRes.isSuccess) {
                 emitToast("Sale ${sale.receiptNo} saved & backed up!")
@@ -1235,6 +1258,15 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
                 deliveryDate = deliveryDate ?: d.deliveryDate,
                 advancePaidInput = advancePaidInput ?: d.advancePaidInput,
                 advancePaymentMode = advancePaymentMode ?: d.advancePaymentMode
+            )
+        }
+    }
+
+    fun updateBespokeDiscount(type: String? = null, input: String? = null) {
+        _bespokeDraft.update { d ->
+            d.copy(
+                discountType = type ?: d.discountType,
+                discountInput = input ?: d.discountInput
             )
         }
     }
@@ -1773,7 +1805,11 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
                 }
             }
 
-            val gross = kotlin.math.round(finalizedItems.sumOf { it.price } * 100.0) / 100.0
+            val rawGross = kotlin.math.round(finalizedItems.sumOf { it.price } * 100.0) / 100.0
+            val discVal = draft.discountInput.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
+            val discType = if (discVal > 0.0) draft.discountType else ""
+            val discAmt = DiscountUtils.computeDiscount(rawGross, discType, discVal)
+            val gross = kotlin.math.round((rawGross - discAmt).coerceAtLeast(0.0) * 100.0) / 100.0
             val net = kotlin.math.round((gross / 1.05) * 100.0) / 100.0
             val vat = kotlin.math.round((gross - net) * 100.0) / 100.0
             val adv = draft.advancePaidInput.toDoubleOrNull() ?: 0.0
@@ -1798,7 +1834,10 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
                 status = OrderStatus.IN_CUTTING,
                 dateIso = AtelierPrintManager.currentIsoTimestamp(),
                 createdAtMillis = System.currentTimeMillis(),
-                abayasJson = repo.serializeAbayas(finalizedItems)
+                abayasJson = repo.serializeAbayas(finalizedItems),
+                discountType = if (discAmt > 0.0) discType else "",
+                discountValue = if (discAmt > 0.0) discVal else 0.0,
+                discountAmount = discAmt
             )
 
             OrderAdvancePaymentStore.setMode(context, finalInvoiceNo, draft.advancePaymentMode)

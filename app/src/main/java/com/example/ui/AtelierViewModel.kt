@@ -282,6 +282,12 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
     private val _docPrintOrder = MutableStateFlow<OrderEntity?>(null)
     val docPrintOrder: StateFlow<OrderEntity?> = _docPrintOrder.asStateFlow()
 
+    private val _isSubmittingOrder = MutableStateFlow(false)
+    val isSubmittingOrder: StateFlow<Boolean> = _isSubmittingOrder.asStateFlow()
+
+    private val _showMeasurementErrors = MutableStateFlow(false)
+    val showMeasurementErrors: StateFlow<Boolean> = _showMeasurementErrors.asStateFlow()
+
     private val _docPrintTab = MutableStateFlow(DocPrintTab.ALL)
     val docPrintTab: StateFlow<DocPrintTab> = _docPrintTab.asStateFlow()
 
@@ -1366,6 +1372,7 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
     fun parseSaleItems(sale: RetailSaleEntity): List<RetailCartItem> = repo.parseCartItems(sale.itemsJson)
 
     fun resetBespokeDraft(overrideNextNumber: Int? = null) {
+        _showMeasurementErrors.value = false
         val tailorList = tailors.value
         val ptr = shopSettings.value.tailorPointer
         val firstTailor = if (tailorList.isNotEmpty()) {
@@ -1945,132 +1952,161 @@ class AtelierViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun submitBespokeOrder() {
+        if (!_isSubmittingOrder.compareAndSet(false, true)) return
         val draft = _bespokeDraft.value
         val name = draft.customerName.trim()
         val mobile = draft.mobile.trim()
         if (name.isEmpty()) {
+            _isSubmittingOrder.value = false
             emitToast("Please enter Customer Name")
             return
         }
         val mobileErr = CustomerPhoneValidator.submitError(mobile)
         if (mobileErr != null) {
+            _isSubmittingOrder.value = false
             emitToast(mobileErr)
             return
         }
+        val incompletePieces = draft.abayas.mapIndexedNotNull { idx, card ->
+            val missing = card.item.m.missingCoreMeasurements()
+            if (missing.isNotEmpty()) (idx + 1) to missing else null
+        }
+        if (incompletePieces.isNotEmpty()) {
+            _showMeasurementErrors.value = true
+            _isSubmittingOrder.value = false
+            val (firstPieceNum, firstMissing) = incompletePieces.first()
+            val moreSuffix = if (incompletePieces.size > 1) " (+${incompletePieces.size - 1} more piece(s))" else ""
+            emitToast("Abaya #$firstPieceNum: Complete all 8 measurements (missing: ${firstMissing.joinToString(", ")})$moreSuffix")
+            return
+        }
+        _showMeasurementErrors.value = false
 
         viewModelScope.launch {
-            val context = getApplication<Application>()
-            val finalizedItems = withContext(Dispatchers.Default) {
-                coroutineScope {
-                    draft.abayas.mapIndexed { idx, card ->
-                        async {
-                            val sketchFile = if (card.modelSketchStrokes.isNotEmpty()) {
-                                runCatching {
-                                    SketchAndImageUtils.renderCanvasToFile(
-                                        context = context,
-                                        baseImagePath = card.item.modelSketchPath,
-                                        strokes = card.modelSketchStrokes,
-                                        drawAbayaOutlineGuide = false,
-                                        filename = "order_${draft.invoiceNo}_m_${idx}_${System.currentTimeMillis()}.png"
-                                    )
-                                }.getOrElse { card.item.modelSketchPath }
-                            } else card.item.modelSketchPath
+            try {
+                val context = getApplication<Application>()
+                val finalizedItems = withContext(Dispatchers.Default) {
+                    coroutineScope {
+                        draft.abayas.mapIndexed { idx, card ->
+                            async {
+                                val sketchFile = if (card.modelSketchStrokes.isNotEmpty()) {
+                                    runCatching {
+                                        SketchAndImageUtils.renderCanvasToFile(
+                                            context = context,
+                                            baseImagePath = card.item.modelSketchPath,
+                                            strokes = card.modelSketchStrokes,
+                                            drawAbayaOutlineGuide = false,
+                                            filename = "order_${draft.invoiceNo}_m_${idx}_${System.currentTimeMillis()}.png"
+                                        )
+                                    }.getOrElse { card.item.modelSketchPath }
+                                } else card.item.modelSketchPath
 
-                            val chartFile = if (card.extraChartStrokes.isNotEmpty()) {
-                                runCatching {
-                                    SketchAndImageUtils.renderCanvasToFile(
-                                        context = context,
-                                        baseImagePath = null,
-                                        strokes = card.extraChartStrokes,
-                                        drawAbayaOutlineGuide = true,
-                                        filename = "order_${draft.invoiceNo}_c_${idx}_${System.currentTimeMillis()}.png"
-                                    )
-                                }.getOrElse { card.item.extraChartPath }
-                            } else card.item.extraChartPath
+                                val chartFile = if (card.extraChartStrokes.isNotEmpty()) {
+                                    runCatching {
+                                        SketchAndImageUtils.renderCanvasToFile(
+                                            context = context,
+                                            baseImagePath = null,
+                                            strokes = card.extraChartStrokes,
+                                            drawAbayaOutlineGuide = true,
+                                            filename = "order_${draft.invoiceNo}_c_${idx}_${System.currentTimeMillis()}.png"
+                                        )
+                                    }.getOrElse { card.item.extraChartPath }
+                                } else card.item.extraChartPath
 
-                            val shawlFile = if (card.shawlChartStrokes.isNotEmpty()) {
-                                runCatching {
-                                    SketchAndImageUtils.renderCanvasToFile(
-                                        context = context,
-                                        baseImagePath = null,
-                                        strokes = card.shawlChartStrokes,
-                                        drawAbayaOutlineGuide = false,
-                                        guideType = SketchGuideType.SHAWL_PLAIN,
-                                        filename = "order_${draft.invoiceNo}_sh_${idx}_${System.currentTimeMillis()}.png"
-                                    )
-                                }.getOrElse { card.item.shawlSketchPath }
-                            } else card.item.shawlSketchPath
+                                val shawlFile = if (card.shawlChartStrokes.isNotEmpty()) {
+                                    runCatching {
+                                        SketchAndImageUtils.renderCanvasToFile(
+                                            context = context,
+                                            baseImagePath = null,
+                                            strokes = card.shawlChartStrokes,
+                                            drawAbayaOutlineGuide = false,
+                                            guideType = SketchGuideType.SHAWL_PLAIN,
+                                            filename = "order_${draft.invoiceNo}_sh_${idx}_${System.currentTimeMillis()}.png"
+                                        )
+                                    }.getOrElse { card.item.shawlSketchPath }
+                                } else card.item.shawlSketchPath
 
-                            card.item.copy(
-                                modelSketchPath = sketchFile,
-                                extraChartPath = chartFile,
-                                shawlSketchPath = shawlFile
-                            )
-                        }
-                    }.awaitAll()
+                                card.item.copy(
+                                    modelSketchPath = sketchFile,
+                                    extraChartPath = chartFile,
+                                    shawlSketchPath = shawlFile
+                                )
+                            }
+                        }.awaitAll()
+                    }
                 }
-            }
 
-            val rawGross = kotlin.math.round(finalizedItems.sumOf { it.price } * 100.0) / 100.0
-            val discVal = draft.discountInput.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
-            val discType = if (discVal > 0.0) draft.discountType else ""
-            val discAmt = DiscountUtils.computeDiscount(rawGross, discType, discVal)
-            val gross = kotlin.math.round((rawGross - discAmt).coerceAtLeast(0.0) * 100.0) / 100.0
-            val net = kotlin.math.round((gross / 1.05) * 100.0) / 100.0
-            val vat = kotlin.math.round((gross - net) * 100.0) / 100.0
-            val adv = draft.advancePaidInput.toDoubleOrNull() ?: 0.0
-            val bal = kotlin.math.round((gross - adv).coerceAtLeast(0.0) * 100.0) / 100.0
+                val rawGross = kotlin.math.round(finalizedItems.sumOf { it.price } * 100.0) / 100.0
+                val discVal = draft.discountInput.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
+                val discType = if (discVal > 0.0) draft.discountType else ""
+                val discAmt = DiscountUtils.computeDiscount(rawGross, discType, discVal)
+                val gross = kotlin.math.round((rawGross - discAmt).coerceAtLeast(0.0) * 100.0) / 100.0
+                val net = kotlin.math.round((gross / 1.05) * 100.0) / 100.0
+                val vat = kotlin.math.round((gross - net) * 100.0) / 100.0
+                val adv = draft.advancePaidInput.toDoubleOrNull() ?: 0.0
+                val bal = kotlin.math.round((gross - adv).coerceAtLeast(0.0) * 100.0) / 100.0
 
-            val requestedNum = DueDateUtils.extractBillSeqNumber(draft.invoiceNo).takeIf { it > 0 }
-                ?: shopSettings.value.nextOrderNumber
-            val finalOrderNum = computeNextOrderNumber(requestedNum, orders.value)
-            val finalInvoiceNo = DueDateUtils.formatFfInvoiceNo(finalOrderNum)
+                val requestedNum = DueDateUtils.extractBillSeqNumber(draft.invoiceNo).takeIf { it > 0 }
+                    ?: shopSettings.value.nextOrderNumber
+                val finalOrderNum = computeNextOrderNumber(requestedNum, orders.value)
+                val finalInvoiceNo = DueDateUtils.formatFfInvoiceNo(finalOrderNum)
 
-            val order = OrderEntity(
-                invoiceNo = finalInvoiceNo,
-                customerName = name,
-                mobile = mobile,
-                staff = draft.staffName.ifBlank { activeStaff.value?.name ?: "Staff" },
-                deliveryDate = draft.deliveryDate,
-                netTotal = net,
-                vat = vat,
-                grossTotal = gross,
-                advancePaid = adv,
-                balanceDue = bal,
-                status = OrderStatus.IN_CUTTING,
-                dateIso = AtelierPrintManager.currentIsoTimestamp(),
-                createdAtMillis = System.currentTimeMillis(),
-                abayasJson = repo.serializeAbayas(finalizedItems),
-                discountType = if (discAmt > 0.0) discType else "",
-                discountValue = if (discAmt > 0.0) discVal else 0.0,
-                discountAmount = discAmt
-            )
+                val order = OrderEntity(
+                    invoiceNo = finalInvoiceNo,
+                    customerName = name,
+                    mobile = mobile,
+                    staff = draft.staffName.ifBlank { activeStaff.value?.name ?: "Staff" },
+                    deliveryDate = draft.deliveryDate,
+                    netTotal = net,
+                    vat = vat,
+                    grossTotal = gross,
+                    advancePaid = adv,
+                    balanceDue = bal,
+                    status = OrderStatus.IN_CUTTING,
+                    dateIso = AtelierPrintManager.currentIsoTimestamp(),
+                    createdAtMillis = System.currentTimeMillis(),
+                    abayasJson = repo.serializeAbayas(finalizedItems),
+                    discountType = if (discAmt > 0.0) discType else "",
+                    discountValue = if (discAmt > 0.0) discVal else 0.0,
+                    discountAmount = discAmt
+                )
 
-            OrderAdvancePaymentStore.setMode(context, finalInvoiceNo, draft.advancePaymentMode)
+                OrderAdvancePaymentStore.setMode(context, finalInvoiceNo, draft.advancePaymentMode)
 
-            val tailorCount = tailors.value.size.coerceAtLeast(1)
-            val nextPtr = (shopSettings.value.tailorPointer + finalizedItems.size) % tailorCount
-            val nextOrderNumToSave = (finalOrderNum + 1).coerceAtLeast(1)
-            val cloudRes = repo.saveBespokeOrder(
-                order = order,
-                abayas = finalizedItems,
-                nextTailorPointer = nextPtr,
-                webhookUrl = shopSettings.value.webhookUrl,
-                nextOrderNumber = nextOrderNumToSave
-            )
+                val tailorCount = tailors.value.size.coerceAtLeast(1)
+                val nextPtr = (shopSettings.value.tailorPointer + finalizedItems.size) % tailorCount
+                val nextOrderNumToSave = (finalOrderNum + 1).coerceAtLeast(1)
+                val webhookUrl = shopSettings.value.webhookUrl
 
-            _ordersSearchQuery.value = ""
-            _ordersStatusFilter.value = "all"
-            BackgroundAlertEngine.markKotNotified(context, listOf(order.invoiceNo))
-            SoundAlertHelper.playKotBell()
-            _kotBanner.value = KotBannerState(order.invoiceNo, order.customerName, finalizedItems.size)
-            resetBespokeDraft(overrideNextNumber = nextOrderNumToSave)
-            _docPrintTab.value = DocPrintTab.ALL
-            _docPrintOrder.value = order
-            if (cloudRes.isSuccess) {
-                emitToast("Order #${order.invoiceNo} saved & synced to Cloud!")
-            } else {
-                emitToast("Order #${order.invoiceNo} saved locally (sync when online)")
+                // Save locally FIRST so the order confirms & opens the print modal instantly
+                repo.saveBespokeOrderLocal(
+                    order = order,
+                    nextTailorPointer = nextPtr,
+                    nextOrderNumber = nextOrderNumToSave
+                )
+
+                _ordersSearchQuery.value = ""
+                _ordersStatusFilter.value = "all"
+                BackgroundAlertEngine.markKotNotified(context, listOf(order.invoiceNo))
+                SoundAlertHelper.playKotBell()
+                _kotBanner.value = KotBannerState(order.invoiceNo, order.customerName, finalizedItems.size)
+                resetBespokeDraft(overrideNextNumber = nextOrderNumToSave)
+                _docPrintTab.value = DocPrintTab.ALL
+                _docPrintOrder.value = order
+                emitToast("Order #${order.invoiceNo} saved! Syncing to Cloud...")
+
+                // Push to Google Sheets in background without blocking the UI
+                viewModelScope.launch(Dispatchers.IO) {
+                    val cloudRes = repo.pushBespokeOrderToCloud(
+                        order = order,
+                        abayas = finalizedItems,
+                        webhookUrl = webhookUrl
+                    )
+                    if (cloudRes.isFailure) {
+                        emitToast("Order #${order.invoiceNo} saved locally (will sync when online)")
+                    }
+                }
+            } finally {
+                _isSubmittingOrder.value = false
             }
         }
     }

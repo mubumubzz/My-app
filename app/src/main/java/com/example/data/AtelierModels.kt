@@ -77,6 +77,17 @@ data class UaeMeasurements(
         return if (clean.isBlank()) "9." else if (clean.startsWith("9.")) clean else "9. $clean"
     }
 
+    fun missingCoreMeasurements(): List<String> = buildList {
+        if (length.trim().isEmpty()) add("1. Full Length")
+        if (sleeve.trim().isEmpty()) add("2. Sleeve Length")
+        if (armhole.trim().isEmpty()) add("3. Regal")
+        if (sleeveEnd.trim().isEmpty()) add("4. Sleeve Opening")
+        if (chest.trim().isEmpty()) add("5. Chest")
+        if (hip.trim().isEmpty()) add("6. Hip")
+        if (tapClose.trim().isEmpty()) add("7. Bottom")
+        if (neckShoulder.trim().isEmpty()) add("8. Neck")
+    }
+
     fun hasPantMeasurements(): Boolean =
         pantLength.isNotBlank() || pantWaist.isNotBlank() || pantHip.isNotBlank() || pantBottom.isNotBlank()
 

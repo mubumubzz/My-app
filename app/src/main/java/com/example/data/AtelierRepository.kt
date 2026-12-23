@@ -799,13 +799,11 @@ class AtelierRepository(
         )
     }
 
-    suspend fun saveBespokeOrder(
+    suspend fun saveBespokeOrderLocal(
         order: OrderEntity,
-        abayas: List<BespokeAbayaItem>,
         nextTailorPointer: Int,
-        webhookUrl: String,
         nextOrderNumber: Int? = null
-    ): Result<Unit> = withContext(Dispatchers.IO) {
+    ) = withContext(Dispatchers.IO) {
         val currentSettings = dao.getShopSettings() ?: ShopSettingsEntity()
         dao.upsertShopSettings(
             currentSettings.copy(
@@ -816,7 +814,25 @@ class AtelierRepository(
         dao.deleteDeletedBillById(order.invoiceNo)
         ResurrectedBillStore.markCreated(context, order.invoiceNo, order.createdAtMillis)
         dao.upsertOrder(order)
+    }
+
+    suspend fun pushBespokeOrderToCloud(
+        order: OrderEntity,
+        abayas: List<BespokeAbayaItem>,
+        webhookUrl: String
+    ): Result<Unit> = withContext(Dispatchers.IO) {
         cloudSync.pushPayloadDetailed(webhookUrl, buildBespokeOrderPayload(order, abayas))
+    }
+
+    suspend fun saveBespokeOrder(
+        order: OrderEntity,
+        abayas: List<BespokeAbayaItem>,
+        nextTailorPointer: Int,
+        webhookUrl: String,
+        nextOrderNumber: Int? = null
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        saveBespokeOrderLocal(order, nextTailorPointer, nextOrderNumber)
+        pushBespokeOrderToCloud(order, abayas, webhookUrl)
     }
 
     suspend fun updateOrderStatus(order: OrderEntity, newStatus: String, webhookUrl: String) = withContext(Dispatchers.IO) {
@@ -1319,6 +1335,37 @@ class AtelierRepository(
                     if (newOrder.status == OrderStatus.IN_CUTTING || newOrder.status == OrderStatus.IN_STITCHING) {
                         newActiveOrders.add(newOrder)
                     }
+                } else if (c.createdAtMillis > 0L && ex.createdAtMillis > 0L && c.createdAtMillis > ex.createdAtMillis + 2_000L) {
+                    // Brand-new recreated order from cloud reusing same invoice #: replace cleanly (never keep old Refunded/Delivered!)
+                    val items = materializeCloudAbayas(c)
+                    val freshOrder = OrderEntity(
+                        invoiceNo = c.invoiceNo,
+                        customerName = c.customerName,
+                        mobile = c.mobile,
+                        staff = c.staff,
+                        deliveryDate = c.deliveryDate,
+                        netTotal = c.netTotal,
+                        vat = c.vat,
+                        grossTotal = c.grossTotal,
+                        advancePaid = c.advancePaid,
+                        balanceDue = c.balanceDue,
+                        status = c.status,
+                        dateIso = c.dateIso.ifEmpty { "2026-01-01T00:00:00" },
+                        createdAtMillis = c.createdAtMillis,
+                        deliveredDateIso = c.deliveredDateIso,
+                        deliveredPaymentMethod = c.deliveredPaymentMethod,
+                        abayasJson = serializeAbayas(items),
+                        refundAmount = c.refundAmount,
+                        refundReason = c.refundReason,
+                        refundedDateIso = c.refundedDateIso,
+                        discountType = c.discountType,
+                        discountValue = c.discountValue,
+                        discountAmount = c.discountAmount
+                    )
+                    existingOrders[key] = freshOrder
+                    ordersToUpsert.add(freshOrder)
+                } else if (c.createdAtMillis > 0L && ex.createdAtMillis > c.createdAtMillis + 2_000L) {
+                    // Local order is strictly newer than the older cloud row (reused invoice #): keep local untouched
                 } else {
                     val useCloudStatus = statusRank(c.status) > statusRank(ex.status)
                     val mergedStatus = if (useCloudStatus) c.status else ex.status
@@ -1474,7 +1521,12 @@ class AtelierRepository(
                             it.shawlSketchB64.isNotBlank()
                     } == true
 
-                    if (cloudOrder == null || (localHasAnyImages && !cloudHasAnyImages)) {
+                    val localIsNewerOrder = cloudOrder != null &&
+                        localOrder.createdAtMillis > 0L &&
+                        cloudOrder.createdAtMillis > 0L &&
+                        localOrder.createdAtMillis > cloudOrder.createdAtMillis + 2_000L
+
+                    if (cloudOrder == null || localIsNewerOrder || (localHasAnyImages && !cloudHasAnyImages)) {
                         val pushRes = cloudSync.pushPayloadDetailed(
                             webhookUrl,
                             buildBespokeOrderPayload(localOrder, localAbayas)

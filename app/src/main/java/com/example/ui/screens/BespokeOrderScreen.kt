@@ -63,12 +63,14 @@ import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.material.icons.filled.ZoomOut
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -208,7 +210,9 @@ fun BespokeOrderScreen(
     onRemoveAbaya: (Int) -> Unit,
     onOpenCopySizes: (Int) -> Unit,
     onResetDraft: () -> Unit,
-    onSubmitOrder: () -> Unit
+    onSubmitOrder: () -> Unit,
+    isSubmitting: Boolean = false,
+    showMeasurementErrors: Boolean = false
 ) {
     val kc = LocalKifafColors.current
     var lookupTerm by remember { mutableStateOf("") }
@@ -562,7 +566,8 @@ fun BespokeOrderScreen(
                 onUndoShawlStroke = { onUndoShawlStroke(idx) },
                 onClearShawlStrokes = { onClearShawlStrokes(idx) },
                 onCopySizes = { onOpenCopySizes(idx) },
-                onRemove = { onRemoveAbaya(idx) }
+                onRemove = { onRemoveAbaya(idx) },
+                showMeasurementErrors = showMeasurementErrors
             )
         }
 
@@ -706,8 +711,55 @@ fun BespokeOrderScreen(
                     }
                 }
 
+                val incompletePieces = draft.abayas.mapIndexedNotNull { idx, card ->
+                    val missing = card.item.m.missingCoreMeasurements()
+                    if (missing.isNotEmpty()) (idx + 1) to missing else null
+                }
+                if (showMeasurementErrors && incompletePieces.isNotEmpty()) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = kc.crimson.copy(alpha = 0.12f),
+                        border = BorderStroke(1.2.dp, kc.crimson),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("bespoke_submit_measurement_error")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Warning,
+                                    contentDescription = "Missing measurements",
+                                    tint = kc.crimson,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = "Complete all 8 measurements before saving",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Black,
+                                    color = kc.crimson
+                                )
+                            }
+                            incompletePieces.forEach { (pieceNum, missing) ->
+                                Text(
+                                    text = "• Abaya #$pieceNum missing: ${missing.joinToString(", ")}",
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = kc.crimson
+                                )
+                            }
+                        }
+                    }
+                }
+
                 Button(
                     onClick = onSubmitOrder,
+                    enabled = !isSubmitting,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(50.dp)
@@ -715,9 +767,19 @@ fun BespokeOrderScreen(
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = EmeraldSuccess, contentColor = PureWhite)
                 ) {
-                    Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(20.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Save & Confirm Order (Notify KOT & Print)", fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
+                    if (isSubmitting) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            color = PureWhite,
+                            strokeWidth = 2.dp
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Saving Order...", fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
+                    } else {
+                        Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(20.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Save & Confirm Order (Notify KOT & Print)", fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
+                    }
                 }
             }
         }
@@ -799,7 +861,8 @@ private fun BespokeAbayaCard(
     onUndoShawlStroke: () -> Unit,
     onClearShawlStrokes: () -> Unit,
     onCopySizes: () -> Unit,
-    onRemove: () -> Unit
+    onRemove: () -> Unit,
+    showMeasurementErrors: Boolean = false
 ) {
     val context = LocalContext.current
     val kc = LocalKifafColors.current
@@ -1060,10 +1123,12 @@ private fun BespokeAbayaCard(
             }
 
             // 9 UAE Measurements Grid (Exact 1-9 Sequence + Editable #9 + Pant + Extra Measurements)
+            val missingCore = ab.m.missingCoreMeasurements()
+            val showCardMeasureError = showMeasurementErrors && missingCore.isNotEmpty()
             Surface(
                 shape = RoundedCornerShape(10.dp),
-                color = kc.subtleBg,
-                border = BorderStroke(1.dp, kc.sandBorder)
+                color = if (showCardMeasureError) kc.crimson.copy(alpha = 0.06f) else kc.subtleBg,
+                border = BorderStroke(if (showCardMeasureError) 1.5.dp else 1.dp, if (showCardMeasureError) kc.crimson else kc.sandBorder)
             ) {
                 Column(
                     modifier = Modifier.padding(10.dp),
@@ -1073,21 +1138,50 @@ private fun BespokeAbayaCard(
                         "9 MEASUREMENTS (1. Full Length • 2. Sleeve Length • 3. Regal • 4. Sleeve Opening • 5. Chest • 6. Hip • 7. Bottom • 8. Neck • 9. Editable)",
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Black,
-                        color = kc.blue
+                        color = if (showCardMeasureError) kc.crimson else kc.blue
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        MeasureField("1. Full Length", ab.m.length, Modifier.weight(1f)) { v -> onUpdate { it.copy(m = it.m.copy(length = v)) } }
-                        MeasureField("2. Sleeve Length", ab.m.sleeve, Modifier.weight(1f)) { v -> onUpdate { it.copy(m = it.m.copy(sleeve = v)) } }
-                        MeasureField("3. Regal", ab.m.armhole, Modifier.weight(1f)) { v -> onUpdate { it.copy(m = it.m.copy(armhole = v)) } }
+                    if (showCardMeasureError) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = kc.crimson.copy(alpha = 0.12f),
+                            border = BorderStroke(1.dp, kc.crimson),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("measurement_error_banner_${index}")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Warning,
+                                    contentDescription = "Missing measurements",
+                                    tint = kc.crimson,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = "Complete all 8 measurements (missing: ${missingCore.joinToString(", ")})",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = kc.crimson
+                                )
+                            }
+                        }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        MeasureField("4. Sleeve Opening", ab.m.sleeveEnd, Modifier.weight(1f)) { v -> onUpdate { it.copy(m = it.m.copy(sleeveEnd = v)) } }
-                        MeasureField("5. Chest", ab.m.chest, Modifier.weight(1f)) { v -> onUpdate { it.copy(m = it.m.copy(chest = v)) } }
-                        MeasureField("6. Hip", ab.m.hip, Modifier.weight(1f)) { v -> onUpdate { it.copy(m = it.m.copy(hip = v)) } }
+                        MeasureField("1. Full Length", ab.m.length, Modifier.weight(1f), isError = showMeasurementErrors && ab.m.length.trim().isEmpty(), testTag = "measure_1_length_${index}") { v -> onUpdate { it.copy(m = it.m.copy(length = v)) } }
+                        MeasureField("2. Sleeve Length", ab.m.sleeve, Modifier.weight(1f), isError = showMeasurementErrors && ab.m.sleeve.trim().isEmpty(), testTag = "measure_2_sleeve_${index}") { v -> onUpdate { it.copy(m = it.m.copy(sleeve = v)) } }
+                        MeasureField("3. Regal", ab.m.armhole, Modifier.weight(1f), isError = showMeasurementErrors && ab.m.armhole.trim().isEmpty(), testTag = "measure_3_armhole_${index}") { v -> onUpdate { it.copy(m = it.m.copy(armhole = v)) } }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        MeasureField("7. Bottom", ab.m.tapClose, Modifier.weight(1f), keyboardType = KeyboardType.Text) { v -> onUpdate { it.copy(m = it.m.copy(tapClose = v)) } }
-                        MeasureField("8. Neck", ab.m.neckShoulder, Modifier.weight(1f)) { v -> onUpdate { it.copy(m = it.m.copy(neckShoulder = v)) } }
+                        MeasureField("4. Sleeve Opening", ab.m.sleeveEnd, Modifier.weight(1f), isError = showMeasurementErrors && ab.m.sleeveEnd.trim().isEmpty(), testTag = "measure_4_sleeve_end_${index}") { v -> onUpdate { it.copy(m = it.m.copy(sleeveEnd = v)) } }
+                        MeasureField("5. Chest", ab.m.chest, Modifier.weight(1f), isError = showMeasurementErrors && ab.m.chest.trim().isEmpty(), testTag = "measure_5_chest_${index}") { v -> onUpdate { it.copy(m = it.m.copy(chest = v)) } }
+                        MeasureField("6. Hip", ab.m.hip, Modifier.weight(1f), isError = showMeasurementErrors && ab.m.hip.trim().isEmpty(), testTag = "measure_6_hip_${index}") { v -> onUpdate { it.copy(m = it.m.copy(hip = v)) } }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        MeasureField("7. Bottom", ab.m.tapClose, Modifier.weight(1f), keyboardType = KeyboardType.Text, isError = showMeasurementErrors && ab.m.tapClose.trim().isEmpty(), testTag = "measure_7_bottom_${index}") { v -> onUpdate { it.copy(m = it.m.copy(tapClose = v)) } }
+                        MeasureField("8. Neck", ab.m.neckShoulder, Modifier.weight(1f), isError = showMeasurementErrors && ab.m.neckShoulder.trim().isEmpty(), testTag = "measure_8_neck_${index}") { v -> onUpdate { it.copy(m = it.m.copy(neckShoulder = v)) } }
                         OutlinedTextField(
                             value = ab.m.customBox,
                             onValueChange = { v -> onUpdate { it.copy(m = it.m.copy(customBox = v)) } },
@@ -2169,6 +2263,8 @@ private fun MeasureField(
     value: String,
     modifier: Modifier = Modifier,
     keyboardType: KeyboardType = KeyboardType.Decimal,
+    isError: Boolean = false,
+    testTag: String? = null,
     onChange: (String) -> Unit
 ) {
     OutlinedTextField(
@@ -2176,8 +2272,9 @@ private fun MeasureField(
         onValueChange = onChange,
         label = { Text(label, fontSize = 9.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         singleLine = true,
+        isError = isError,
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
-        modifier = modifier
+        modifier = if (testTag != null) modifier.testTag(testTag) else modifier
     )
 }
 

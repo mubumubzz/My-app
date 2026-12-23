@@ -1642,6 +1642,75 @@
   let pinCashBoxRenderKey = '';
   let editingNinthMap = {};
   let pantOpenMap = {};
+  let bespokeShowMeasurementErrors = false;
+  const CORE_8_MEASUREMENTS = [
+    ['length', '1. Full Length'],
+    ['sleeve', '2. Sleeve Length'],
+    ['armhole', '3. Regal'],
+    ['sleeveEnd', '4. Sleeve Opening'],
+    ['chest', '5. Chest'],
+    ['hip', '6. Hip'],
+    ['tapClose', '7. Bottom'],
+    ['neckShoulder', '8. Neck']
+  ];
+  function getMissingCoreMeasurements(ab) {
+    if (!ab) return CORE_8_MEASUREMENTS.map(([, lbl]) => lbl);
+    return CORE_8_MEASUREMENTS
+      .filter(([k]) => !String(ab[k] ?? '').trim())
+      .map(([, lbl]) => lbl);
+  }
+  function getIncompleteBespokePieces() {
+    return bespokeDraft.abayas
+      .map((a, i) => {
+        const missing = getMissingCoreMeasurements(a);
+        const firstKey = CORE_8_MEASUREMENTS.find(([k]) => !String((a && a[k]) ?? '').trim())?.[0] || '';
+        return { idx: i, missing, firstKey };
+      })
+      .filter(x => x.missing.length > 0);
+  }
+  function refreshMeasurementErrorUI(idx) {
+    if (!bespokeShowMeasurementErrors) return;
+    const ab = bespokeDraft.abayas[idx];
+    if (ab) {
+      CORE_8_MEASUREMENTS.forEach(([k]) => {
+        const inp = document.getElementById(`measure-${idx}-${k}`);
+        if (!inp) return;
+        const blank = !String(ab[k] ?? '').trim();
+        inp.style.border = blank ? '1.8px solid var(--crimson)' : '';
+        inp.style.background = blank ? 'rgba(220,38,38,0.06)' : '';
+      });
+      const cardMissing = getMissingCoreMeasurements(ab);
+      const cardBox = document.getElementById(`measure-card-box-${idx}`);
+      const cardTitle = document.getElementById(`measure-card-title-${idx}`);
+      const cardErr = document.getElementById(`measure-card-err-${idx}`);
+      if (cardBox) {
+        cardBox.style.border = cardMissing.length ? '1.5px solid var(--crimson)' : '1px solid var(--sand)';
+        cardBox.style.background = cardMissing.length ? 'rgba(220,38,38,0.05)' : 'var(--ivory)';
+      }
+      if (cardTitle) cardTitle.style.color = cardMissing.length ? 'var(--crimson-text)' : 'var(--blue-text)';
+      if (cardErr) {
+        if (cardMissing.length) {
+          cardErr.style.display = 'block';
+          cardErr.textContent = `⚠ Complete all 8 measurements (missing: ${cardMissing.join(', ')})`;
+        } else {
+          cardErr.style.display = 'none';
+          cardErr.textContent = '';
+        }
+      }
+    }
+    const banner = document.getElementById('bespoke-measure-err-banner');
+    if (banner) {
+      const incomplete = getIncompleteBespokePieces();
+      if (incomplete.length) {
+        banner.style.display = 'flex';
+        banner.innerHTML = `<div style="font-size:12px;font-weight:900;color:var(--crimson-text);">⚠ Complete all 8 measurements before saving</div>` +
+          incomplete.map(x => `<div style="font-size:11px;font-weight:700;color:var(--crimson-text);">• Abaya #${x.idx + 1} missing: ${esc(x.missing.join(', '))}</div>`).join('');
+      } else {
+        banner.style.display = 'none';
+        banner.innerHTML = '';
+      }
+    }
+  }
 
   // UI Session State
   let posSearch = '';
@@ -4573,9 +4642,14 @@
       const cloudExpenseKeys = new Set();
       const cloudDeletedExpenseKeys = new Set();
       const prevOrderKeys = new Set(db.orders.map(o => normalizeBillKey(o.invoiceNo)).filter(Boolean));
-      const ordersMap = new Map(db.orders.map(o => [normalizeBillKey(o.invoiceNo), o]));
-      const salesMap = new Map(db.retailSales.map(s => [normalizeBillKey(s.receiptNo), s]));
-      const expMap = new Map(db.expenses.map(e => [normalizeBillKey(e.id), e]));
+      const localOrdersMap = new Map(db.orders.map(o => [normalizeBillKey(o.invoiceNo), o]));
+      const localSalesMap = new Map(db.retailSales.map(s => [normalizeBillKey(s.receiptNo), s]));
+      const localExpMap = new Map(db.expenses.map(e => [normalizeBillKey(e.id), e]));
+      // Fold cloud event history into FRESH empty maps so old ORDER_REFUNDED/DELIVERY_SETTLED/STATUS_UPDATE
+      // events from previously deleted orders NEVER corrupt brand-new local orders reusing the same bill #.
+      const ordersMap = new Map();
+      const salesMap = new Map();
+      const expMap = new Map();
       const intercomMap = new Map((db.intercomCalls || []).map(c => [String(c.id), c]));
       const callLogsMap = new Map((db.callLogs || []).map(c => [String(c.id || ((c.calledAtMillis || 0) + '_' + c.mobile)), c]));
       const accessLogsMap = new Map((db.appAccessLogs || []).map(a => [String(a.id || ('open_' + a.openedAtMillis)), a]));
@@ -4796,25 +4870,14 @@
           if (billType === 'POS' || (!billType && key.startsWith('POS-'))) {
             cloudDeletedSaleKeys.add(key);
             cloudSaleKeys.delete(key);
-            deletedSet.add(key);
             salesMap.delete(key);
           } else if (billType === 'EXPENSE' || (!billType && key.startsWith('EXP_'))) {
             cloudDeletedExpenseKeys.add(key);
             cloudExpenseKeys.delete(key);
-            deletedSet.add(key);
             expMap.delete(key);
           } else {
-            const exOrd = ordersMap.get(key);
-            const localTs = Math.max(Number(exOrd?.createdAtMillis) || 0, Number(resurrectedMap[key]) || 0);
-            if (exOrd && !pendingLocalDelKeys.has(key) && localTs > remoteDelTs && (remoteDelTs > 0 || (Date.now() - localTs) < 3600000)) {
-              continue;
-            }
             cloudDeletedOrderTs.set(key, Math.max(cloudDeletedOrderTs.get(key) || 0, remoteDelTs));
             cloudOrderKeys.delete(key);
-            deletedSet.add(key);
-            if (remoteDelTs > 0) {
-              deletedTimeMap[key] = Math.max(Number(deletedTimeMap[key]) || 0, remoteDelTs);
-            }
             ordersMap.delete(key);
           }
           continue;
@@ -4955,11 +5018,9 @@
         if (cloudDeletedOrderTs.has(key) && latestCloudDelTs > 0 && cloudCreatedMs > 0 && cloudCreatedMs < latestCloudDelTs) {
           continue;
         }
-        // Cloud event proves order exists after any previous cloud delete -> clear any stale/poisoned local deletedBillTimes
+        // Cloud event proves order exists after any previous cloud delete
         cloudDeletedOrderTs.delete(key);
         cloudOrderKeys.add(key);
-        deletedSet.delete(key);
-        delete deletedTimeMap[key];
         if (cloudCreatedMs > 0) resurrectedMap[key] = Math.max(Number(resurrectedMap[key]) || 0, cloudCreatedMs);
         const existing = ordersMap.get(key);
         const grossRaw = obj.grossTotal !== undefined ? Number(obj.grossTotal) : (obj.totalAmount !== undefined ? Number(obj.totalAmount) : NaN);
@@ -5085,12 +5146,129 @@
         });
       }
 
+      // Merge isolated cloud ground-truth maps with local maps safely
+      const mergedOrdersMap = new Map();
+      const newerLocalOrderKeys = new Set();
+      for (const [k, localOrd] of localOrdersMap.entries()) {
+        if (!k || pendingLocalDelKeys.has(k)) continue;
+        const localTs = Math.max(Number(localOrd.createdAtMillis) || 0, Number(resurrectedMap[k]) || 0);
+        if (cloudDeletedOrderTs.has(k)) {
+          const remoteDelTs = cloudDeletedOrderTs.get(k) || 0;
+          if (localTs > remoteDelTs && (remoteDelTs > 0 || (Date.now() - localTs) < 3600000)) {
+            mergedOrdersMap.set(k, localOrd);
+            newerLocalOrderKeys.add(k);
+          } else {
+            deletedSet.add(k);
+            if (remoteDelTs > 0) deletedTimeMap[k] = Math.max(Number(deletedTimeMap[k]) || 0, remoteDelTs);
+          }
+          continue;
+        }
+        mergedOrdersMap.set(k, localOrd);
+      }
+      for (const [k, cloudOrd] of ordersMap.entries()) {
+        if (!k || pendingLocalDelKeys.has(k)) continue;
+        deletedSet.delete(k);
+        delete deletedTimeMap[k];
+        const localOrd = mergedOrdersMap.get(k);
+        if (!localOrd) {
+          mergedOrdersMap.set(k, cloudOrd);
+          continue;
+        }
+        const localTs = Number(localOrd.createdAtMillis) || 0;
+        const cloudTs = Number(cloudOrd.createdAtMillis) || 0;
+        if (cloudTs > localTs + 2000) {
+          // Brand-new recreated order from cloud on same invoice #: replace cleanly (never inherit old Refunded/Delivered!)
+          mergedOrdersMap.set(k, cloudOrd);
+          continue;
+        }
+        if (localTs > cloudTs + 2000) {
+          // Local order is strictly newer than the older cloud row (reused invoice #): keep local and push it!
+          newerLocalOrderKeys.add(k);
+          continue;
+        }
+        const useCloudStatus = statusRank(cloudOrd.status) >= statusRank(localOrd.status);
+        const finalStatus = useCloudStatus ? cloudOrd.status : localOrd.status;
+        const finalGross = Number(cloudOrd.grossTotal || localOrd.grossTotal || 0);
+        const mergedAbayas = (Array.isArray(cloudOrd.abayas) && cloudOrd.abayas.length ? cloudOrd.abayas : (localOrd.abayas || [])).map((ab, idx) => {
+          const exAb = localOrd.abayas?.[idx] || {};
+          return {
+            ...exAb,
+            ...ab,
+            sheilaWidth: ab.sheilaWidth || exAb.sheilaWidth || '24"',
+            drawingNotes: ab.drawingNotes || exAb.drawingNotes || '',
+            workTags: Array.isArray(ab.workTags) && ab.workTags.length ? ab.workTags : (Array.isArray(exAb.workTags) ? exAb.workTags : []),
+            photoDataUri: ab.photoDataUri || exAb.photoDataUri || '',
+            workPhotoDataUri: ab.workPhotoDataUri || exAb.workPhotoDataUri || '',
+            additionalPhotosDataUris: (Array.isArray(ab.additionalPhotosDataUris) && ab.additionalPhotosDataUris.length) ? ab.additionalPhotosDataUris : (Array.isArray(exAb.additionalPhotosDataUris) ? exAb.additionalPhotosDataUris : []),
+            modelFlatDataUri: ab.modelFlatDataUri || exAb.modelFlatDataUri || '',
+            extraFlatDataUri: ab.extraFlatDataUri || exAb.extraFlatDataUri || '',
+            shawlFlatDataUri: ab.shawlFlatDataUri || exAb.shawlFlatDataUri || '',
+            modelCloudDataUri: exAb.modelCloudDataUri || '',
+            extraCloudDataUri: exAb.extraCloudDataUri || '',
+            shawlCloudDataUri: exAb.shawlCloudDataUri || '',
+            sketchBaseDataUri: exAb.sketchBaseDataUri || '',
+            modelPenDataUri: exAb.modelPenDataUri || '',
+            extraPenDataUri: exAb.extraPenDataUri || '',
+            shawlPenDataUri: exAb.shawlPenDataUri || ''
+          };
+        });
+        mergedOrdersMap.set(k, {
+          ...localOrd,
+          ...cloudOrd,
+          id: localOrd.id || cloudOrd.id,
+          createdAtMillis: Math.max(localTs, cloudTs),
+          status: finalStatus,
+          advancePaid: finalStatus === 'Delivered' ? finalGross : (isOrderClosedOut(finalStatus) ? 0 : Math.max(Number(cloudOrd.advancePaid) || 0, Number(localOrd.advancePaid) || 0)),
+          balanceDue: (finalStatus === 'Delivered' || isOrderClosedOut(finalStatus)) ? 0 : (useCloudStatus ? cloudOrd.balanceDue : localOrd.balanceDue),
+          refundAmount: isOrderClosedOut(finalStatus) ? (Number(cloudOrd.refundAmount) || Number(localOrd.refundAmount) || 0) : 0,
+          refundReason: isOrderClosedOut(finalStatus) ? (cloudOrd.refundReason || localOrd.refundReason || '') : '',
+          refundedDateIso: isOrderClosedOut(finalStatus) ? (cloudOrd.refundedDateIso || localOrd.refundedDateIso || '') : '',
+          abayas: mergedAbayas
+        });
+      }
+
+      const mergedSalesMap = new Map();
+      for (const [k, localSale] of localSalesMap.entries()) {
+        if (!k || pendingLocalDelKeys.has(k)) continue;
+        if (cloudDeletedSaleKeys.has(k)) { deletedSet.add(k); continue; }
+        mergedSalesMap.set(k, localSale);
+      }
+      for (const [k, cloudSale] of salesMap.entries()) {
+        if (!k || pendingLocalDelKeys.has(k)) continue;
+        deletedSet.delete(k);
+        const localSale = mergedSalesMap.get(k);
+        if (!localSale) { mergedSalesMap.set(k, cloudSale); continue; }
+        const finalSt = (localSale.status === 'Refunded' || cloudSale.status === 'Refunded') ? 'Refunded' : (cloudSale.status || localSale.status);
+        mergedSalesMap.set(k, {
+          ...localSale,
+          ...cloudSale,
+          id: localSale.id || cloudSale.id,
+          status: finalSt,
+          refundAmount: finalSt === 'Refunded' ? (Number(cloudSale.refundAmount) || Number(localSale.refundAmount) || 0) : 0,
+          refundReason: finalSt === 'Refunded' ? (cloudSale.refundReason || localSale.refundReason || '') : '',
+          refundedDateIso: finalSt === 'Refunded' ? (cloudSale.refundedDateIso || localSale.refundedDateIso || '') : '',
+          items: (cloudSale.items && cloudSale.items.length) ? cloudSale.items : (localSale.items || [])
+        });
+      }
+
+      const mergedExpMap = new Map();
+      for (const [k, localExp] of localExpMap.entries()) {
+        if (!k || pendingLocalDelKeys.has(k)) continue;
+        if (cloudDeletedExpenseKeys.has(k)) { deletedSet.add(k); continue; }
+        mergedExpMap.set(k, localExp);
+      }
+      for (const [k, cloudExp] of expMap.entries()) {
+        if (!k || pendingLocalDelKeys.has(k)) continue;
+        deletedSet.delete(k);
+        mergedExpMap.set(k, cloudExp);
+      }
+
       db.deletedBills = [...deletedSet];
       db.deletedBillTimes = deletedTimeMap;
       db.resurrectedBills = resurrectedMap;
-      db.orders = [...ordersMap.values()].sort(compareOrdersNewestFirst);
-      db.retailSales = [...salesMap.values()].sort(comparePosSalesNewestFirst);
-      db.expenses = [...expMap.values()].sort((a, b) => (b.createdAtMillis || 0) - (a.createdAtMillis || 0));
+      db.orders = [...mergedOrdersMap.values()].sort(compareOrdersNewestFirst);
+      db.retailSales = [...mergedSalesMap.values()].sort(comparePosSalesNewestFirst);
+      db.expenses = [...mergedExpMap.values()].sort((a, b) => (b.createdAtMillis || 0) - (a.createdAtMillis || 0));
       db.intercomCalls = [...intercomMap.values()].sort((a, b) => (b.createdAtMillis || 0) - (a.createdAtMillis || 0)).slice(0, 40);
       db.callLogs = [...callLogsMap.values()].sort((a, b) => (Number(b.calledAtMillis) || 0) - (Number(a.calledAtMillis) || 0)).slice(0, 500);
       db.appAccessLogs = [...accessLogsMap.values()].sort((a, b) => (Number(b.openedAtMillis) || 0) - (Number(a.openedAtMillis) || 0)).slice(0, 100);
@@ -5240,10 +5418,12 @@
       }
       hasCompletedInitialCloudSync = true;
 
-      // Retry pushing any local orders, POS sales, and expenses missing from Google Sheets
+      // Retry pushing any local orders (or newer recreated orders), POS sales, and expenses missing from Google Sheets
       const unpushedOrders = db.orders.filter(o => {
         const k = normalizeBillKey(o.invoiceNo);
-        return k && !pendingLocalDelKeys.has(k) && !cloudDeletedOrderTs.has(k) && !cloudOrderKeys.has(k);
+        if (!k || pendingLocalDelKeys.has(k)) return false;
+        if (newerLocalOrderKeys.has(k)) return true;
+        return !cloudDeletedOrderTs.has(k) && !cloudOrderKeys.has(k);
       });
       const unpushedSales = db.retailSales.filter(s => {
         const k = normalizeBillKey(s.receiptNo);
@@ -5256,7 +5436,8 @@
       if (unpushedOrders.length > 0 || unpushedSales.length > 0 || unpushedExpenses.length > 0) {
         (async () => {
           for (const uo of unpushedOrders) {
-            await queueAndPostPayload('ORD:' + normalizeBillKey(uo.invoiceNo), orderToCloudPayload(uo));
+            const payload = await orderToCloudPayloadAsync(uo);
+            await queueAndPostPayload('ORD:' + normalizeBillKey(uo.invoiceNo), payload);
           }
           for (const us of unpushedSales) {
             await queueAndPostPayload('POS:' + normalizeBillKey(us.receiptNo), posSaleToCloudPayload(us));
@@ -5315,6 +5496,58 @@
     }
   }
 
+  function compressCanvasToBudget(sourceCanvas, maxChars = 10500, startDim = 260) {
+    if (!sourceCanvas) return '';
+    try {
+      let dim = startDim;
+      let q = 0.78;
+      let best = '';
+      for (let step = 0; step < 7; step++) {
+        const sw = sourceCanvas.width || startDim;
+        const sh = sourceCanvas.height || startDim;
+        const scale = Math.min(1, dim / Math.max(sw, sh, 1));
+        const w = Math.max(1, Math.round(sw * scale));
+        const h = Math.max(1, Math.round(sh * scale));
+        const tmp = document.createElement('canvas');
+        tmp.width = w; tmp.height = h;
+        const ctx = tmp.getContext('2d');
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(0, 0, w, h);
+        ctx.drawImage(sourceCanvas, 0, 0, w, h);
+        const uri = tmp.toDataURL('image/jpeg', q);
+        best = uri;
+        const b64 = uri.replace(/^data:image\/[^;]+;base64,/, '');
+        if (b64.length <= maxChars) return uri;
+        dim = Math.max(96, Math.round(dim * 0.78));
+        q = Math.max(0.28, Number((q - 0.10).toFixed(2)));
+      }
+      const bestB64 = best.replace(/^data:image\/[^;]+;base64,/, '');
+      return bestB64.length <= Math.round(maxChars * 1.35) ? best : '';
+    } catch (_) {
+      return '';
+    }
+  }
+
+  function compressDataUriToBudget(uri, maxChars = 10500, startDim = 260) {
+    const clean = String(uri || '').trim();
+    if (!clean) return Promise.resolve('');
+    const existingB64 = clean.replace(/^data:image\/[^;]+;base64,/, '').trim();
+    if (existingB64.length <= maxChars) return Promise.resolve(existingB64);
+    return new Promise((resolve) => {
+      try {
+        const img = new Image();
+        img.onload = () => {
+          const outUri = compressCanvasToBudget(img, maxChars, startDim);
+          resolve(outUri.replace(/^data:image\/[^;]+;base64,/, '').trim());
+        };
+        img.onerror = () => resolve('');
+        img.src = clean;
+      } catch (_) {
+        resolve('');
+      }
+    });
+  }
+
   function orderToCloudPayload(o) {
     const abList = o.abayas || [];
     const perPieceBudget = Math.max(3000, Math.min(32000, Math.floor(38000 / Math.max(1, abList.length))));
@@ -5369,9 +5602,9 @@
         .slice(0, 4)
         .map(u => stripDataUriPrefix(u, 5500))
         .filter(Boolean);
-      const sB64 = stripDataUriPrefix(a.modelFlatDataUri || a.sketchBaseDataUri, sketchBudget);
-      const eB64 = stripDataUriPrefix(a.extraFlatDataUri, extraBudget);
-      const shB64 = stripDataUriPrefix(a.shawlFlatDataUri, shawlBudget);
+      const sB64 = stripDataUriPrefix(a.modelCloudDataUri || a.modelFlatDataUri || a.sketchBaseDataUri, sketchBudget);
+      const eB64 = stripDataUriPrefix(a.extraCloudDataUri || a.extraFlatDataUri, extraBudget);
+      const shB64 = stripDataUriPrefix(a.shawlCloudDataUri || a.shawlFlatDataUri, shawlBudget);
       if (pB64) item.photoB64 = pB64;
       if (wB64) item.workPhotoB64 = wB64;
       if (addonsB64.length) item.additionalPhotosB64 = addonsB64;
@@ -5412,6 +5645,53 @@
       pieces: abList.length,
       abayasData: JSON.stringify(abayasPayload)
     };
+  }
+
+  async function orderToCloudPayloadAsync(o) {
+    const abList = o.abayas || [];
+    const perPieceBudget = Math.max(3200, Math.min(34000, Math.floor(40000 / Math.max(1, abList.length))));
+    const sketchBudget = Math.max(2200, Math.min(11500, Math.floor(perPieceBudget * 0.30)));
+    const extraBudget = Math.max(2200, Math.min(11500, Math.floor(perPieceBudget * 0.30)));
+    const shawlBudget = Math.max(1600, Math.min(8500, Math.floor(perPieceBudget * 0.20)));
+    const photoBudget = Math.max(1500, Math.min(7500, Math.floor(perPieceBudget * 0.18)));
+
+    const payload = orderToCloudPayload(o);
+    let abayasPayload;
+    try { abayasPayload = JSON.parse(payload.abayasData || '[]'); } catch (_) { abayasPayload = []; }
+    for (let idx = 0; idx < abList.length && idx < abayasPayload.length; idx++) {
+      const a = abList[idx];
+      const item = abayasPayload[idx];
+      if (!item.sketchB64 && (a.modelCloudDataUri || a.modelFlatDataUri || a.sketchBaseDataUri)) {
+        const sB64 = await compressDataUriToBudget(a.modelCloudDataUri || a.modelFlatDataUri || a.sketchBaseDataUri, sketchBudget, 260);
+        if (sB64) item.sketchB64 = sB64;
+      }
+      if (!item.extraB64 && (a.extraCloudDataUri || a.extraFlatDataUri)) {
+        const eB64 = await compressDataUriToBudget(a.extraCloudDataUri || a.extraFlatDataUri, extraBudget, 260);
+        if (eB64) item.extraB64 = eB64;
+      }
+      if (!item.shawlSketchB64 && (a.shawlCloudDataUri || a.shawlFlatDataUri)) {
+        const shB64 = await compressDataUriToBudget(a.shawlCloudDataUri || a.shawlFlatDataUri, shawlBudget, 240);
+        if (shB64) { item.shawlB64 = shB64; item.shawlSketchB64 = shB64; }
+      }
+      if (!item.photoB64 && a.photoDataUri) {
+        const pB64 = await compressDataUriToBudget(a.photoDataUri, photoBudget, 220);
+        if (pB64) item.photoB64 = pB64;
+      }
+      if (!item.workPhotoB64 && a.workPhotoDataUri) {
+        const wB64 = await compressDataUriToBudget(a.workPhotoDataUri, photoBudget, 220);
+        if (wB64) item.workPhotoB64 = wB64;
+      }
+      if ((!item.additionalPhotosB64 || !item.additionalPhotosB64.length) && Array.isArray(a.additionalPhotosDataUris) && a.additionalPhotosDataUris.length) {
+        const addons = [];
+        for (const u of a.additionalPhotosDataUris.slice(0, 4)) {
+          const b64 = await compressDataUriToBudget(u, 5200, 180);
+          if (b64) addons.push(b64);
+        }
+        if (addons.length) item.additionalPhotosB64 = addons;
+      }
+    }
+    payload.abayasData = JSON.stringify(abayasPayload);
+    return payload;
   }
 
   // COMPRESS UPLOADED IMAGE -> SMALL JPEG DATA URI
@@ -6057,21 +6337,29 @@
               <div class="field"><label>Work Notes</label><input class="input" value="${esc(ab.notes)}" placeholder="Beading, piping, zip..." oninput="app.updateAbaya(${idx}, 'notes', this.value)"/></div>
             </div>
 
-            <div style="background:var(--ivory);border:1px solid var(--sand);border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:8px;">
-              <div style="font-size:11px;font-weight:800;color:var(--blue-text);">9 UAE MEASUREMENTS (INCHES • 9th IS EDITABLE)</div>
-              <div class="grid-measure-9">
-                ${[
-                  ['length', '1. Full Length', '"'],
-                  ['sleeve', '2. Sleeve Length', '"'],
-                  ['armhole', '3. Regal', '"'],
-                  ['sleeveEnd', '4. Sleeve Opening', '"'],
-                  ['chest', '5. Chest', '"'],
-                  ['hip', '6. Hip', '"'],
-                  ['tapClose', '7. Bottom', '"'],
-                  ['neckShoulder', '8. Neck', '"']
-                ].map(([k, lbl, ph]) => `
-                  <div class="field"><label>${lbl}</label><input class="input" value="${esc(ab[k] || '')}" placeholder="${ph}" oninput="app.updateAbaya(${idx}, '${k}', this.value)"/></div>
-                `).join('')}
+            ${(() => {
+              const cardMissing = getMissingCoreMeasurements(ab);
+              const showCardErr = bespokeShowMeasurementErrors && cardMissing.length > 0;
+              return `
+                <div id="measure-card-box-${idx}" style="background:${showCardErr ? 'rgba(220,38,38,0.05)' : 'var(--ivory)'};border:${showCardErr ? '1.5px solid var(--crimson)' : '1px solid var(--sand)'};border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:8px;">
+                  <div id="measure-card-title-${idx}" style="font-size:11px;font-weight:800;color:${showCardErr ? 'var(--crimson-text)' : 'var(--blue-text)'};">9 UAE MEASUREMENTS (INCHES • 9th IS EDITABLE)</div>
+                  <div id="measure-card-err-${idx}" style="display:${showCardErr ? 'block' : 'none'};background:rgba(220,38,38,0.10);border:1px solid var(--crimson);border-radius:8px;padding:6px 8px;font-size:11px;font-weight:800;color:var(--crimson-text);">
+                    ${showCardErr ? `⚠ Complete all 8 measurements (missing: ${esc(cardMissing.join(', '))})` : ''}
+                  </div>
+                  <div class="grid-measure-9">
+                    ${[
+                      ['length', '1. Full Length', '"'],
+                      ['sleeve', '2. Sleeve Length', '"'],
+                      ['armhole', '3. Regal', '"'],
+                      ['sleeveEnd', '4. Sleeve Opening', '"'],
+                      ['chest', '5. Chest', '"'],
+                      ['hip', '6. Hip', '"'],
+                      ['tapClose', '7. Bottom', '"'],
+                      ['neckShoulder', '8. Neck', '"']
+                    ].map(([k, lbl, ph]) => {
+                      const isBlankErr = bespokeShowMeasurementErrors && !String(ab[k] ?? '').trim();
+                      return `<div class="field"><label>${lbl}</label><input id="measure-${idx}-${k}" class="input" style="${isBlankErr ? 'border:1.8px solid var(--crimson);background:rgba(220,38,38,0.06);' : ''}" value="${esc(ab[k] || '')}" placeholder="${ph}" oninput="app.updateAbaya(${idx}, '${k}', this.value)"/></div>`;
+                    }).join('')}
                 <div class="field">
                   <div style="display:flex;justify-content:space-between;align-items:center;gap:4px;">
                     <label style="margin:0;">${esc(getNinthHeaderLabel(ab))}</label>
@@ -6111,7 +6399,9 @@
                 <button type="button" class="btn btn-sm btn-outline-blue" style="flex:1;" onclick="app.openAddExtraMeasurementPrompt(${idx})">+ Add Measurement</button>
                 <button type="button" class="btn btn-sm ${pantOpenMap[idx] || hasPantMeasurements(ab) ? 'btn-emerald' : 'btn-gold'}" style="flex:1;" onclick="app.togglePantMeasurements(${idx})">${pantOpenMap[idx] || hasPantMeasurements(ab) ? '✓ Pant Sizes Open' : '+ Pant Sizes'}</button>
               </div>
-            </div>
+                </div>
+              `;
+            })()}
 
             <!-- Separate Bottom / Pant / Inner Cloth & Pant Measurements -->
             <div style="background:var(--ivory);border:1px solid var(--sand);border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:7px;">
@@ -6322,6 +6612,18 @@
             </div>
           </div>
 
+          ${(() => {
+            const incomplete = bespokeShowMeasurementErrors ? getIncompleteBespokePieces() : [];
+            return `
+              <div id="bespoke-measure-err-banner" style="display:${incomplete.length ? 'flex' : 'none'};flex-direction:column;gap:4px;background:rgba(220,38,38,0.10);border:1.5px solid var(--crimson);border-radius:10px;padding:10px;">
+                ${incomplete.length ? `
+                  <div style="font-size:12px;font-weight:900;color:var(--crimson-text);">⚠ Complete all 8 measurements before saving</div>
+                  ${incomplete.map(x => `<div style="font-size:11px;font-weight:700;color:var(--crimson-text);">• Abaya #${x.idx + 1} missing: ${esc(x.missing.join(', '))}</div>`).join('')}
+                ` : ''}
+              </div>
+            `;
+          })()}
+
           <button class="btn btn-emerald" style="height:48px;font-size:14.5px;" onclick="app.submitBespokeOrder()">
             ✓ Save Order, Ring KOT Bell &amp; Open 3-in-1 Print
           </button>
@@ -6449,15 +6751,19 @@
       fCtx.drawImage(bgCanvas, 0, 0);
       fCtx.drawImage(fgCanvas, 0, 0);
       const flatJpg = flat.toDataURL('image/jpeg', 0.85);
+      const cloudJpg = compressCanvasToBudget(flat, kind === 'shawl' ? 7800 : 10500, 260);
       if (kind === 'model') {
         ab.modelPenDataUri = pen;
         ab.modelFlatDataUri = flatJpg;
+        ab.modelCloudDataUri = cloudJpg;
       } else if (kind === 'shawl') {
         ab.shawlPenDataUri = pen;
         ab.shawlFlatDataUri = flatJpg;
+        ab.shawlCloudDataUri = cloudJpg;
       } else {
         ab.extraPenDataUri = pen;
         ab.extraFlatDataUri = flatJpg;
+        ab.extraCloudDataUri = cloudJpg;
       }
     };
     activePadCommitters[key] = commitPad;
@@ -10663,7 +10969,12 @@
       if (netLbl) netLbl.textContent = money(net);
       if (lbl) { lbl.textContent = money(bal); lbl.style.color = bal > 0 ? 'var(--crimson-text)' : 'var(--emerald-text)'; }
     },
-    updateAbaya(idx, k, v) { bespokeDraft.abayas[idx][k] = v; },
+    updateAbaya(idx, k, v) {
+      bespokeDraft.abayas[idx][k] = v;
+      if (bespokeShowMeasurementErrors && CORE_8_MEASUREMENTS.some(([ck]) => ck === k)) {
+        refreshMeasurementErrorUI(idx);
+      }
+    },
     toggleEditNinth(idx) {
       editingNinthMap[idx] = !editingNinthMap[idx];
       renderApp();
@@ -11047,7 +11358,7 @@
       renderApp();
       toast(copyModelAndDrawing ? `Reordered ${piece.modelNumber} + drawings into draft` : `Copied #${o.invoiceNo} sizes only`);
     },
-    resetDraft() { bespokeDraft = createFreshDraft(); renderApp(); },
+    resetDraft() { bespokeShowMeasurementErrors = false; bespokeDraft = createFreshDraft(); renderApp(); },
     submitBespokeOrder() {
       Object.values(activePadCommitters).forEach(fn => { try { fn(); } catch (_) {} });
       if (!bespokeDraft.customerName.trim()) {
@@ -11065,6 +11376,23 @@
         }
         return;
       }
+      const incompletePieces = getIncompleteBespokePieces();
+      if (incompletePieces.length) {
+        bespokeShowMeasurementErrors = true;
+        renderApp();
+        const first = incompletePieces[0];
+        const moreSuffix = incompletePieces.length > 1 ? ` (+${incompletePieces.length - 1} more piece(s))` : '';
+        toast(`Abaya #${first.idx + 1}: Complete all 8 measurements (missing: ${first.missing.join(', ')})${moreSuffix}`);
+        if (first.firstKey) {
+          const el = document.getElementById(`measure-${first.idx}-${first.firstKey}`);
+          if (el) {
+            try { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (_) {}
+            try { el.focus(); } catch (_) {}
+          }
+        }
+        return;
+      }
+      bespokeShowMeasurementErrors = false;
       const seqInv = bespokeDraft.invoiceNo.trim() || formatFfInvoiceNo(resolveNextOrderNumber());
       const rawGross = round2(bespokeDraft.abayas.reduce((s, a) => s + (Number(a.price) || 0), 0));
       const discVal = Number(bespokeDraft.discountInput) || 0;
@@ -11134,7 +11462,10 @@
         body: `${order.customerName} (${order.abayas.length} pc)`
       };
       sendOsNotification('AL KAFFAF CLOAKS New Cutting KOT!', `#${order.invoiceNo} • ${order.customerName}`, 'kot_' + order.invoiceNo);
-      queueAndPostPayload('ORD:' + subKey, orderToCloudPayload(order));
+      (async () => {
+        const payload = await orderToCloudPayloadAsync(order);
+        await queueAndPostPayload('ORD:' + subKey, payload);
+      })();
       bespokeDraft = createFreshDraft(nextNum);
       renderApp();
       checkAndToastDueAlerts(false);
@@ -11991,7 +12322,10 @@
       });
       window.__reassignDraft = null;
       saveState();
-      postCloudPayload(orderToCloudPayload(o));
+      (async () => {
+        const payload = await orderToCloudPayloadAsync(o);
+        await queueAndPostPayload('ORD:' + normalizeBillKey(o.invoiceNo), payload);
+      })();
       if (notify) {
         const tailorDueDisp = formatTailorDueDate(o.dueDate);
         Object.entries(changedByTailor).forEach(([tName, pcs]) => {
@@ -12611,7 +12945,7 @@
     async backupAllToCloud() {
       if (!db.shop.webhookUrl) { toast('Enter Webhook URL first'); return; }
       toast('Backing up & syncing with Google Sheets...');
-      for (const o of db.orders) await postCloudPayload(orderToCloudPayload(o));
+      for (const o of db.orders) await postCloudPayload(await orderToCloudPayloadAsync(o));
       for (const s of db.retailSales) await postCloudPayload(posSaleToCloudPayload(s));
       for (const e of db.expenses) await postCloudPayload(expenseToCloudPayload(e));
       for (const cs of (db.cashSessions || [])) await postCloudPayload({ type: 'CASH_SESSION', ...cs });

@@ -203,6 +203,8 @@ fun KifafAtelierApp(vm: AtelierViewModel, isDarkTheme: Boolean, isGlassStyle: Bo
     val receiptModalSale by vm.receiptModalSale.collectAsStateWithLifecycle()
 
     val bespokeDraft by vm.bespokeDraft.collectAsStateWithLifecycle()
+    val isSubmittingOrder by vm.isSubmittingOrder.collectAsStateWithLifecycle()
+    val showMeasurementErrors by vm.showMeasurementErrors.collectAsStateWithLifecycle()
     val copySizesIdx by vm.copySizesSourceIdx.collectAsStateWithLifecycle()
 
     val docPrintOrder by vm.docPrintOrder.collectAsStateWithLifecycle()
@@ -655,7 +657,9 @@ fun KifafAtelierApp(vm: AtelierViewModel, isDarkTheme: Boolean, isGlassStyle: Bo
                             onRemoveAbaya = vm::removeAbayaCard,
                             onOpenCopySizes = vm::openCopySizesPopup,
                             onResetDraft = vm::resetBespokeDraft,
-                            onSubmitOrder = vm::submitBespokeOrder
+                            onSubmitOrder = vm::submitBespokeOrder,
+                            isSubmitting = isSubmittingOrder,
+                            showMeasurementErrors = showMeasurementErrors
                         )
                         AtelierWorkspace.ORDERS -> OrdersAndDeliveryScreen(
                             shop = shop,

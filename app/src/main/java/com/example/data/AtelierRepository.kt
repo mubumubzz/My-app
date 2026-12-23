@@ -479,7 +479,9 @@ class AtelierRepository(
                 "type" to "EXPENSE_DELETED",
                 "billType" to "EXPENSE",
                 "billId" to id,
-                "id" to id
+                "id" to id,
+                "expenseId" to id,
+                "deletedAtMillis" to entry.deletedAtMillis
             )
         )
         if (res.isSuccess) {
@@ -643,7 +645,8 @@ class AtelierRepository(
                 "type" to "BILL_DELETED",
                 "billType" to "POS",
                 "billId" to sale.receiptNo,
-                "receiptNo" to sale.receiptNo
+                "receiptNo" to sale.receiptNo,
+                "deletedAtMillis" to entry.deletedAtMillis
             )
         )
         if (res.isSuccess) {
@@ -1169,9 +1172,8 @@ class AtelierRepository(
                 }
                 dao.deleteOrderByInvoiceNo(delInv)
                 val existingDel = deletedEntries[delInv]
-                val recordedDelTs = remoteDelTs.takeIf { it > 0L } ?: System.currentTimeMillis()
-                if (existingDel == null || !existingDel.syncedToCloud || recordedDelTs > existingDel.deletedAtMillis) {
-                    val entry = DeletedBillEntity(delInv, "BESPOKE", recordedDelTs, syncedToCloud = true)
+                if (existingDel == null || !existingDel.syncedToCloud || remoteDelTs > existingDel.deletedAtMillis) {
+                    val entry = DeletedBillEntity(delInv, "BESPOKE", remoteDelTs, syncedToCloud = true)
                     dao.upsertDeletedBill(entry)
                     deletedEntries[delInv] = entry
                 }
@@ -1180,7 +1182,7 @@ class AtelierRepository(
                 dao.deleteRetailSaleByReceiptNo(delSale)
                 val existingDel = deletedEntries[delSale]
                 if (existingDel == null || !existingDel.syncedToCloud) {
-                    val entry = DeletedBillEntity(delSale, "POS", System.currentTimeMillis(), syncedToCloud = true)
+                    val entry = DeletedBillEntity(delSale, "POS", 0L, syncedToCloud = true)
                     dao.upsertDeletedBill(entry)
                     deletedEntries[delSale] = entry
                 }
@@ -1189,7 +1191,7 @@ class AtelierRepository(
                 dao.deleteExpenseById(delExp)
                 val existingDel = deletedEntries[delExp]
                 if (existingDel == null || !existingDel.syncedToCloud) {
-                    val entry = DeletedBillEntity(delExp, "EXPENSE", System.currentTimeMillis(), syncedToCloud = true)
+                    val entry = DeletedBillEntity(delExp, "EXPENSE", 0L, syncedToCloud = true)
                     dao.upsertDeletedBill(entry)
                     deletedEntries[delExp] = entry
                 }
@@ -1227,12 +1229,22 @@ class AtelierRepository(
                             "type" to "EXPENSE_DELETED",
                             "billType" to "EXPENSE",
                             "billId" to del.billId,
+                            "id" to del.billId,
+                            "expenseId" to del.billId,
+                            "deletedAtMillis" to del.deletedAtMillis
+                        )
+                        "POS" -> mapOf(
+                            "type" to "BILL_DELETED",
+                            "billType" to "POS",
+                            "billId" to del.billId,
+                            "receiptNo" to del.billId,
                             "deletedAtMillis" to del.deletedAtMillis
                         )
                         else -> mapOf(
                             "type" to "BILL_DELETED",
                             "billType" to del.billType,
                             "billId" to del.billId,
+                            "invoiceNo" to del.billId,
                             "deletedAtMillis" to del.deletedAtMillis
                         )
                     }
@@ -1260,7 +1272,8 @@ class AtelierRepository(
                 val createdMillis = c.createdAtMillis.takeIf { it > 0L } ?: parseIsoMillis(c.dateIso)
                 val localDel = deletedEntries[key]
                 if (localDel != null) {
-                    if (createdMillis > localDel.deletedAtMillis) {
+                    if (localDel.syncedToCloud && createdMillis > localDel.deletedAtMillis) {
+                        dao.deleteDeletedBillById(localDel.billId)
                         dao.deleteDeletedBillById(c.invoiceNo)
                         deletedEntries.remove(key)
                         ResurrectedBillStore.markCreated(context, c.invoiceNo, createdMillis)

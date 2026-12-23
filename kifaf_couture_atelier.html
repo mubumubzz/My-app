@@ -1276,7 +1276,11 @@
     if (!state.shop || typeof state.shop !== 'object') state.shop = {};
     if (isLegacyDefaultShopName(state.shop.name)) state.shop.name = DEFAULT_SHOP_NAME;
     if (isLegacyDefaultShopNameAr(state.shop.nameAr)) state.shop.nameAr = DEFAULT_SHOP_NAME_AR;
+    const rawWebhook = String(state.shop.webhookUrl || '').trim();
+    if (!rawWebhook || !rawWebhook.startsWith('http')) state.shop.webhookUrl = DEFAULT_WEBHOOK;
     state.shop.nextOrderNumber = Math.max(1, parseInt(state.shop.nextOrderNumber, 10) || 1);
+    if (!state.unsyncedDeletedBills || typeof state.unsyncedDeletedBills !== 'object') state.unsyncedDeletedBills = {};
+    if (!Array.isArray(state.pendingSyncQueue)) state.pendingSyncQueue = [];
     if (!Array.isArray(state.categories)) state.categories = [];
     if (!state.categories.some(c => c.id === 'cat_readymade')) {
       const idx = state.categories.findIndex(c => c.id === 'cat_abayas');
@@ -1745,6 +1749,8 @@
           deletedBills: Array.isArray(parsed.deletedBills) ? parsed.deletedBills : [],
           deletedBillTimes: (parsed.deletedBillTimes && typeof parsed.deletedBillTimes === 'object') ? parsed.deletedBillTimes : {},
           resurrectedBills: (parsed.resurrectedBills && typeof parsed.resurrectedBills === 'object') ? parsed.resurrectedBills : {},
+          unsyncedDeletedBills: (parsed.unsyncedDeletedBills && typeof parsed.unsyncedDeletedBills === 'object') ? parsed.unsyncedDeletedBills : {},
+          pendingSyncQueue: Array.isArray(parsed.pendingSyncQueue) ? parsed.pendingSyncQueue : [],
           intercomCalls: Array.isArray(parsed.intercomCalls) ? parsed.intercomCalls : [],
           intercomPhones: (parsed.intercomPhones && typeof parsed.intercomPhones === 'object') ? parsed.intercomPhones : {},
           weeklyReminders: (parsed.weeklyReminders && typeof parsed.weeklyReminders === 'object') ? parsed.weeklyReminders : {},
@@ -1770,11 +1776,27 @@
   function saveState() {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(db));
+      return true;
     } catch (e) {
       try {
         const compact = JSON.parse(JSON.stringify(db));
+        // Always strip heavy transient intercom audio & excess logs first so orders/sales are never lost
+        if (Array.isArray(compact.intercomCalls)) {
+          compact.intercomCalls = compact.intercomCalls.slice(0, 25).map(c => ({ ...c, audioB64: '' }));
+        }
+        if (Array.isArray(compact.callLogs) && compact.callLogs.length > 200) {
+          compact.callLogs = compact.callLogs.slice(0, 200);
+        }
+        if (Array.isArray(compact.appAccessLogs) && compact.appAccessLogs.length > 40) {
+          compact.appAccessLogs = compact.appAccessLogs.slice(0, 40);
+        }
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(compact));
+          return true;
+        } catch (_) {}
+
         if (Array.isArray(compact.orders)) {
-          for (let pass = 0; pass < 2; pass++) {
+          for (let pass = 0; pass < 3; pass++) {
             for (let idx = compact.orders.length - 1; idx >= 0; idx--) {
               const ord = compact.orders[idx];
               const isCompleted = ord.status === 'Delivered' || isOrderClosedOut(ord.status);
@@ -1783,25 +1805,33 @@
                 ord.abayas = ord.abayas.map(ab => ({
                   ...ab,
                   additionalPhotosDataUris: [],
-                  workPhotoDataUri: '',
-                  photoDataUri: pass === 0 ? '' : '',
+                  workPhotoDataUri: pass >= 1 ? '' : '',
+                  photoDataUri: '',
                   sketchBaseDataUri: '',
                   modelPenDataUri: '',
                   extraPenDataUri: '',
                   shawlPenDataUri: '',
-                  modelFlatDataUri: pass === 1 && idx > 5 ? '' : (ab.modelFlatDataUri || ''),
-                  extraFlatDataUri: pass === 1 && idx > 5 ? '' : (ab.extraFlatDataUri || ''),
-                  shawlFlatDataUri: pass === 1 && idx > 5 ? '' : (ab.shawlFlatDataUri || '')
+                  modelFlatDataUri: (pass === 2 || (pass === 1 && idx > 5)) ? '' : (ab.modelFlatDataUri || ''),
+                  extraFlatDataUri: (pass === 2 || (pass === 1 && idx > 5)) ? '' : (ab.extraFlatDataUri || ''),
+                  shawlFlatDataUri: (pass === 2 || (pass === 1 && idx > 5)) ? '' : (ab.shawlFlatDataUri || '')
                 }));
+              }
+            }
+            if (pass === 2) {
+              if (compact.shop) compact.shop.logoDataUri = '';
+              if (Array.isArray(compact.products)) {
+                compact.products = compact.products.map(p => ({ ...p, imageDataUri: '', sketchDataUri: '' }));
               }
             }
             try {
               localStorage.setItem(STORAGE_KEY, JSON.stringify(compact));
-              return;
+              return true;
             } catch (_) {}
           }
         }
       } catch (_) {}
+      try { toast('Storage full! Free browser space so orders stay saved.'); } catch (_) {}
+      return false;
     }
   }
 
@@ -1894,7 +1924,9 @@
   }
 
   function evaluateOrderDue(o, forTailor = false) {
-    if (!o || o.status === 'Delivered' || isOrderClosedOut(o.status)) return null;
+    if (!o) return null;
+    const stLow = String(o.status || '').trim().toLowerCase();
+    if (stLow === 'delivered' || stLow === 'ready pickup' || stLow === 'ready for dispatch' || stLow === 'ready to pickup' || isOrderClosedOut(o.status)) return null;
     const rawTargetMs = parseDueMidnight(o.dueDate);
     if (rawTargetMs === null) return null;
     const targetDateObj = new Date(rawTargetMs);
@@ -4380,23 +4412,117 @@
   }
 
   async function postCloudPayload(payload) {
-    const url = (db.shop.webhookUrl || '').trim();
+    const url = (db.shop.webhookUrl || DEFAULT_WEBHOOK || '').trim();
     if (!url || !url.startsWith('http')) return false;
     try {
-      await fetch(url, {
+      const resp = await fetch(url, {
         method: 'POST',
+        redirect: 'follow',
+        cache: 'no-store',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
         body: JSON.stringify(payload)
       });
+      if (!resp.ok && resp.type !== 'opaque') return false;
       return true;
     } catch (e) {
       return false;
     }
   }
 
+  function posSaleToCloudPayload(s) {
+    return {
+      type: 'POS_SALE',
+      receiptNo: s.receiptNo,
+      date: s.dateIso,
+      createdAtMillis: Number(s.createdAtMillis) || Date.parse(s.dateIso) || 0,
+      staff: s.staff || 'Cashier',
+      paymentMode: s.paymentMode || 'Cash',
+      status: s.status || 'Paid',
+      subtotal: Number(s.subtotal || 0).toFixed(2),
+      vat: Number(s.vat || 0).toFixed(2),
+      grossTotal: Number(s.grossTotal || 0).toFixed(2),
+      discountType: s.discountType || '',
+      discountValue: Number(s.discountValue || 0).toFixed(2),
+      discountAmount: Number(s.discountAmount || 0).toFixed(2),
+      customerName: s.customerName || '',
+      customerPhone: s.customerPhone || '',
+      cashAmount: Number(s.cashAmount || 0).toFixed(2),
+      cardAmount: Number(s.cardAmount || 0).toFixed(2),
+      transferAmount: Number(s.transferAmount || 0).toFixed(2),
+      cashTendered: Number(s.cashTendered || 0).toFixed(2),
+      changeDue: Number(s.changeDue || 0).toFixed(2),
+      refundAmount: Number(s.refundAmount || 0).toFixed(2),
+      refundReason: s.refundReason || '',
+      refundedDate: s.refundedDateIso || '',
+      items: s.items || [],
+      itemsJson: JSON.stringify(s.items || [])
+    };
+  }
+
+  function expenseToCloudPayload(e) {
+    return {
+      type: 'EXPENSE',
+      id: e.id,
+      expenseId: e.id,
+      title: e.title || 'Expense',
+      category: e.category || 'General',
+      amount: Number(e.amount || 0).toFixed(2),
+      vatAmount: Number(e.vatAmount || 0).toFixed(2),
+      paymentMode: e.paymentMode || 'Cash',
+      notes: e.notes || '',
+      staff: e.staff || 'Admin',
+      date: e.dateIso || new Date().toISOString()
+    };
+  }
+
+  function enqueueSyncPayload(queueKey, payload) {
+    if (!Array.isArray(db.pendingSyncQueue)) db.pendingSyncQueue = [];
+    const k = String(queueKey || (payload.type + ':' + (payload.invoiceNo || payload.receiptNo || payload.billId || payload.id || Date.now())));
+    db.pendingSyncQueue = db.pendingSyncQueue.filter(item => item && item.key !== k);
+    db.pendingSyncQueue.push({ key: k, payload, queuedAt: Date.now() });
+    if (db.pendingSyncQueue.length > 200) db.pendingSyncQueue = db.pendingSyncQueue.slice(-200);
+  }
+
+  function clearQueuedSyncPayload(queueKey) {
+    if (!Array.isArray(db.pendingSyncQueue)) return;
+    db.pendingSyncQueue = db.pendingSyncQueue.filter(item => item && item.key !== queueKey);
+  }
+
+  async function queueAndPostPayload(queueKey, payload, delKeyToClear = '') {
+    enqueueSyncPayload(queueKey, payload);
+    saveState();
+    const ok = await postCloudPayload(payload);
+    if (ok) {
+      clearQueuedSyncPayload(queueKey);
+      if (delKeyToClear && db.unsyncedDeletedBills && db.unsyncedDeletedBills[delKeyToClear]) {
+        delete db.unsyncedDeletedBills[delKeyToClear];
+      }
+      saveState();
+    }
+    return ok;
+  }
+
+  function recordPendingDelete(delKey, billType, payload) {
+    const k = normalizeBillKey(delKey);
+    if (!k) return;
+    const delTs = Number(payload.deletedAtMillis) || Date.now();
+    payload.deletedAtMillis = delTs;
+    if (!Array.isArray(db.deletedBills)) db.deletedBills = [];
+    if (!db.deletedBills.map(normalizeBillKey).includes(k)) db.deletedBills.push(k);
+    if (!db.deletedBillTimes || typeof db.deletedBillTimes !== 'object') db.deletedBillTimes = {};
+    db.deletedBillTimes[k] = delTs;
+    if (db.resurrectedBills && typeof db.resurrectedBills === 'object') delete db.resurrectedBills[k];
+    if (!db.unsyncedDeletedBills || typeof db.unsyncedDeletedBills !== 'object') db.unsyncedDeletedBills = {};
+    db.unsyncedDeletedBills[k] = { billId: payload.billId || delKey, billType, deletedAtMillis: delTs, payload };
+    saveState();
+    queueAndPostPayload('DEL:' + billType + ':' + k, payload, k);
+  }
+
   async function syncCloudNow(silent = false) {
     if (isSyncingNow) return;
-    const url = (db.shop.webhookUrl || '').trim();
+    const rawUrl = String(db.shop.webhookUrl || '').trim();
+    const url = (rawUrl && rawUrl.startsWith('http')) ? rawUrl : DEFAULT_WEBHOOK;
+    if (db.shop.webhookUrl !== url) db.shop.webhookUrl = url;
     if (!url || !url.startsWith('http')) {
       db.cloudSync = { status: 'Webhook URL missing', lastSyncedAt: '', isError: true };
       saveState();
@@ -4407,7 +4533,29 @@
     db.cloudSync = { ...db.cloudSync, status: 'Syncing with Google Sheets...', isError: false };
     renderTopHeader();
     try {
-      const resp = await fetch(url, { method: 'GET' });
+      // 1. Flush any pending local deletes FIRST so they land before we pull the sheet snapshot
+      if (!db.unsyncedDeletedBills || typeof db.unsyncedDeletedBills !== 'object') db.unsyncedDeletedBills = {};
+      const pendingDelEntries = Object.entries(db.unsyncedDeletedBills);
+      for (const [dk, meta] of pendingDelEntries) {
+        if (!meta || !meta.payload) { delete db.unsyncedDeletedBills[dk]; continue; }
+        const ok = await postCloudPayload(meta.payload);
+        if (ok) {
+          delete db.unsyncedDeletedBills[dk];
+          clearQueuedSyncPayload('DEL:' + (meta.billType || 'BESPOKE') + ':' + dk);
+        }
+      }
+      // Also flush any queued mutations (new orders, status updates, settlements, POS sales, expenses)
+      if (Array.isArray(db.pendingSyncQueue) && db.pendingSyncQueue.length > 0) {
+        const remainingQueue = [];
+        for (const item of db.pendingSyncQueue) {
+          if (!item || !item.payload) continue;
+          const ok = await postCloudPayload(item.payload);
+          if (!ok) remainingQueue.push(item);
+        }
+        db.pendingSyncQueue = remainingQueue;
+      }
+
+      const resp = await fetch(url, { method: 'GET', redirect: 'follow', cache: 'no-store' });
       if (!resp.ok) throw new Error('HTTP ' + resp.status);
       const data = await resp.json();
       const rows = Array.isArray(data)
@@ -4417,7 +4565,13 @@
       const deletedSet = new Set((Array.isArray(db.deletedBills) ? db.deletedBills : []).map(normalizeBillKey).filter(Boolean));
       const deletedTimeMap = { ...(db.deletedBillTimes && typeof db.deletedBillTimes === 'object' ? db.deletedBillTimes : {}) };
       const resurrectedMap = { ...(db.resurrectedBills && typeof db.resurrectedBills === 'object' ? db.resurrectedBills : {}) };
+      const pendingLocalDelKeys = new Set(Object.keys(db.unsyncedDeletedBills || {}).map(normalizeBillKey).filter(Boolean));
       const cloudOrderKeys = new Set();
+      const cloudDeletedOrderTs = new Map();
+      const cloudSaleKeys = new Set();
+      const cloudDeletedSaleKeys = new Set();
+      const cloudExpenseKeys = new Set();
+      const cloudDeletedExpenseKeys = new Set();
       const prevOrderKeys = new Set(db.orders.map(o => normalizeBillKey(o.invoiceNo)).filter(Boolean));
       const ordersMap = new Map(db.orders.map(o => [normalizeBillKey(o.invoiceNo), o]));
       const salesMap = new Map(db.retailSales.map(s => [normalizeBillKey(s.receiptNo), s]));
@@ -4636,24 +4790,31 @@
 
         if (type === 'BILL_DELETED' || type === 'EXPENSE_DELETED') {
           const billType = String(obj.billType || (type === 'EXPENSE_DELETED' ? 'EXPENSE' : '')).trim().toUpperCase();
-          const rawId = String(obj.billId || obj.invoiceNo || obj.receiptNo || obj.id || obj.expenseId || '').replace(/^#/, '').trim();
-          const key = rawId.toUpperCase();
+          const key = normalizeBillKey(obj.billId || obj.invoiceNo || obj.receiptNo || obj.id || obj.expenseId || '');
           if (!key) continue;
           const remoteDelTs = parseCloudTs(obj.deletedAtMillis) || parseCloudTs(obj.deletedAt || obj.date);
           if (billType === 'POS' || (!billType && key.startsWith('POS-'))) {
+            cloudDeletedSaleKeys.add(key);
+            cloudSaleKeys.delete(key);
             deletedSet.add(key);
             salesMap.delete(key);
           } else if (billType === 'EXPENSE' || (!billType && key.startsWith('EXP_'))) {
+            cloudDeletedExpenseKeys.add(key);
+            cloudExpenseKeys.delete(key);
             deletedSet.add(key);
             expMap.delete(key);
           } else {
             const exOrd = ordersMap.get(key);
             const localTs = Math.max(Number(exOrd?.createdAtMillis) || 0, Number(resurrectedMap[key]) || 0);
-            if (exOrd && localTs > remoteDelTs && (remoteDelTs > 0 || (Date.now() - localTs) < 3600000)) {
+            if (exOrd && !pendingLocalDelKeys.has(key) && localTs > remoteDelTs && (remoteDelTs > 0 || (Date.now() - localTs) < 3600000)) {
               continue;
             }
+            cloudDeletedOrderTs.set(key, Math.max(cloudDeletedOrderTs.get(key) || 0, remoteDelTs));
+            cloudOrderKeys.delete(key);
             deletedSet.add(key);
-            deletedTimeMap[key] = Math.max(Number(deletedTimeMap[key]) || 0, remoteDelTs || Date.now());
+            if (remoteDelTs > 0) {
+              deletedTimeMap[key] = Math.max(Number(deletedTimeMap[key]) || 0, remoteDelTs);
+            }
             ordersMap.delete(key);
           }
           continue;
@@ -4661,8 +4822,11 @@
 
         if (type === 'EXPENSE') {
           const expId = String(obj.id || obj.expenseId || '').trim();
-          const key = expId.toUpperCase();
-          if (!key || deletedSet.has(key)) continue;
+          const key = normalizeBillKey(expId);
+          if (!key || pendingLocalDelKeys.has(key)) continue;
+          cloudDeletedExpenseKeys.delete(key);
+          cloudExpenseKeys.add(key);
+          deletedSet.delete(key);
           expMap.set(key, {
             id: expId,
             title: obj.title || 'Expense',
@@ -4693,7 +4857,10 @@
         if (type === 'POS_SALE') {
           const rec = String(obj.receiptNo || obj.id || '').trim();
           const key = normalizeBillKey(rec);
-          if (!key || deletedSet.has(key)) continue;
+          if (!key || pendingLocalDelKeys.has(key)) continue;
+          cloudDeletedSaleKeys.delete(key);
+          cloudSaleKeys.add(key);
+          deletedSet.delete(key);
           const existing = salesMap.get(key);
           const parsedItems = parseJsonArrayField(obj.items).length
             ? parseJsonArrayField(obj.items)
@@ -4732,7 +4899,7 @@
         }
 
         const inv = String(obj.invoiceNo || obj.invoice || obj.id || '').replace(/^#/, '').trim();
-        const key = inv.toUpperCase();
+        const key = normalizeBillKey(inv);
         if (!key) continue;
 
         if (type === 'STATUS_UPDATE') {
@@ -4740,6 +4907,7 @@
           const nextSt = normalizeOrderStatus(obj.status || '');
           if (cur && nextSt && statusRank(nextSt) >= statusRank(cur.status)) {
             cur.status = nextSt;
+            if (nextSt === 'Delivered' || isOrderClosedOut(nextSt)) cur.balanceDue = 0;
             cur.abayas = (cur.abayas || []).map(a => ({ ...a, status: cur.status }));
           }
           continue;
@@ -4777,17 +4945,22 @@
           continue;
         }
 
-        cloudOrderKeys.add(key);
+        if (type && type !== 'BESPOKE_ORDER') continue;
+
+        // If user has an unsynced local delete for this order, do not resurrect it from cloud
+        if (pendingLocalDelKeys.has(key)) continue;
+
         const cloudCreatedMs = parseCloudTs(obj.createdAtMillis) || parseCloudTs(obj.date || obj.createdAt);
-        if (deletedSet.has(key)) {
-          const knownDelTs = Number(deletedTimeMap[key]) || 0;
-          if (knownDelTs > 0 && cloudCreatedMs > 0 && cloudCreatedMs < knownDelTs) {
-            continue;
-          }
-          deletedSet.delete(key);
-          delete deletedTimeMap[key];
-          if (cloudCreatedMs > 0) resurrectedMap[key] = cloudCreatedMs;
+        const latestCloudDelTs = cloudDeletedOrderTs.get(key) || 0;
+        if (cloudDeletedOrderTs.has(key) && latestCloudDelTs > 0 && cloudCreatedMs > 0 && cloudCreatedMs < latestCloudDelTs) {
+          continue;
         }
+        // Cloud event proves order exists after any previous cloud delete -> clear any stale/poisoned local deletedBillTimes
+        cloudDeletedOrderTs.delete(key);
+        cloudOrderKeys.add(key);
+        deletedSet.delete(key);
+        delete deletedTimeMap[key];
+        if (cloudCreatedMs > 0) resurrectedMap[key] = Math.max(Number(resurrectedMap[key]) || 0, cloudCreatedMs);
         const existing = ordersMap.get(key);
         const grossRaw = obj.grossTotal !== undefined ? Number(obj.grossTotal) : (obj.totalAmount !== undefined ? Number(obj.totalAmount) : NaN);
         const rawAbayas = parseJsonArrayField(obj.abayasData).length
@@ -4889,7 +5062,7 @@
           id: existing?.id || ('ord_' + inv),
           invoiceNo: inv,
           dateIso: obj.date || obj.createdAt || existing?.dateIso || new Date().toISOString(),
-          createdAtMillis: existing?.createdAtMillis || (Number(obj.createdAtMillis) || Date.parse(obj.date || obj.createdAt) || 0),
+          createdAtMillis: Math.max(Number(existing?.createdAtMillis) || 0, Number(obj.createdAtMillis) || Date.parse(obj.date || obj.createdAt) || 0),
           dueDate: obj.dueDate || obj.deliveryDate || existing?.dueDate || addDaysIso(10),
           customerName: obj.customerName || obj.customer || existing?.customerName || 'Walk-in Client',
           mobile: obj.mobile || obj.phone || existing?.mobile || '',
@@ -5067,23 +5240,38 @@
       }
       hasCompletedInitialCloudSync = true;
 
-      // Retry pushing any local orders missing from Google Sheets
+      // Retry pushing any local orders, POS sales, and expenses missing from Google Sheets
       const unpushedOrders = db.orders.filter(o => {
         const k = normalizeBillKey(o.invoiceNo);
-        return k && !deletedSet.has(k) && !cloudOrderKeys.has(k);
+        return k && !pendingLocalDelKeys.has(k) && !cloudDeletedOrderTs.has(k) && !cloudOrderKeys.has(k);
       });
-      if (unpushedOrders.length > 0) {
+      const unpushedSales = db.retailSales.filter(s => {
+        const k = normalizeBillKey(s.receiptNo);
+        return k && !pendingLocalDelKeys.has(k) && !cloudDeletedSaleKeys.has(k) && !cloudSaleKeys.has(k);
+      });
+      const unpushedExpenses = db.expenses.filter(e => {
+        const k = normalizeBillKey(e.id);
+        return k && !pendingLocalDelKeys.has(k) && !cloudDeletedExpenseKeys.has(k) && !cloudExpenseKeys.has(k);
+      });
+      if (unpushedOrders.length > 0 || unpushedSales.length > 0 || unpushedExpenses.length > 0) {
         (async () => {
-          for (const uo of unpushedOrders.slice(0, 6)) {
-            await postCloudPayload(orderToCloudPayload(uo));
+          for (const uo of unpushedOrders) {
+            await queueAndPostPayload('ORD:' + normalizeBillKey(uo.invoiceNo), orderToCloudPayload(uo));
+          }
+          for (const us of unpushedSales) {
+            await queueAndPostPayload('POS:' + normalizeBillKey(us.receiptNo), posSaleToCloudPayload(us));
+          }
+          for (const ue of unpushedExpenses) {
+            await queueAndPostPayload('EXP:' + normalizeBillKey(ue.id), expenseToCloudPayload(ue));
           }
         })();
       }
 
       const nextSyncSig = JSON.stringify([
-        db.orders.map(o => o.invoiceNo + ':' + o.status + ':' + o.advancePaid + ':' + o.balanceDue),
-        db.retailSales.map(s => s.receiptNo + ':' + s.status),
-        db.expenses.map(e => e.id),
+        db.orders.map(o => [o.invoiceNo, o.status, o.advancePaid, o.balanceDue, o.customerName, o.mobile, o.dueDate, o.grossTotal, o.discountAmount, (o.abayas || []).length].join(':')),
+        db.retailSales.map(s => [s.receiptNo, s.status, s.grossTotal, s.customerName, s.customerPhone].join(':')),
+        db.expenses.map(e => e.id + ':' + e.amount),
+        db.deletedBills.length,
         (db.intercomCalls || []).slice(0, 5).map(c => c.id),
         (db.callLogs || []).slice(0, 5).map(c => c.id),
         (db.cashSessions || []).slice(0, 5).map(c => c.id + ':' + c.status + ':' + c.closingCash)
@@ -10041,16 +10229,7 @@
       cartCashTenderedInput = '';
       saveState();
       renderApp();
-      postCloudPayload({
-        type: 'POS_SALE', receiptNo: sale.receiptNo, date: sale.dateIso, createdAtMillis: sale.createdAtMillis,
-        staff: sale.staff, paymentMode: sale.paymentMode, status: 'Paid',
-        subtotal: sale.subtotal.toFixed(2), vat: sale.vat.toFixed(2), grossTotal: sale.grossTotal.toFixed(2),
-        discountType: sale.discountType, discountValue: sale.discountValue.toFixed(2), discountAmount: sale.discountAmount.toFixed(2),
-        customerName: sale.customerName, customerPhone: sale.customerPhone,
-        cashAmount: sale.cashAmount.toFixed(2), cardAmount: sale.cardAmount.toFixed(2), transferAmount: sale.transferAmount.toFixed(2),
-        cashTendered: sale.cashTendered.toFixed(2), changeDue: sale.changeDue.toFixed(2),
-        items: sale.items, itemsJson: JSON.stringify(sale.items || [])
-      });
+      queueAndPostPayload('POS:' + normalizeBillKey(sale.receiptNo), posSaleToCloudPayload(sale));
       app.openPosReceiptModal(sale.id);
     },
     openPosReceiptModal(saleId) {
@@ -10432,11 +10611,18 @@
       if (idx < 0) return;
       const target = db.retailSales[idx];
       if (!confirm(`Permanently delete POS bill ${target.receiptNo}?`)) return;
-      if (!Array.isArray(db.deletedBills)) db.deletedBills = [];
-      db.deletedBills.push(normalizeBillKey(target.receiptNo));
+      const delKey = normalizeBillKey(target.receiptNo);
+      const delTs = Date.now();
+      clearQueuedSyncPayload('POS:' + delKey);
       db.retailSales.splice(idx, 1);
-      saveState(); renderApp(); app.openPosBillsModal();
-      postCloudPayload({ type: 'BILL_DELETED', billType: 'POS', billId: target.receiptNo, receiptNo: target.receiptNo });
+      recordPendingDelete(delKey, 'POS', {
+        type: 'BILL_DELETED',
+        billType: 'POS',
+        billId: target.receiptNo,
+        receiptNo: target.receiptNo,
+        deletedAtMillis: delTs
+      });
+      renderApp(); app.openPosBillsModal();
       toast('POS bill deleted');
     },
 
@@ -10918,6 +11104,10 @@
       }
       if (!db.resurrectedBills || typeof db.resurrectedBills !== 'object') db.resurrectedBills = {};
       db.resurrectedBills[subKey] = order.createdAtMillis;
+      if (db.unsyncedDeletedBills && typeof db.unsyncedDeletedBills === 'object') {
+        delete db.unsyncedDeletedBills[subKey];
+      }
+      clearQueuedSyncPayload('DEL:BESPOKE:' + subKey);
       db.orders.unshift(order);
       db.orders.sort(compareOrdersNewestFirst);
       ordersSearch = '';
@@ -10944,7 +11134,7 @@
         body: `${order.customerName} (${order.abayas.length} pc)`
       };
       sendOsNotification('AL KAFFAF CLOAKS New Cutting KOT!', `#${order.invoiceNo} • ${order.customerName}`, 'kot_' + order.invoiceNo);
-      postCloudPayload(orderToCloudPayload(order));
+      queueAndPostPayload('ORD:' + subKey, orderToCloudPayload(order));
       bespokeDraft = createFreshDraft(nextNum);
       renderApp();
       checkAndToastDueAlerts(false);
@@ -10974,7 +11164,12 @@
       o.status = nextStatus;
       o.abayas = o.abayas.map(a => ({ ...a, status: nextStatus }));
       saveState(); renderApp();
-      postCloudPayload({ type: 'STATUS_UPDATE', invoiceNo: o.invoiceNo, status: nextStatus, updatedAt: new Date().toISOString() });
+      queueAndPostPayload('ST:' + normalizeBillKey(o.invoiceNo) + ':' + nextStatus, {
+        type: 'STATUS_UPDATE',
+        invoiceNo: o.invoiceNo,
+        status: nextStatus,
+        updatedAt: new Date().toISOString()
+      });
       toast(`Order #${o.invoiceNo} -> ${nextStatus}`);
     },
     openSettleOrderModal(orderId) {
@@ -11009,7 +11204,7 @@
       o.balanceDue = 0;
       o.paymentMode = mode;
       saveState(); closeModal(); renderApp();
-      postCloudPayload({
+      queueAndPostPayload('SETTLE:' + normalizeBillKey(o.invoiceNo), {
         type: 'DELIVERY_SETTLED',
         invoiceNo: o.invoiceNo,
         status: 'Delivered',
@@ -11032,7 +11227,7 @@
       o.refundedDateIso = refIso;
       o.status = 'Refunded'; o.advancePaid = 0; o.balanceDue = 0;
       saveState(); renderApp();
-      postCloudPayload({
+      queueAndPostPayload('REF:' + normalizeBillKey(o.invoiceNo), {
         type: 'ORDER_REFUNDED', invoiceNo: o.invoiceNo, status: 'Refunded',
         refundAmount: Number(o.refundAmount || 0).toFixed(2),
         refundReason: o.refundReason, refundedDate: refIso
@@ -11089,7 +11284,7 @@
       saveState();
       closeModal();
       renderApp();
-      postCloudPayload({
+      queueAndPostPayload('CANCEL:' + normalizeBillKey(o.invoiceNo), {
         type: 'ORDER_REFUNDED',
         invoiceNo: o.invoiceNo,
         status: 'Cancelled',
@@ -11159,24 +11354,16 @@
       if (!confirm(`Permanently DELETE Order #${o.invoiceNo}?`)) return;
       const delKey = normalizeBillKey(o.invoiceNo);
       const delTs = Date.now();
-      if (!Array.isArray(db.deletedBills)) db.deletedBills = [];
-      if (!db.deletedBills.map(normalizeBillKey).includes(delKey)) {
-        db.deletedBills.push(delKey);
-      }
-      if (!db.deletedBillTimes || typeof db.deletedBillTimes !== 'object') db.deletedBillTimes = {};
-      db.deletedBillTimes[delKey] = delTs;
-      if (db.resurrectedBills && typeof db.resurrectedBills === 'object') {
-        delete db.resurrectedBills[delKey];
-      }
+      clearQueuedSyncPayload('ORD:' + delKey);
       db.orders.splice(idx, 1);
-      saveState(); renderApp();
-      postCloudPayload({
+      recordPendingDelete(delKey, 'BESPOKE', {
         type: 'BILL_DELETED',
         billType: 'BESPOKE',
         billId: o.invoiceNo,
         invoiceNo: o.invoiceNo,
         deletedAtMillis: delTs
       });
+      renderApp();
       toast('Order #' + o.invoiceNo + ' deleted');
     },
     toggleTheme() {
@@ -12106,22 +12293,25 @@
       };
       db.expenses.unshift(exp);
       saveState(); closeModal(); renderApp();
-      postCloudPayload({
-        type: 'EXPENSE', id: exp.id, expenseId: exp.id,
-        title: exp.title, category: exp.category,
-        amount: Number(exp.amount).toFixed(2), vatAmount: Number(exp.vatAmount).toFixed(2),
-        paymentMode: exp.paymentMode, notes: exp.notes, staff: exp.staff, date: exp.dateIso
-      });
+      queueAndPostPayload('EXP:' + normalizeBillKey(exp.id), expenseToCloudPayload(exp));
       toast('Expense logged');
     },
     deleteExpenseConfirm(id) {
       if (!isAdmin()) { toast('Owner PIN required'); return; }
       if (!confirm('Delete this expense entry?')) return;
-      if (!Array.isArray(db.deletedBills)) db.deletedBills = [];
-      db.deletedBills.push(normalizeBillKey(id));
+      const delKey = normalizeBillKey(id);
+      const delTs = Date.now();
+      clearQueuedSyncPayload('EXP:' + delKey);
       db.expenses = db.expenses.filter(e => e.id !== id);
-      saveState(); renderApp();
-      postCloudPayload({ type: 'EXPENSE_DELETED', billType: 'EXPENSE', billId: id, id: id, expenseId: id });
+      recordPendingDelete(delKey, 'EXPENSE', {
+        type: 'EXPENSE_DELETED',
+        billType: 'EXPENSE',
+        billId: id,
+        id: id,
+        expenseId: id,
+        deletedAtMillis: delTs
+      });
+      renderApp();
       toast('Expense deleted');
     },
 
@@ -12422,18 +12612,8 @@
       if (!db.shop.webhookUrl) { toast('Enter Webhook URL first'); return; }
       toast('Backing up & syncing with Google Sheets...');
       for (const o of db.orders) await postCloudPayload(orderToCloudPayload(o));
-      for (const s of db.retailSales) await postCloudPayload({
-        type: 'POS_SALE', receiptNo: s.receiptNo, date: s.dateIso,
-        staff: s.staff, paymentMode: s.paymentMode, status: s.status,
-        subtotal: Number(s.subtotal || 0).toFixed(2), vat: Number(s.vat || 0).toFixed(2), grossTotal: Number(s.grossTotal || 0).toFixed(2),
-        discountType: s.discountType || '', discountValue: Number(s.discountValue || 0).toFixed(2), discountAmount: Number(s.discountAmount || 0).toFixed(2),
-        items: s.items, itemsJson: JSON.stringify(s.items || [])
-      });
-      for (const e of db.expenses) await postCloudPayload({
-        type: 'EXPENSE', id: e.id, expenseId: e.id, title: e.title, category: e.category,
-        amount: Number(e.amount || 0).toFixed(2), vatAmount: Number(e.vatAmount || 0).toFixed(2),
-        paymentMode: e.paymentMode, notes: e.notes, staff: e.staff || 'Admin', date: e.dateIso
-      });
+      for (const s of db.retailSales) await postCloudPayload(posSaleToCloudPayload(s));
+      for (const e of db.expenses) await postCloudPayload(expenseToCloudPayload(e));
       for (const cs of (db.cashSessions || [])) await postCloudPayload({ type: 'CASH_SESSION', ...cs });
       for (const c of (db.categories || [])) await postCloudPayload({ type: 'CATEGORY_UPSERT', id: c.id, name: c.name, colorHex: 4279203438, updatedAtMillis: c.updatedAtMillis || Date.now() });
       for (const st of (db.staff || [])) await postCloudPayload({ type: 'STAFF_UPSERT', ...st, updatedAtMillis: st.updatedAtMillis || Date.now() });

@@ -726,7 +726,7 @@ class CloudSyncService {
                             )
                             byInvoice[key] = existing.copy(
                                 status = nextStatus,
-                                balanceDue = if (nextStatus == OrderStatus.DELIVERED || nextStatus == OrderStatus.REFUNDED) 0.0 else existing.balanceDue
+                                balanceDue = if (nextStatus == OrderStatus.DELIVERED || OrderStatus.isClosedOut(nextStatus)) 0.0 else existing.balanceDue
                             )
                             continue
                         }
@@ -764,6 +764,10 @@ class CloudSyncService {
                                 refundReason = rawReason.ifEmpty { existing.refundReason },
                                 refundedDateIso = obj.optString("refundedDate").ifEmpty { existing.refundedDateIso }
                             )
+                            continue
+                        }
+
+                        if (rowType.isNotEmpty() && rowType != "BESPOKE_ORDER") {
                             continue
                         }
 

@@ -1274,7 +1274,12 @@ object DueDateUtils {
         evaluateOrderDue(order, forTailor = true)
 
     fun evaluateOrderDue(order: OrderEntity, forTailor: Boolean = false): OrderDueInfo? {
-        if (order.status == OrderStatus.DELIVERED || OrderStatus.isClosedOut(order.status)) {
+        if (order.status == OrderStatus.DELIVERED ||
+            OrderStatus.isClosedOut(order.status) ||
+            order.status.equals(OrderStatus.READY_FOR_DISPATCH, ignoreCase = true) ||
+            order.status.equals("Ready Pickup", ignoreCase = true) ||
+            order.status.equals("Ready to Pickup", ignoreCase = true)
+        ) {
             return null
         }
         val days = (if (forTailor) daysUntilTailorDue(order.deliveryDate) else daysUntilDelivery(order.deliveryDate))
